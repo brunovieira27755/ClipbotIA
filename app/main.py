@@ -1,44 +1,149 @@
-"""Rabbit Design Cloud — API pública mínima para primeiro deploy.
-Não aceita uploads, pagamentos ou jobs sem autenticação.
+"""Rabbit Design Cloud: public plans + Supabase Auth entitlement checks.
+Checkout links are static and NEVER activate subscriptions by themselves.
 """
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-app = FastAPI(title="Rabbit Design Cloud", version="0.1.0", docs_url=None, redoc_url=None)
+SUPABASE_URL = os.getenv("SUPABASE_URL", "https://cyijeviwqusrgpoqbugx.supabase.co").rstrip("/")
+# Publishable keys are intended for browser distribution; never use service_role here.
+SUPABASE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_k34sBQNOO7V9IAZV77lpQQ_CS2bj6ze")
+app = FastAPI(title="Rabbit Design Cloud", version="0.2.0", docs_url=None, redoc_url=None)
 
 LOCAL_PLANS = [
-    {"code": "essencial", "display_name": "Essencial", "price_brl": 100, "included_minutes": 120},
-    {"code": "creator", "display_name": "Creator", "price_brl": 150, "included_minutes": 230},
-    {"code": "studio", "display_name": "Studio", "price_brl": 250, "included_minutes": 480},
+    {"code":"essencial","display_name":"Essencial","price_brl":100,"included_minutes":120},
+    {"code":"creator","display_name":"Creator","price_brl":150,"included_minutes":230},
+    {"code":"studio","display_name":"Studio","price_brl":250,"included_minutes":480},
 ]
+CHECKOUTS = {
+    "essencial":"https://checkout.infinitepay.io/bruno-vieira-wma/GQ4X8BMXfR",
+    "creator":"https://checkout.infinitepay.io/bruno-vieira-wma/EXurHsynVT",
+    "studio":"https://checkout.infinitepay.io/bruno-vieira-wma/WzTp4qdcf8",
+}
 
-@app.get("/", response_class=HTMLResponse)
+def supabase_request(path, *, token=None, method="GET", payload=None, query=None):
+    url = SUPABASE_URL + path + (("?" + urlencode(query)) if query else "")
+    headers = {"apikey":SUPABASE_KEY,"Accept":"application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+    req = Request(url, headers=headers, method=method, data=json.dumps(payload).encode("utf-8") if payload is not None else None)
+    try:
+        with urlopen(req, timeout=10) as response:
+            data = response.read()
+            return json.loads(data) if data else None
+    except HTTPError as exc:
+        if exc.code in (401,403):
+            raise HTTPException(status_code=401 if path.startswith("/auth/") else 403, detail="Acesso não autorizado") from exc
+        raise HTTPException(status_code=502, detail="Serviço de autenticação/dados indisponível") from exc
+    except (URLError, ValueError, TimeoutError) as exc:
+        raise HTTPException(status_code=503, detail="Supabase temporariamente indisponível") from exc
+
+def verified_user(auth_header):
+    if not auth_header or not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Faça login primeiro")
+    token = auth_header[7:].strip()
+    if not token or len(token)>8192:
+        raise HTTPException(status_code=401,detail="Token inválido")
+    user = supabase_request("/auth/v1/user",token=token)
+    if not isinstance(user,dict) or not user.get("id"):
+        raise HTTPException(status_code=401,detail="Sessão inválida")
+    return user,token
+
+def active_subscription(rows):
+    now = datetime.now(timezone.utc)
+    for row in sorted(rows, key=lambda x: x.get("period_end") or "",reverse=True):
+        if row.get("status") != "active":
+            continue
+        try:
+            expires = datetime.fromisoformat(row["period_end"].replace("Z","+00:00"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if expires.tzinfo and expires > now:
+            return row
+    return None
+
+@app.get("/",response_class=HTMLResponse)
 def home():
-    return (BASE_DIR / "static" / "index.html").read_text(encoding="utf-8")
+    return (BASE_DIR/"static"/"index.html").read_text(encoding="utf-8")
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "rabbit-design-cloud", "mode": "preview"}
+    return {"status":"ok","service":"rabbit-design-cloud","mode":"auth_preview"}
+
+@app.get("/api/config")
+def config():
+    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY}
 
 @app.get("/api/plans")
 def plans():
-    base = os.getenv("SUPABASE_URL", "").rstrip("/")
-    key = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
-    if base.startswith("https://") and key:
-        query = urlencode({"select": "code,display_name,price_brl,included_minutes", "active": "eq.true", "order": "sort_order.asc"})
-        request = Request(base + "/rest/v1/plan_catalog?" + query, headers={"apikey": key, "Accept": "application/json"})
-        try:
-            with urlopen(request, timeout=4) as result:
-                data = json.load(result)
-            if isinstance(data, list) and data:
-                return {"plans": data, "source": "supabase"}
-        except (OSError, ValueError, TypeError):
-            pass
-    return {"plans": LOCAL_PLANS, "source": "fallback"}
+    try:
+        rows = supabase_request("/rest/v1/plan_catalog",query={"select":"code,display_name,price_brl,included_minutes","active":"eq.true","order":"sort_order.asc"})
+        if isinstance(rows,list) and rows:
+            return {"plans":rows,"source":"supabase"}
+    except HTTPException:
+        pass
+    return {"plans":LOCAL_PLANS,"source":"fallback"}
+
+@app.get("/api/me")
+def me(authorization: str | None = Header(default=None)):
+    user, token = verified_user(authorization)
+    subscription_rows = supabase_request("/rest/v1/subscriptions",token=token,query={
+       "select":"plan_code,status,period_end","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"20"
+    }) or []
+    sub = active_subscription(subscription_rows)
+    balance = supabase_request("/rest/v1/credit_wallets",token=token,query={
+       "select":"available_minutes","user_id":"eq."+user["id"],"limit":"1"
+    }) or []
+    credits = float(balance[0]["available_minutes"]) if balance else 0
+    return {
+      "id":user["id"],"email":user.get("email"),
+      "subscription_active":bool(sub),
+      "plan":sub["plan_code"] if sub else None,
+      "period_end":sub["period_end"] if sub else None,
+      "available_minutes":credits if sub else 0,
+      "access_message":"Assinatura confirmada" if sub else "Sem assinatura ativa ou pagamento pendente",
+      "editing_engine_online":False
+    }
+
+@app.get("/api/payment-claims")
+def claims(authorization: str | None = Header(default=None)):
+    user,token=verified_user(authorization)
+    rows=supabase_request("/rest/v1/payment_claims",token=token,query={
+      "select":"id,plan_code,reference,status,created_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"10"
+    })
+    return {"claims":rows or []}
+
+class PaymentClaim(BaseModel):
+    plan_code: str
+    reference: str = Field(min_length=6,max_length=160)
+
+@app.post("/api/payment-claims",status_code=201)
+def create_claim(claim:PaymentClaim,authorization: str | None = Header(default=None)):
+    user,token=verified_user(authorization)
+    if claim.plan_code not in CHECKOUTS:
+        raise HTTPException(status_code=422,detail="Plano inválido")
+    ref=claim.reference.strip()
+    if len(ref)<6:
+        raise HTTPException(status_code=422,detail="Referência curta demais")
+    result=supabase_request("/rest/v1/payment_claims",token=token,method="POST",
+        payload={"user_id":user["id"],"plan_code":claim.plan_code,"reference":ref,"status":"pending"})
+    return {"status":"pending","message":"Recebido para conferência. Não libera acesso automaticamente."}
+
+@app.get("/api/editor/access")
+def editor_access(authorization: str | None = Header(default=None)):
+    account=me(authorization)
+    if not account["subscription_active"]:
+        raise HTTPException(status_code=403,detail="Assinatura não confirmada ou expirada")
+    return {"subscription_active":True,"editing_engine_online":False,
+            "message":"Acesso validado. O motor de edição ainda não está integrado ao SaaS."}
