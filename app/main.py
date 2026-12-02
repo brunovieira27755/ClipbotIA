@@ -10,7 +10,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -147,3 +148,38 @@ def editor_access(authorization: str | None = Header(default=None)):
         raise HTTPException(status_code=403,detail="Assinatura não confirmada ou expirada")
     return {"subscription_active":True,"editing_engine_online":False,
             "message":"Acesso validado. O motor de edição ainda não está integrado ao SaaS."}
+
+
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+@app.get("/dashboard",response_class=HTMLResponse)
+def dashboard_page():
+    return (BASE_DIR/"static"/"dashboard.html").read_text(encoding="utf-8")
+
+@app.get("/admin",response_class=HTMLResponse)
+def admin_page():
+    return (BASE_DIR/"static"/"admin.html").read_text(encoding="utf-8")
+
+def admin_read_pending():
+    """Only the server holds the privileged Supabase key; never pass it to client code."""
+    key=os.getenv("SUPABASE_SERVICE_ROLE_KEY","").strip()
+    if not key:
+        raise HTTPException(status_code=503,detail="Painel administrativo ainda não configurado")
+    query=urlencode({"select":"id,user_id,plan_code,reference,status,created_at",
+                     "status":"eq.pending","order":"created_at.desc","limit":"50"})
+    url=SUPABASE_URL+"/rest/v1/payment_claims?"+query
+    request=Request(url,headers={"apikey":key,"Authorization":"Bearer "+key,"Accept":"application/json"})
+    try:
+        with urlopen(request,timeout=10) as res:
+            return json.loads(res.read())
+    except (HTTPError,URLError,ValueError,TimeoutError) as exc:
+        raise HTTPException(status_code=503,detail="Conferência administrativa temporariamente indisponível") from exc
+
+@app.get("/api/admin/overview")
+def admin_overview(authorization: str | None = Header(default=None)):
+    user,_=verified_user(authorization)
+    approved={v.strip().lower() for v in os.getenv("RABBIT_ADMIN_USER_IDS","").split(",") if v.strip()}
+    if not approved or user["id"].lower() not in approved:
+        raise HTTPException(status_code=403,detail="Sua conta não possui acesso administrativo")
+    records=admin_read_pending()
+    return {"pending_claims":len(records),"claims":records}
