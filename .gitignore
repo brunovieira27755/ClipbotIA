@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+*.sqlite3
+*.db
+data/
+output/
+uploads/
+*.mp4
+*.mov
+*.mkv
+*.webm
