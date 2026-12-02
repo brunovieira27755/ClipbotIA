@@ -1,0 +1,22 @@
+name: Validate Rabbit Design Cloud
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  lint-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Python syntax
+        run: python -m compileall -q app
+      - name: Validate JavaScript syntax
+        run: node --check static/app.js
+      - name: Verify essential frontend files
+        run: |
+          test -f static/index.html
+          test -f static/dashboard.html
+          test -f static/admin.html
+          test -f static/styles.css
+      - name: Build production image
+        run: docker build --tag rabbit-design-cloud:ci .
