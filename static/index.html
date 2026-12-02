@@ -21,19 +21,49 @@
     footer{margin-top:65px;border-top:1px solid #29253d;color:#a7a2b9;font-size:13px}
     @media(max-width:760px){.grid{grid-template-columns:1fr}h1{letter-spacing:-1.4px}.hero{padding-top:50px}nav a{padding:6px}}
   </style>
-</head>
+<style>.account-panel{border:1px solid #43365e;background:#171528;padding:24px;border-radius:17px;margin:26px 0;max-width:800px}.account-panel input,.account-panel select{display:block;width:100%;background:#100e20;color:white;border:1px solid #514763;border-radius:8px;padding:13px;margin:9px 0 17px;font:inherit}.account-panel label{font-size:13px;color:#d6cdea}.account-panel button{cursor:pointer}.account-panel[hidden]{display:none}.account-msg{color:#d7c4ff;line-height:1.5}.details{background:#241a3f;padding:15px;border-radius:10px;margin:14px 0}.plan-card .button{margin-top:16px}.account-panel h2{margin-top:0}</style></head>
 <body>
-<header><div class="brand">Rabbit <span>Design</span></div><nav><a href="#planos">Planos</a><a href="#sobre">Sobre</a></nav></header>
+<header><div class="brand">Rabbit <span>Design</span></div><nav><a href="#planos">Planos</a><a href="#sobre">Sobre</a> <button id="open-account" class="button">Entrar / Cadastrar</button></nav></header>
 <main>
 <section class="hero"><div class="eyebrow">Edição audiovisual com inteligência artificial</div><h1>Transforme vídeos longos em cortes com mais contexto.</h1><p>Estamos construindo um estúdio online de edição automatizada: seleção narrativa, legendas e exportação de cortes. O editor para clientes ainda está em desenvolvimento.</p><a class="button" href="#planos">Conheça os planos planejados</a></section>
-<section id="planos"><h2>Planos mensais planejados</h2><p>As assinaturas ainda não estão disponíveis para compra; os valores e minutos abaixo são a proposta comercial.</p><div class="grid" id="plans" aria-live="polite"></div></section>
-<section id="sobre" style="margin-top:60px"><h2>Em desenvolvimento</h2><p>O painel de usuários, o upload privado de arquivos, o processamento com GPT/FFmpeg e o pagamento de assinaturas serão disponibilizados somente após validação técnica e de segurança.</p></section>
-</main>
-<footer>© Rabbit Design. Prévia do produto — sem pagamentos ou edição de vídeos nesta versão.</footer>
+<section id="planos"><h2>Planos mensais planejados</h2><p>Escolha um plano e conclua o pagamento pela InfinitePay. Seu acesso só será liberado após a confirmação segura do pagamento.</p><div class="grid" id="plans" aria-live="polite"></div></section>
+<section id="sobre" style="margin-top:60px"><h2>Em desenvolvimento</h2><p>O cadastro está disponível. A confirmação de pagamento ainda exige conferência. Upload, GPT e FFmpeg serão disponibilizados depois da implantação segura do motor de edição.</p></section>
+<section class="account-panel" id="conta" hidden>
+<h2>Minha conta Rabbit Design</h2>
+<div id="auth-view">
+<p>Cadastre-se ou entre para acompanhar sua assinatura.</p>
+<button id="login-mode" class="button">Entrar</button> <button id="signup-mode" class="button">Criar conta</button>
+<form id="login-form"><label for="account-email-input">E-mail</label><input type="email" id="account-email-input" autocomplete="email" required><label for="account-password">Senha (mínimo 6 caracteres)</label><input type="password" id="account-password" minlength="6" required><button id="login-submit" class="button">Entrar</button></form>
+</div>
+<div id="member-view" hidden>
+<p id="member-email"></p><div class="details" id="member-status">Verificando assinatura...</div><p id="member-credit"></p>
+<div class="details" id="edit-status">O motor de edição online ainda não foi disponibilizado. Não envie vídeos nesta versão.</div>
+<form id="payment-form"><h3>Já fez o pagamento?</h3><p>Informe o identificador da transação para conferência. O comprovante não libera o acesso automaticamente.</p><label for="payment-plan">Plano</label><select id="payment-plan"><option value="essencial">Essencial — R$ 100</option><option value="creator">Creator — R$ 150</option><option value="studio">Studio — R$ 250</option></select><label for="payment-ref">ID do pagamento (não informe dados do cartão)</label><input id="payment-ref" minlength="6" maxlength="160" required><button class="button" type="submit">Solicitar conferência</button></form>
+<p id="member-claims"></p><button id="logout-action" class="button" type="button">Sair</button>
+</div><p class="account-msg" id="account-message" role="status"></p></section></main>
+<footer>© Rabbit Design. Pagamento pela InfinitePay. Editor de vídeos ainda em desenvolvimento.</footer>
 <script>
-const fallback=[{display_name:"Essencial",price_brl:100,included_minutes:120},{display_name:"Creator",price_brl:150,included_minutes:230},{display_name:"Studio",price_brl:250,included_minutes:480}];
+const checkoutLinks={essencial:"https://checkout.infinitepay.io/bruno-vieira-wma/GQ4X8BMXfR",creator:"https://checkout.infinitepay.io/bruno-vieira-wma/EXurHsynVT",studio:"https://checkout.infinitepay.io/bruno-vieira-wma/WzTp4qdcf8"};
+let tokens=null, cfg=null,signup=false;
+try{tokens=JSON.parse(sessionStorage.getItem("rabbit_session")||"null")}catch(_){}
+const E=id=>document.getElementById(id);
+function notify(t){E("account-message").textContent=t}
+function openAccount(){E("conta").hidden=false;E("conta").scrollIntoView({behavior:"smooth"})}
+E("open-account").onclick=openAccount;
+E("login-mode").onclick=()=>{signup=false;E("login-submit").textContent="Entrar"};
+E("signup-mode").onclick=()=>{signup=true;E("login-submit").textContent="Criar conta"};
+function save(t){tokens=t;t?sessionStorage.setItem("rabbit_session",JSON.stringify(t)):sessionStorage.removeItem("rabbit_session")}
+async function refresh(){if(!tokens?.refresh_token)throw Error("Entre novamente.");const r=await fetch(cfg.supabase_url+"/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{"apikey":cfg.supabase_publishable_key,"Content-Type":"application/json"},body:JSON.stringify({refresh_token:tokens.refresh_token})});if(!r.ok){save(null);throw Error("Sessão expirada, faça login.")}save(await r.json())}
+async function userApi(path,options={},again=true){if(tokens?.expires_at&&Date.now()/1000>=tokens.expires_at-30)await refresh();let r=await fetch(path,{...options,headers:{...(options.headers||{}),Authorization:"Bearer "+tokens.access_token}});if(r.status===401&&again){await refresh();return userApi(path,options,false)}let d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||"Não foi possível concluir a operação");return d}
+async function dashboard(){const m=await userApi("/api/me");E("auth-view").hidden=true;E("member-view").hidden=false;E("member-email").textContent="Conta: "+m.email;E("member-status").textContent=m.subscription_active?"Assinatura confirmada — "+m.plan+" (até "+new Date(m.period_end).toLocaleDateString("pt-BR")+")":"Sem assinatura ativa. Você pode se cadastrar e comprar, mas o acesso ao editor permanece bloqueado até a confirmação.";E("member-credit").textContent="Minutos disponíveis: "+Number(m.available_minutes||0);E("edit-status").textContent="Editor online indisponível por enquanto. O sistema de edição ainda está sendo integrado à plataforma.";const claims=await userApi("/api/payment-claims");E("member-claims").textContent=claims.claims?.length?"Última solicitação de conferência: "+claims.claims[0].status:"Nenhuma solicitação de conferência registrada."}
+E("login-form").onsubmit=async ev=>{ev.preventDefault();if(!cfg){notify("Serviço de autenticação indisponível.");return}let email=E("account-email-input").value.trim(),password=E("account-password").value;let url=signup?"/auth/v1/signup":"/auth/v1/token?grant_type=password";try{const r=await fetch(cfg.supabase_url+url,{method:"POST",headers:{apikey:cfg.supabase_publishable_key,"Content-Type":"application/json"},body:JSON.stringify({email,password})});const d=await r.json();if(!r.ok)throw Error(d.msg||d.error_description||d.message||"Erro de autenticação");if(!d.access_token){notify("Cadastro enviado. Confirme seu e-mail e faça login.");return}save(d);notify("");await dashboard()}catch(e){notify(e.message)}};
+E("payment-form").onsubmit=async ev=>{ev.preventDefault();try{const r=await userApi("/api/payment-claims",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:E("payment-plan").value,reference:E("payment-ref").value.trim()})});notify(r.message);E("payment-ref").value="";await dashboard()}catch(e){notify(e.message)}};
+E("logout-action").onclick=()=>{save(null);E("auth-view").hidden=false;E("member-view").hidden=true;notify("Sessão encerrada.")};
+(async()=>{try{cfg=await fetch("/api/config").then(r=>r.json());if(tokens){openAccount();await dashboard()}}catch(e){notify("Não foi possível recuperar a sessão: "+e.message)}})();
+</script><script>
+const fallback=[{code:"essencial",display_name:"Essencial",price_brl:100,included_minutes:120},{code:"creator",display_name:"Creator",price_brl:150,included_minutes:230},{code:"studio",display_name:"Studio",price_brl:250,included_minutes:480}];
 const root=document.getElementById('plans');
-function render(plans){root.replaceChildren();for(const p of plans){const card=document.createElement('article');card.className='card';const title=document.createElement('h3');title.textContent=p.display_name;const price=document.createElement('div');price.className='price';price.textContent='R$ '+Number(p.price_brl).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:0});const month=document.createElement('small');month.textContent=' /mês';price.append(month);const mins=document.createElement('p');mins.className='minutes';mins.textContent=p.included_minutes+' minutos de vídeo original/mês';card.append(title,price,mins);root.append(card);}}
+function render(plans){root.replaceChildren();for(const p of plans){const card=document.createElement('article');card.className='card';const title=document.createElement('h3');title.textContent=p.display_name;const price=document.createElement('div');price.className='price';price.textContent='R$ '+Number(p.price_brl).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:0});const month=document.createElement('small');month.textContent=' /mês';price.append(month);const mins=document.createElement('p');mins.className='minutes';mins.textContent=p.included_minutes+' minutos de vídeo original/mês';const code=p.code||({100:"essencial",150:"creator",250:"studio"})[Number(p.price_brl)];const checkout=document.createElement("a");checkout.href=checkoutLinks[code]||"#conta";checkout.textContent="Assinar — R$ "+Number(p.price_brl).toFixed(0);checkout.className="button";checkout.target="_blank";checkout.rel="noopener noreferrer";checkout.onclick=function(e){if(!tokens||!tokens.access_token){e.preventDefault();openAccount();notify("Faça login antes de pagar para identificar seu pedido.");}else{document.getElementById("payment-plan").value=code;}};card.append(title,price,mins,checkout);root.append(card);}}
 render(fallback);
 fetch('/api/plans').then(r=>r.ok?r.json():Promise.reject()).then(data=>{if(Array.isArray(data.plans))render(data.plans)}).catch(()=>{});
 </script>
