@@ -88,3 +88,39 @@ Referência: https://www.infinitepay.io/checkout-documentacao
 
 ### Limitações atuais
 Login/checagem de assinaturas estão implementados, mas ainda não há edição de vídeos acessível na web, processamento multiusuário, renovação automática, nem webhook de confirmação ativo. O sistema foi projetado para falhar de forma fechada quando não há assinatura validada.
+
+
+## Nova identidade visual (Dezembro 2026)
+
+Os arquivos já estão na branch \`main\`:
+
+- \`/\`: home premium com login/cadastro diretamente no hero e checkouts da InfinitePay.
+- \`/dashboard\`: área autenticada, plano, minutos, expiração e referência de pagamento.
+- \`/admin\`: painel de conferências pendentes, **somente leitura**, acessível apenas ao UUID administrativo autorizado pelo backend.
+- \`/static/styles.css\` e \`/static/app.js\`: visual e experiência compartilhados.
+
+### Ações para publicar na Railway
+
+1. Em Railway > Rabbit Design Cloud > Deployments, faça o deploy do último commit da \`main\`. Se o auto deploy estiver indisponível, efetue redeploy manual. Verifique os logs.
+2. Visite \`https://rabbit-design-cloud-production.up.railway.app/api/health\`.
+3. Visite \`/\` e teste cadastro, confirmação de e-mail e login. Em Supabase Authentication > URL Configuration, ajuste o Site URL e os Redirect URLs de produção.
+4. Configure SMTP próprio antes de convidar clientes (o e-mail padrão do Supabase é limitado).
+5. Teste uma conta **sem** assinatura: \`/api/editor/access\` deve responder 403.
+6. Teste \`/dashboard\` com sessão válida e um envio de referência pendente; confirme que o saldo permanece zero.
+7. O site \`rabbitdesign.com.br\` da Hostinger é **independente** desta implantação; publique a mesma interface por um deploy específico ou redirecione o domínio para a plataforma após configurar DNS, sem sobrescrever o site comercial por engano.
+
+### Painel administrativo
+
+1. Crie sua própria conta de usuário e confirme o e-mail no Supabase.
+2. No Supabase > Authentication > Users, copie o UUID da sua conta.
+3. Em Railway > Variables, configure \`RABBIT_ADMIN_USER_IDS\` com esse UUID (ou UUIDs separados por vírgula).
+4. Configure \`SUPABASE_SERVICE_ROLE_KEY\` como **variável privada da Railway**; nunca a cole em arquivo do GitHub, HTML ou chat.
+5. Faça redeploy e abra \`/admin\` com sua conta autenticada. A tela é SOMENTE leitura; confirmação de transações e liberação de créditos permanecem sob procedimento administrativo verificado.
+6. Não distribua \`/admin\` como painel público ou conceda acesso por e-mail informado pelo navegador.
+
+### Limitações
+
+- O editor online com FFmpeg/GPT ainda não foi conectado ao worker SaaS.
+- Os checkouts fixos da InfinitePay não identificam a compra por UUID do usuário. Pagamentos não podem ativar automaticamente planos sem verificação no servidor.
+- O catálogo \`plan_catalog\`, RLS e tabelas existentes do Supabase foram preservados.
+- A senha nunca é armazenada no banco Rabbit: a autenticação ocorre diretamente no Supabase Auth.
