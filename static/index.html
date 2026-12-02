@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rabbit Design — Edição inteligente de vídeos</title>
+  <style>
+    :root{color-scheme:dark;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:#0c0c18;color:#f5f4ff}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 70% -15%,#38216b 0%,transparent 46%),#0c0c18;min-height:100vh}
+    header,main,footer{max-width:1080px;margin:auto;padding:26px 24px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #29253d}
+    .brand{font-weight:850;letter-spacing:-.5px;font-size:22px}.brand span{color:#ab89ff}
+    nav a{color:#c8c5d9;text-decoration:none;padding:10px}a:focus-visible{outline:2px solid #bca8ff;outline-offset:4px}
+    .hero{padding:78px 0 52px}.eyebrow{color:#bb9cff;text-transform:uppercase;font-size:13px;font-weight:700;letter-spacing:2px}
+    h1{font-size:clamp(38px,6vw,68px);line-height:1.07;letter-spacing:-2.7px;max-width:830px;margin:18px 0 20px}
+    p{color:#c7c5d6;line-height:1.65}.hero p{font-size:19px;max-width:690px}
+    .button{display:inline-flex;padding:14px 21px;background:#8e67e8;color:white;font-weight:700;border-radius:10px;text-decoration:none;margin-top:18px}
+    h2{font-size:30px;letter-spacing:-.8px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+    .card{background:#171526;border:1px solid #353046;padding:26px;border-radius:18px}.card h3{margin-top:0;font-size:21px}
+    .price{font-size:36px;font-weight:850;letter-spacing:-1.5px;margin:8px 0}.price small{font-size:14px;font-weight:400;color:#aca7c3}
+    .minutes{font-weight:700;color:#d9ccff}ul{padding-left:18px;color:#ccc7dc;line-height:2}
+    footer{margin-top:65px;border-top:1px solid #29253d;color:#a7a2b9;font-size:13px}
+    @media(max-width:760px){.grid{grid-template-columns:1fr}h1{letter-spacing:-1.4px}.hero{padding-top:50px}nav a{padding:6px}}
+  </style>
+</head>
+<body>
+<header><div class="brand">Rabbit <span>Design</span></div><nav><a href="#planos">Planos</a><a href="#sobre">Sobre</a></nav></header>
+<main>
+<section class="hero"><div class="eyebrow">Edição audiovisual com inteligência artificial</div><h1>Transforme vídeos longos em cortes com mais contexto.</h1><p>Estamos construindo um estúdio online de edição automatizada: seleção narrativa, legendas e exportação de cortes. O editor para clientes ainda está em desenvolvimento.</p><a class="button" href="#planos">Conheça os planos planejados</a></section>
+<section id="planos"><h2>Planos mensais planejados</h2><p>As assinaturas ainda não estão disponíveis para compra; os valores e minutos abaixo são a proposta comercial.</p><div class="grid" id="plans" aria-live="polite"></div></section>
+<section id="sobre" style="margin-top:60px"><h2>Em desenvolvimento</h2><p>O painel de usuários, o upload privado de arquivos, o processamento com GPT/FFmpeg e o pagamento de assinaturas serão disponibilizados somente após validação técnica e de segurança.</p></section>
+</main>
+<footer>© Rabbit Design. Prévia do produto — sem pagamentos ou edição de vídeos nesta versão.</footer>
+<script>
+const fallback=[{display_name:"Essencial",price_brl:100,included_minutes:120},{display_name:"Creator",price_brl:150,included_minutes:230},{display_name:"Studio",price_brl:250,included_minutes:480}];
+const root=document.getElementById('plans');
+function render(plans){root.replaceChildren();for(const p of plans){const card=document.createElement('article');card.className='card';const title=document.createElement('h3');title.textContent=p.display_name;const price=document.createElement('div');price.className='price';price.textContent='R$ '+Number(p.price_brl).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:0});const month=document.createElement('small');month.textContent=' /mês';price.append(month);const mins=document.createElement('p');mins.className='minutes';mins.textContent=p.included_minutes+' minutos de vídeo original/mês';card.append(title,price,mins);root.append(card);}}
+render(fallback);
+fetch('/api/plans').then(r=>r.ok?r.json():Promise.reject()).then(data=>{if(Array.isArray(data.plans))render(data.plans)}).catch(()=>{});
+</script>
+</body>
+</html>
