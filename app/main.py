@@ -156,6 +156,10 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 def dashboard_page():
     return (BASE_DIR/"static"/"dashboard.html").read_text(encoding="utf-8")
 
+@app.get("/studio",response_class=HTMLResponse)
+def studio_page():
+    return (BASE_DIR/"static"/"studio.html").read_text(encoding="utf-8")
+
 @app.get("/admin",response_class=HTMLResponse)
 def admin_page():
     return (BASE_DIR/"static"/"admin.html").read_text(encoding="utf-8")
