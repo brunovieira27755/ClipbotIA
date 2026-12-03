@@ -5,6 +5,7 @@ Requires a dedicated Railway service with RAM/CPU, ffmpeg, private Supabase key.
 Deploy ONE instance until a production-safe distributed queue is implemented.
 """
 import json,os,subprocess,tempfile,time,math
+from datetime import datetime,timezone
 from pathlib import Path
 from urllib.error import HTTPError,URLError
 from urllib.parse import urlencode,quote
@@ -90,7 +91,7 @@ def process(job):
             table("video_outputs",payload={"project_id":job["project_id"],"user_id":uid,"job_id":jid,
                    "storage_path":path,"duration_seconds":round(segment,3)},method="POST")
             update("edit_jobs",{"id":"eq."+jid},{"progress":int(10+85*(i+1)/count)})
-        update("edit_jobs",{"id":"eq."+jid},{"status":"completed","progress":100,"finished_at":"now()"})
+        update("edit_jobs",{"id":"eq."+jid},{"status":"completed","progress":100,"finished_at":datetime.now(timezone.utc).isoformat()})
         update("projects",{"id":"eq."+job["project_id"]},{"status":"completed"})
         print("completed",jid,flush=True)
 
@@ -109,7 +110,7 @@ def loop():
             print("failed",job["id"] if job else "poll",str(err)[:250],flush=True)
             if job:
                 try:
-                    update("edit_jobs",{"id":"eq."+job["id"]},{"status":"failed","error_message":str(err)[:450],"finished_at":"now()"})
+                    update("edit_jobs",{"id":"eq."+job["id"]},{"status":"failed","error_message":str(err)[:450],"finished_at":datetime.now(timezone.utc).isoformat()})
                     update("projects",{"id":"eq."+job["project_id"]},{"status":"failed"})
                     rpc("refund_failed_job",{"p_job_id":job["id"]})
                 except Exception as e:print("failed to record/refund",e,flush=True)
