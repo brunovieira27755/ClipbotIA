@@ -183,3 +183,9 @@ def admin_overview(authorization: str | None = Header(default=None)):
         raise HTTPException(status_code=403,detail="Sua conta não possui acesso administrativo")
     records=admin_read_pending()
     return {"pending_claims":len(records),"claims":records}
+
+# Routers load after verified_user() and me() are declared.
+from .commerce import router as checkout_router
+from .projects import router as projects_router
+app.include_router(checkout_router)
+app.include_router(projects_router)
