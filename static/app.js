@@ -51,7 +51,7 @@ const Rabbit = (() => {
   // Google OAuth: authorization code + PKCE, verifier scoped to this browser tab.
   function base64url(bytes){
     let raw="";for(const n of bytes)raw+=String.fromCharCode(n);
-    return btoa(raw).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+    return btoa(raw).split("+").join("-").split("/").join("_").replace(/=+$/,"");
   }
   async function signInGoogle(){
     if(!config)await initConfig();
@@ -285,7 +285,7 @@ const Rabbit = (() => {
     }catch(err){el("admin-status").textContent="Área administrativa indisponível: "+err.message}
     if(el("logout"))el("logout").onclick=signOut;
   }
-  return {initLanding,initDashboard,initStudio,initAdmin,save};
+  return {initLanding,initDashboard,initStudio,initAdmin,finishGoogleOAuth,save};
 })();
 document.addEventListener("DOMContentLoaded",()=>{
   const page=document.body.dataset.page;
@@ -293,4 +293,5 @@ document.addEventListener("DOMContentLoaded",()=>{
   if(page==="dashboard")Rabbit.initDashboard();
   if(page==="admin")Rabbit.initAdmin();
   if(page==="studio")Rabbit.initStudio();
+  if(page==="auth-callback")Rabbit.finishGoogleOAuth().catch(err=>{const target=document.getElementById("callback-status");if(target){target.className="status danger";target.textContent=err.message+" Volte à página inicial e tente novamente."}});
 });
