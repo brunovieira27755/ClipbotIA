@@ -42,7 +42,7 @@ class NewProject(BaseModel):
 def list_projects(authorization:str|None=Header(default=None)):
     user,account=customer(authorization)
     rows=service("/rest/v1/projects",{"select":"id,title,status,created_at,updated_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
-    return {"projects":rows,"worker_online":os.getenv("RABBIT_WORKER_ENABLED")=="1"}
+    return {"projects":rows,"worker_online":worker_available()}
 
 @router.post("/api/projects",status_code=201)
 def create_project(data:NewProject,authorization:str|None=Header(default=None)):
@@ -64,22 +64,41 @@ def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=Non
     service("/rest/v1/projects",{"id":"eq."+str(project_id),"user_id":"eq."+user["id"]},payload={"status":"uploaded"},method="PATCH")
     return {"status":"uploaded","project_id":str(project_id),"message":"Vídeo recebido; processamento ainda não iniciado"}
 
+def worker_available():
+    """A configured flag alone is not proof a worker process is alive."""
+    if os.getenv("RABBIT_WORKER_ENABLED")!="1":
+        return False
+    from datetime import datetime,timedelta,timezone
+    threshold=(datetime.now(timezone.utc)-timedelta(seconds=75)).isoformat()
+    try:
+        rows=service("/rest/v1/worker_heartbeats",{
+            "select":"worker_id",
+            "last_seen":"gte."+threshold,
+            "limit":"1"
+        })
+        return bool(rows)
+    except HTTPException:
+        return False
+
 class QueueJob(BaseModel):
     requested_clips:int=Field(ge=1,le=3)
-    clip_duration_target:int=Field(ge=30,le=90)
+    clip_duration_target:int=Field(ge=70,le=90)
 
 @router.post("/api/projects/{project_id}/queue")
 def enqueue(project_id:uuid.UUID,data:QueueJob,authorization:str|None=Header(default=None)):
     user,account=customer(authorization)
-    if os.getenv("RABBIT_WORKER_ENABLED")!="1":
-        raise HTTPException(503,"Worker de edição não está habilitado; seu vídeo foi preservado")
+    if not worker_available():
+        raise HTTPException(503,"Worker de edição está indisponível; seu vídeo foi preservado")
     rows=service("/rest/v1/projects",{"select":"id,status","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Projeto não encontrado")
     if rows[0]["status"]!="uploaded":raise HTTPException(409,"Vídeo não está pronto para entrar na fila")
-    jobs=service("/rest/v1/edit_jobs",payload={"project_id":str(project_id),"user_id":user["id"],"status":"queued",
-      "requested_clips":data.requested_clips,"clip_duration_target":data.clip_duration_target},method="POST")
-    service("/rest/v1/projects",{"id":"eq."+str(project_id),"user_id":"eq."+user["id"]},payload={"status":"queued"},method="PATCH")
-    return {"job_id":jobs[0]["id"],"status":"queued","message":"Fila criada; minutos serão debitados após validação de duração pelo worker"}
+    job_id=service("/rest/v1/rpc/enqueue_editorial_job",
+      payload={"p_user_id":user["id"],"p_project_id":str(project_id),
+               "p_count":data.requested_clips,"p_target":data.clip_duration_target},
+      method="POST")
+    return {"job_id":job_id,"status":"queued",
+            "message":"Trabalho aceito atomicamente; a reserva dos minutos ocorrerá após validar o vídeo"}
+
 
 @router.get("/api/jobs")
 def jobs(authorization:str|None=Header(default=None)):
