@@ -84,7 +84,7 @@ def health():
 
 @app.get("/api/config")
 def config():
-    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":os.getenv("RABBIT_SALES_ENABLED")=="1","billing_mode":"infinitepay_recurring_manual_reconciliation"}
+    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":os.getenv("RABBIT_SALES_ENABLED")=="1","billing_mode":"infinitepay_recurring_manual_reconciliation","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
 
 @app.get("/api/plans")
 def plans():
@@ -195,5 +195,7 @@ def admin_overview(authorization: str | None = Header(default=None)):
 # Routers load after verified_user() and me() are declared.
 from .commerce import router as checkout_router
 from .projects import router as projects_router
+from .assistant import router as assistant_router
 app.include_router(checkout_router)
 app.include_router(projects_router)
+app.include_router(assistant_router)
