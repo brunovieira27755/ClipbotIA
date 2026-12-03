@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate Python syntax
-        run: python -m compileall -q app
+        run: python -m compileall -q app worker
       - name: Validate JavaScript syntax
         run: node --check static/app.js
       - name: Verify essential frontend files
