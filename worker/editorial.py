@@ -24,7 +24,7 @@ KEYWORDS = {
     "caramba": 4, "finalmente": 5, "descobri": 5, "segredo": 3,
     "entendeu": 2, "agora": 2, "espera": 2, "sério": 3, "verdade": 2,
 }
-_SENTENCE_END = re.compile(r"[.!?…]\\s*$")
+_SENTENCE_END = re.compile(r"[.!?…]\s*$")
 
 
 def transcribe(source: Path, model_name: str = "base"):
@@ -84,7 +84,7 @@ def select_contextual_clips(segments, duration, count=1, target=80):
             if not _SENTENCE_END.search(last["text"].strip()):
                 continue
             block = valid[i:j+1]
-            if any(re.search(r"\\b(mudando de assunto|outro assunto|novo assunto)\\b",
+            if any(re.search(r"\b(mudando de assunto|outro assunto|novo assunto)\b",
                              x["text"], flags=re.I) for x in block[1:]):
                 continue
             coverage = sum(max(0.0, min(end,x["end"])-max(start,x["start"]))
@@ -93,7 +93,7 @@ def select_contextual_clips(segments, duration, count=1, target=80):
                 continue
             full = " ".join(x["text"] for x in block)
             cue = sum(weight for word,weight in KEYWORDS.items()
-                      if re.search(r"\\b"+re.escape(word)+r"\\b",full,re.I))
+                      if re.search(r"\b"+re.escape(word)+r"\b",full,re.I))
             length_penalty = abs(target-length)*0.15
             score = round(min(100, 25 + cue*1.7 + coverage/length*35
                                    -length_penalty),2)
