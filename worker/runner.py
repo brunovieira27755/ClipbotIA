@@ -1,6 +1,6 @@
-"""Single-instance Rabbit Design preview worker.
+"""Single-instance Rabbit Design editorial beta worker.
 
-This worker deliberately creates simple technical cuts only, not AI editorial edits.
+Contextual transcript selection, optional GPT ranking and portrait FFmpeg export.
 Requires a dedicated Railway service with RAM/CPU, ffmpeg, private Supabase key.
 Deploy ONE instance until a production-safe distributed queue is implemented.
 """
@@ -74,29 +74,30 @@ def process(job):
         # DB row lock and atomic reservation prevent negative wallet.
         rpc("reserve_job_minutes",{"p_job_id":jid,"p_minutes":minutes})
         update("projects",{"id":"eq."+job["project_id"]},{"status":"processing"})
+        from .editorial import transcribe, select_contextual_clips, rank_with_gpt, write_srt, render_clip
         count=max(1,min(int(job.get("requested_clips") or 1),3))
         target=max(30,min(int(job.get("clip_duration_target") or 75),90))
-        segment=min(target,length)
-        for i in range(count):
-            start=min(max(0,length-segment),i*segment)
-            if i>0 and start<=0:break
+        update("edit_jobs",{"id":"eq."+jid},{"progress":15})
+        segments=transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
+        update("edit_jobs",{"id":"eq."+jid},{"progress":35})
+        selected=select_contextual_clips(segments,length,count,target)
+        selected=rank_with_gpt(selected,segments)
+        for i,clip in enumerate(selected):
             out=Path(tmp)/f"cut_{i+1}.mp4"
-            subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-nostdin","-y","-ss",str(start),"-i",str(source_file),
-                "-t",str(segment),"-vf","scale=1080:-2:flags=lanczos,setsar=1",
-                "-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart",str(out)],
-                timeout=900,check=True,capture_output=True)
-            if not out.is_file() or out.stat().st_size<1024:raise RuntimeError("FFmpeg não gerou MP4 válido")
+            srt=Path(tmp)/f"cut_{i+1}.srt"
+            write_srt(segments,clip["start"],clip["end"],srt)
+            render_clip(source_file,out,clip,srt)
             path=f"{uid}/{job['project_id']}/{jid}/cut_{i+1}.mp4"
             upload=request("/storage/v1/object/"+BUCKET_OUT+"/"+quote(path,safe="/"),out.read_bytes(),"POST","video/mp4")
             table("video_outputs",payload={"project_id":job["project_id"],"user_id":uid,"job_id":jid,
-                   "storage_path":path,"duration_seconds":round(segment,3)},method="POST")
-            update("edit_jobs",{"id":"eq."+jid},{"progress":int(10+85*(i+1)/count)})
+                   "storage_path":path,"duration_seconds":round(clip["end"]-clip["start"],3)},method="POST")
+            update("edit_jobs",{"id":"eq."+jid},{"progress":int(40+55*(i+1)/len(selected))})
         update("edit_jobs",{"id":"eq."+jid},{"status":"completed","progress":100,"finished_at":datetime.now(timezone.utc).isoformat()})
         update("projects",{"id":"eq."+job["project_id"]},{"status":"completed"})
         print("completed",jid,flush=True)
 
 def loop():
-    print("Rabbit preview worker started - technical FFmpeg cuts only",flush=True)
+    print("Rabbit beta worker: Whisper/context and optional GPT, single-instance",flush=True)
     while True:
         job=None
         try:
