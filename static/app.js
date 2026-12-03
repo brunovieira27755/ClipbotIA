@@ -48,6 +48,50 @@ const Rabbit = (() => {
     if(!res.ok)throw Error(typeof data.detail==="string"?data.detail:"Falha na solicitação");
     return data
   }
+  // Google OAuth: authorization code + PKCE, verifier scoped to this browser tab.
+  function base64url(bytes){
+    let raw="";for(const n of bytes)raw+=String.fromCharCode(n);
+    return btoa(raw).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+  }
+  async function signInGoogle(){
+    if(!config)await initConfig();
+    if(!window.crypto?.subtle){throw Error("Login seguro requer uma conexão HTTPS")}
+    const verifier=base64url(crypto.getRandomValues(new Uint8Array(48)));
+    const challenge=base64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
+    sessionStorage.setItem("rabbit_oauth_verifier",verifier);
+    sessionStorage.setItem("rabbit_oauth_started",String(Date.now()));
+    const url=new URL(config.supabase_url+"/auth/v1/authorize");
+    url.searchParams.set("provider","google");
+    url.searchParams.set("redirect_to",location.origin+"/auth/callback");
+    url.searchParams.set("code_challenge",challenge);
+    url.searchParams.set("code_challenge_method","s256");
+    window.location.assign(url.toString());
+  }
+  async function finishGoogleOAuth(){
+    const query=new URLSearchParams(location.search);
+    const code=query.get("code"),error=query.get("error_description")||query.get("error");
+    history.replaceState(null,"","/auth/callback");
+    if(error)throw Error("Google não autorizou o login: "+error);
+    const verifier=sessionStorage.getItem("rabbit_oauth_verifier");
+    const started=Number(sessionStorage.getItem("rabbit_oauth_started")||"0");
+    sessionStorage.removeItem("rabbit_oauth_verifier");
+    sessionStorage.removeItem("rabbit_oauth_started");
+    if(!code||!verifier||!started||Date.now()-started>5*60*1000){
+      throw Error("Login Google expirou ou não foi iniciado nesta aba. Tente novamente.");
+    }
+    if(!config)await initConfig();
+    const response=await fetch(config.supabase_url+"/auth/v1/token?grant_type=pkce",{
+      method:"POST",
+      headers:{"apikey":config.supabase_publishable_key,"Content-Type":"application/json"},
+      body:JSON.stringify({auth_code:code,code_verifier:verifier})
+    });
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||!data.access_token||!data.refresh_token){
+      throw Error(data.msg||data.error_description||data.message||"Não foi possível concluir login Google");
+    }
+    save(data);
+    location.replace("/dashboard");
+  }
   async function signIn(email,password,signup=false){
     if(!config)await initConfig();
     const path=signup?"/auth/v1/signup":"/auth/v1/token?grant_type=password";
@@ -95,6 +139,7 @@ const Rabbit = (() => {
       if(!email){feedback("auth-message","Informe seu e-mail para recuperar a senha");return}
       try{await recover(email);feedback("auth-message","Se este e-mail estiver cadastrado, enviaremos instruções de recuperação.","good")}catch(err){feedback("auth-message",err.message,"error")}
     };
+    const google=el("google-login");if(google)google.onclick=()=>signInGoogle().catch(err=>feedback("auth-message",err.message,"error"));
     setMode("login");
   }
   function renderPlans(plans){
@@ -209,11 +254,11 @@ const Rabbit = (() => {
       const label=document.createElement("strong");label.textContent=project.title+" · "+project.status;
       line.append(label);
       if(project.status==="uploaded"&&p.worker_online){
-        const button=document.createElement("button");button.className="btn ghost sm";button.textContent="Solicitar corte técnico";
+        const button=document.createElement("button");button.className="btn ghost sm";button.textContent="Gerar cortes com IA";
         button.onclick=async()=>{
           button.disabled=true;
           try{
-            const result=await request("/api/projects/"+project.id+"/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requested_clips:Number(el("clip-count").value),clip_duration_target:75})});
+            const result=await request("/api/projects/"+project.id+"/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requested_clips:Number(el("clip-count").value),clip_duration_target:80})});
             feedback("upload-message","Trabalho criado: "+result.job_id,"good");await refreshStudio();
           }catch(err){feedback("upload-message",err.message,"error")}finally{button.disabled=false}
         };line.append(button);
