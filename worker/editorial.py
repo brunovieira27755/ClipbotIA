@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
-MIN_SECONDS = 22
+MIN_SECONDS = 70
 MAX_SECONDS = 90
 KEYWORDS = {
     "virada": 8, "mas": 3, "porém": 5, "então": 3, "aconteceu": 4,
@@ -52,64 +52,69 @@ def transcribe(source: Path, model_name: str = "base"):
     return output
 
 
-def select_contextual_clips(segments, duration, count=1, target=75):
-    """Select conversational spans instead of equally spaced arbitrary cuts.
+def select_contextual_clips(segments, duration, count=1, target=80):
+    """Select complete transcript-grounded windows of 70–90 seconds.
 
-    Limits, speech proximity and non-overlap are applied before ranking.
+    No arbitrary padding to meet billing/user clip quotas, no fragments ending
+    on an unfinished sentence, no overlapping selected windows. This remains
+    heuristic narrative selection, not semantic scene understanding.
     """
     count = max(1, min(int(count), 3))
     target = max(MIN_SECONDS, min(int(target), MAX_SECONDS))
-    valid = [s for s in segments if 0 <= s["start"] < s["end"] <= duration + 1]
+    valid = sorted((s for s in segments
+                    if isinstance(s.get("start"), (int, float))
+                    and isinstance(s.get("end"), (int, float))
+                    and math.isfinite(s["start"]) and math.isfinite(s["end"])
+                    and 0 <= s["start"] < s["end"] <= duration + 1),
+                   key=lambda s: s["start"])
     if not valid:
-        raise RuntimeError("Sem segmentos válidos para selecionar cortes")
+        raise RuntimeError("Transcrição vazia ou inválida: não gerar corte aleatório")
     candidates = []
-    seen = set()
-    for anchor_index, anchor in enumerate(valid):
-        text = anchor["text"].lower()
-        cue = sum(weight for word, weight in KEYWORDS.items()
-                  if re.search(r"\b" + re.escape(word) + r"\b", text))
-        if cue == 0 and anchor_index % 3:
-            continue
-        start = max(0.0, anchor["start"] - target * 0.36)
-        end = min(duration, start + target)
-        if end - start < MIN_SECONDS:
-            start = max(0, end - target)
-        block = [x for x in valid if x["end"] > start and x["start"] < end]
-        if not block:
-            continue
-        start = max(0.0, block[0]["start"] - 0.3)
-        end = min(duration, block[-1]["end"] + 0.6)
-        if end - start > MAX_SECONDS:
-            end = min(duration, start + MAX_SECONDS)
-        if end - start < MIN_SECONDS:
-            continue
-        key = (round(start), round(end))
-        if key in seen:
-            continue
-        seen.add(key)
-        coverage = sum(max(0, min(end, x["end"]) - max(start, x["start"])) for x in block)
-        coverage_ratio = coverage / max(1, end - start)
-        finish = 5 if _SENTENCE_END.search(block[-1]["text"]) else 0
-        score = min(100, round(30 + cue * 2.5 + coverage_ratio * 30 + finish, 2))
-        candidates.append({
-            "start": round(start, 3), "end": round(end, 3),
-            "score": score,
-            "reason": "Trecho de diálogo candidato; verificar contexto e conclusão",
-            "text": " ".join(x["text"] for x in block)[:2200],
-            "confidence": "heuristic_requires_review",
-        })
-    candidates.sort(key=lambda c: (-c["score"], c["start"]))
-    chosen = []
+    for i, first in enumerate(valid):
+        # Do not begin by cutting off a sentence mid-segment.
+        start = float(first["start"])
+        for j in range(i, len(valid)):
+            last = valid[j]
+            end = float(last["end"])
+            length = end-start
+            if length > MAX_SECONDS+0.01:
+                break
+            if length < MIN_SECONDS-0.01:
+                continue
+            if not _SENTENCE_END.search(last["text"].strip()):
+                continue
+            block = valid[i:j+1]
+            if any(re.search(r"\\b(mudando de assunto|outro assunto|novo assunto)\\b",
+                             x["text"], flags=re.I) for x in block[1:]):
+                continue
+            coverage = sum(max(0.0, min(end,x["end"])-max(start,x["start"]))
+                           for x in block)
+            if coverage/max(length,1) < 0.45:
+                continue
+            full = " ".join(x["text"] for x in block)
+            cue = sum(weight for word,weight in KEYWORDS.items()
+                      if re.search(r"\\b"+re.escape(word)+r"\\b",full,re.I))
+            length_penalty = abs(target-length)*0.15
+            score = round(min(100, 25 + cue*1.7 + coverage/length*35
+                                   -length_penalty),2)
+            candidates.append({
+                "start":round(start,3),"end":round(end,3),"score":score,
+                "reason":"Janela de diálogo com início/fim em fronteiras de fala",
+                "text":full[:2200],
+                "confidence":"heuristic_requires_review",
+            })
+    candidates.sort(key=lambda x:(-x["score"],x["start"]))
+    chosen=[]
     for item in candidates:
-        if any(max(0, min(item["end"], x["end"]) - max(item["start"], x["start"])) > .01
+        if any(max(0,min(item["end"],x["end"])-max(item["start"],x["start"]))>0
                for x in chosen):
             continue
         chosen.append(item)
-        if len(chosen) >= count:
+        if len(chosen)>=count:
             break
     if not chosen:
-        raise RuntimeError("Nenhuma conversa com contexto suficiente; não gerar corte aleatório")
-    return sorted(chosen, key=lambda x: x["start"])
+        raise RuntimeError("Não há diálogo completo de 70–90 segundos; não criar corte artificial")
+    return sorted(chosen,key=lambda x:x["start"])
 
 
 def _query_gpt(payload):
