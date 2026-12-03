@@ -111,7 +111,7 @@ const Rabbit = (() => {
   }
   async function recover(email){
     if(!config)await initConfig();
-    const redirect=location.origin+"/";
+    const redirect=location.origin+"/auth/reset";
     const url=config.supabase_url+"/auth/v1/recover?redirect_to="+encodeURIComponent(redirect);
     const response=await fetch(url,{method:"POST",headers:{apikey:config.supabase_publishable_key,"Content-Type":"application/json"},body:JSON.stringify({email})});
     if(!response.ok)throw Error("Não foi possível solicitar a recuperação");
