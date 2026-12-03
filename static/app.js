@@ -37,7 +37,8 @@ const Rabbit = (() => {
     if(!token?.refresh_token||!config)throw Error("Faça login novamente.");
     const r=await fetch(config.supabase_url+"/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{apikey:config.supabase_publishable_key,"Content-Type":"application/json"},body:JSON.stringify({refresh_token:token.refresh_token})});
     if(!r.ok){save(null);throw Error("Sua sessão expirou. Entre novamente.")}
-    save(await r.json());
+    const refreshed=await r.json();if(!refreshed.expires_at && refreshed.expires_in)refreshed.expires_at=Math.floor(Date.now()/1000)+refreshed.expires_in;
+    save(refreshed);
   }
   async function request(path,opts={},retry=true){
     if(!token?.access_token)throw Error("Faça login para continuar");
@@ -89,6 +90,7 @@ const Rabbit = (() => {
     if(!response.ok||!data.access_token||!data.refresh_token){
       throw Error(data.msg||data.error_description||data.message||"Não foi possível concluir login Google");
     }
+    if(!data.expires_at && data.expires_in)data.expires_at=Math.floor(Date.now()/1000)+data.expires_in;
     save(data);
     location.replace("/dashboard");
   }
@@ -98,7 +100,7 @@ const Rabbit = (() => {
     const response=await fetch(config.supabase_url+path,{method:"POST",headers:{apikey:config.supabase_publishable_key,"Content-Type":"application/json"},body:JSON.stringify({email,password})});
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw Error(result.msg||result.error_description||result.message||"Não foi possível autenticar");
-    if(result.access_token){save(result);return true}
+    if(result.access_token){if(!result.expires_at && result.expires_in)result.expires_at=Math.floor(Date.now()/1000)+result.expires_in;save(result);return true}
     return false;
   }
   async function signOut(){
@@ -285,7 +287,7 @@ const Rabbit = (() => {
     }catch(err){el("admin-status").textContent="Área administrativa indisponível: "+err.message}
     if(el("logout"))el("logout").onclick=signOut;
   }
-  return {initLanding,initDashboard,initStudio,initAdmin,finishGoogleOAuth,save};
+  return {initLanding,initDashboard,initStudio,initAdmin,finishGoogleOAuth,save,request,initConfig};
 })();
 document.addEventListener("DOMContentLoaded",()=>{
   const page=document.body.dataset.page;
