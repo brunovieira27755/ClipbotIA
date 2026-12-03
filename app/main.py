@@ -152,6 +152,10 @@ def editor_access(authorization: str | None = Header(default=None)):
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
+@app.get("/auth/callback",response_class=HTMLResponse)
+def oauth_callback_page():
+    return (BASE_DIR/"static"/"auth-callback.html").read_text(encoding="utf-8")
+
 @app.get("/dashboard",response_class=HTMLResponse)
 def dashboard_page():
     return (BASE_DIR/"static"/"dashboard.html").read_text(encoding="utf-8")
