@@ -76,7 +76,7 @@ def process(job):
         update("projects",{"id":"eq."+job["project_id"]},{"status":"processing"})
         from .editorial import transcribe, select_contextual_clips, rank_with_gpt, write_srt, render_clip
         count=max(1,min(int(job.get("requested_clips") or 1),3))
-        target=max(30,min(int(job.get("clip_duration_target") or 75),90))
+        target=max(70,min(int(job.get("clip_duration_target") or 80),90))
         update("edit_jobs",{"id":"eq."+jid},{"progress":15})
         segments=transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
         update("edit_jobs",{"id":"eq."+jid},{"progress":35})
@@ -88,6 +88,8 @@ def process(job):
             write_srt(segments,clip["start"],clip["end"],srt)
             render_clip(source_file,out,clip,srt)
             path=f"{uid}/{job['project_id']}/{jid}/cut_{i+1}.mp4"
+            if out.stat().st_size > MAX_MB*1024*1024:
+                raise RuntimeError("Corte excede o limite de 50MB do Storage. Aumente o limite antes de editar.")
             upload=request("/storage/v1/object/"+BUCKET_OUT+"/"+quote(path,safe="/"),out.read_bytes(),"POST","video/mp4")
             table("video_outputs",payload={"project_id":job["project_id"],"user_id":uid,"job_id":jid,
                    "storage_path":path,"duration_seconds":round(clip["end"]-clip["start"],3)},method="POST")
