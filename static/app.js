@@ -285,6 +285,26 @@ const Rabbit = (() => {
       el("admin-count").textContent=String(r.pending_claims||0);
       const container=el("admin-list");container.replaceChildren();for(const c of (r.claims||[])){const row=document.createElement("div");row.className="list-item";row.textContent=c.plan_code+" · "+c.user_id+" · "+c.reference+" · "+c.created_at;container.append(row)}
     }catch(err){el("admin-status").textContent="Área administrativa indisponível: "+err.message}
+    const approveForm=el("admin-approval-form");
+    if(approveForm)approveForm.onsubmit=async(e)=>{
+      e.preventDefault();
+      const button=el("review-submit");button.disabled=true;
+      try{
+        if(!el("review-confirm").checked)throw Error("Confirme a verificação independente do pagamento");
+        const result=await request("/api/admin/approve-recurring-payment",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({
+            claim_id:el("review-claim").value.trim(),
+            provider_payment_id:el("review-transaction").value.trim(),
+            amount_cents:Number(el("review-amount").value),
+            confirmed_email:el("review-email").value.trim()
+          })
+        });
+        feedback("admin-feedback","Mensalidade registrada e créditos liberados: "+result.minutes+" minutos.","good");
+        approveForm.reset();
+      }catch(err){feedback("admin-feedback","Não foi possível aprovar: "+err.message,"error")}
+      finally{button.disabled=false}
+    };
     if(el("logout"))el("logout").onclick=signOut;
   }
   return {initLanding,initDashboard,initStudio,initAdmin,finishGoogleOAuth,save,request,initConfig};
