@@ -100,13 +100,18 @@ def process(job):
 
 def loop():
     print("Rabbit beta worker: Whisper/context and optional GPT, single-instance",flush=True)
+    last_recovery=0
     while True:
         job=None
         try:
-            jobs=table("edit_jobs",{"select":"id,project_id,user_id,status,requested_clips,clip_duration_target,created_at",
-                 "status":"eq.queued","order":"created_at.asc","limit":"1"})
-            if jobs:
-                job=jobs[0]
+            if time.monotonic()-last_recovery>600:
+                try:
+                    recovered=rpc("fail_stale_edit_jobs",{})
+                    if recovered: print("recovered_abandoned_jobs",recovered,flush=True)
+                finally:
+                    last_recovery=time.monotonic()
+            job=rpc("claim_next_edit_job",{})
+            if job:
                 process(job)
             else:time.sleep(8)
         except Exception as err:
