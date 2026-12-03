@@ -1,8 +1,30 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><script src="/static/app.js" defer></script></head>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><script src="/static/app.js" defer></script><script src="/static/chat.js" defer></script></head>
 <body data-page="studio"><header class="header"><div class="wrap header-inner"><a href="/" class="brand"><span class="mark">R</span><span>Rabbit <strong>Design</strong></span></a><nav class="nav"><a href="/dashboard">Meu painel</a><a href="/#planos">Planos</a><button class="btn ghost sm" id="logout">Sair</button></nav></div></header>
-<main class="wrap app-layout"><aside class="sidebar"><div class="panel-kicker">WORKSPACE</div><a href="/dashboard">▦ Visão geral</a><a href="/studio" class="active">▶ Meus vídeos</a><a href="/#planos">✦ Planos</a></aside>
+<main class="wrap app-layout"><aside class="sidebar"><div class="panel-kicker">WORKSPACE</div><a href="/dashboard">▦ Visão geral</a><a href="/studio" class="active">✦ Estúdio e conversas</a><a href="/#planos">✦ Planos</a></aside>
 <div class="main-panel stack">
-<div><div class="eyebrow">RABBIT DESIGN STUDIO</div><h1>Meus projetos de vídeo</h1><p class="muted">Envie um MP4 para armazenamento privado. A edição está em beta técnico e só será iniciada quando o worker estiver habilitado.</p></div>
+<div><div class="eyebrow">RABBIT DESIGN STUDIO</div><h1>Seu estúdio de criação</h1><p class="muted">Envie um MP4 para armazenamento privado. A edição está em beta e só será iniciada após o worker ter sido validado e habilitado.</p></div>
+<section class="rabbit-chat" aria-label="Rabbit Assistant — direção de edição">
+  <aside class="rabbit-chat-list" aria-label="Histórico de conversas">
+    <div class="rabbit-chat-brand"><span aria-hidden="true">✦</span><strong>Rabbit Assistant</strong></div>
+    <button class="btn ghost full" id="chat-new" type="button">＋ Nova conversa</button>
+    <div id="chat-threads" class="rabbit-chat-threads" aria-label="Suas conversas"></div>
+    <p class="mini-caption">Histórico privado da sua conta.</p>
+  </aside>
+  <div class="rabbit-chat-main">
+    <div class="rabbit-chat-top"><div><strong>Direção de edição</strong><p class="mini-caption">Peça cortes com contexto, legendas e orientações de edição.</p></div><span class="chat-beta">BETA</span></div>
+    <div id="chat-messages" class="rabbit-chat-messages" aria-live="polite">
+      <div class="rabbit-chat-welcome"><div class="rabbit-chat-symbol" aria-hidden="true">✦</div>
+      <h2>O que vamos criar hoje?</h2><p>Descreva o vídeo, o estilo ou as edições desejadas.</p>
+      <p class="mini-caption">O assistente textual não assiste ao MP4 nem processa o vídeo. Para renderizar, use a área de projetos abaixo.</p></div>
+    </div>
+    <form id="chat-form" class="rabbit-chat-composer">
+      <label class="sr-only" for="chat-input">Sua mensagem</label>
+      <textarea id="chat-input" maxlength="4000" rows="2" placeholder="Ex.: Como editar uma live de terror com cortes completos de 80 segundos?"></textarea>
+      <div class="rabbit-chat-composer-foot"><small id="chat-status">Verificando disponibilidade da IA...</small><button class="btn primary sm" id="chat-send" type="submit" disabled>Enviar ↑</button></div>
+    </form>
+  </div>
+</section>
+<div class="studio-projects-title"><h2>Seus vídeos e renderizações</h2><p class="muted">Armazenamento privado de projetos e trabalhos de edição.</p></div>
 <div id="studio-status" class="status">Verificando assinatura e disponibilidade...</div>
 <section class="dashboard-card"><h2>Novo projeto</h2><form id="project-form">
 <div class="field"><label for="project-title">Nome do projeto</label><input id="project-title" maxlength="160" minlength="1" required placeholder="Ex.: Podcast de terror, episódio 1"></div>
