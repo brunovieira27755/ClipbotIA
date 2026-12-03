@@ -84,7 +84,7 @@ def health():
 
 @app.get("/api/config")
 def config():
-    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY}
+    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":os.getenv("RABBIT_SALES_ENABLED")=="1","billing_mode":"infinitepay_recurring_manual_reconciliation"}
 
 @app.get("/api/plans")
 def plans():
