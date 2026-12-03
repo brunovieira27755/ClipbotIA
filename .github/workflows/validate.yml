@@ -10,6 +10,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Python syntax
         run: python -m compileall -q app worker
+      - name: Install API test dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Test contextual editorial selection
         run: python -m unittest discover -s tests -v
       - name: Validate JavaScript syntax
