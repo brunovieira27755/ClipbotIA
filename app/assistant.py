@@ -23,6 +23,16 @@ def _identity(auth: str | None):
     from .main import verified_user
     return verified_user(auth)[0]
 
+def _entitled(auth: str | None):
+    from .main import me
+    user=_identity(auth)
+    test_ids={v.strip().lower() for v in os.getenv("RABBIT_ASSISTANT_TEST_USER_IDS","").split(",") if v.strip()}
+    if user["id"].lower() in test_ids:
+        return user
+    if not me(auth)["subscription_active"]:
+        raise HTTPException(403,"Assinatura ativa necessária para usar o assistente")
+    return user
+
 def _db(path, params=None, data=None, method="GET"):
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not key:
@@ -55,8 +65,13 @@ class NewMessage(BaseModel):
 
 @router.get("/status")
 def status(authorization: str | None = Header(default=None)):
-    _identity(authorization)
-    return {"enabled": os.getenv("RABBIT_ASSISTANT_ENABLED","0")=="1"
+    user=_identity(authorization)
+    test_ids={v.strip().lower() for v in os.getenv("RABBIT_ASSISTANT_TEST_USER_IDS","").split(",") if v.strip()}
+    eligible=user["id"].lower() in test_ids
+    if not eligible:
+        from .main import me
+        eligible=bool(me(authorization)["subscription_active"])
+    return {"enabled": eligible and os.getenv("RABBIT_ASSISTANT_ENABLED","0")=="1"
             and bool(os.getenv("OPENAI_API_KEY")),
             "scope": "direcao_editorial_sem_acionamento_automatico"}
 
@@ -73,6 +88,9 @@ def create_conversation(data: NewConversation, authorization: str | None = Heade
     title=data.title.strip()
     if not title:
         raise HTTPException(422, "Título vazio")
+    existing=_db("studio_conversations",{"select":"id","user_id":"eq."+user["id"],"limit":"51"})
+    if len(existing)>=50:
+        raise HTTPException(429,"Limite de 50 conversas; apague conversas antigas")
     rows=_db("studio_conversations",data={"user_id":user["id"],"title":title},method="POST")
     return rows[0]
 
@@ -137,7 +155,7 @@ def _answer(history):
 @router.post("/conversations/{conversation_id}/messages")
 def add_message(conversation_id: uuid.UUID, data: NewMessage,
                 authorization: str | None = Header(default=None)):
-    user=_identity(authorization)
+    user=_entitled(authorization)
     _owner(user["id"],conversation_id)
     if os.getenv("RABBIT_ASSISTANT_ENABLED","0")!="1" or not os.getenv("OPENAI_API_KEY"):
         raise HTTPException(503,"Assistente de edição ainda não está disponível")
