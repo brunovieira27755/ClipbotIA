@@ -16,6 +16,7 @@ jobs:
         run: |
           node --check static/app.js
           node --check static/chat.js
+          node --check static/recovery.js
       - name: Verify essential frontend files
         run: |
           test -f static/index.html
@@ -26,5 +27,7 @@ jobs:
           test -f static/auth-callback.html
       - name: Build production image
         run: docker build --tag rabbit-design-cloud:ci .
+      - name: Build Linux editorial worker
+        run: docker build --file Dockerfile.worker --tag rabbit-editor-worker:ci .
       - name: Smoke test FastAPI imports and routes
         run: docker run --rm rabbit-design-cloud:ci python -c "from app.main import app; paths={r.path for r in app.routes}; assert {'/api/health','/auth/callback','/api/assistant/status','/api/projects'}.issubset(paths), paths"
