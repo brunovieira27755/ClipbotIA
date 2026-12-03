@@ -4,7 +4,7 @@ Contextual transcript selection, optional GPT ranking and portrait FFmpeg export
 Requires a dedicated Railway service with RAM/CPU, ffmpeg, private Supabase key.
 Deploy ONE instance until a production-safe distributed queue is implemented.
 """
-import json,os,subprocess,tempfile,time,math
+import json,os,subprocess,tempfile,time,math,threading
 from datetime import datetime,timezone
 from pathlib import Path
 from urllib.error import HTTPError,URLError
@@ -16,6 +16,8 @@ KEY=os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 BUCKET_IN="videos-originais"
 BUCKET_OUT="videos-editados"
 MAX_MB=50
+WORKER_ID=os.getenv("RABBIT_WORKER_ID","rabbit-editor-primary")
+ACTIVE_JOB={"id":None}
 
 def request(path,payload=None,method="GET",content_type="application/json"):
     headers={"apikey":KEY,"Authorization":"Bearer "+KEY,"Content-Type":content_type,"Accept":"application/json","Prefer":"return=representation"}
@@ -34,6 +36,23 @@ def table(name,params=None,payload=None,method="GET"):
 
 def rpc(name,payload):
     return request("/rest/v1/rpc/"+name,payload,"POST")
+
+def _heartbeat_loop():
+    """Service-role-only heartbeat; keeps availability fresh during slow encoding."""
+    while True:
+        try:
+            payload=json.dumps({"worker_id":WORKER_ID,
+                "last_seen":datetime.now(timezone.utc).isoformat(),
+                "current_job_id":ACTIVE_JOB["id"]}).encode()
+            req=Request(SUPA+"/rest/v1/worker_heartbeats?on_conflict=worker_id",
+                data=payload,method="POST",
+                headers={"apikey":KEY,"Authorization":"Bearer "+KEY,
+                    "Content-Type":"application/json",
+                    "Prefer":"resolution=merge-duplicates,return=minimal"})
+            with urlopen(req,timeout=15) as response:response.read()
+        except Exception as exc:
+            print("heartbeat_failed",type(exc).__name__,flush=True)
+        time.sleep(20)
 
 def download_storage(object_path,dest):
     url=SUPA+"/storage/v1/object/"+BUCKET_IN+"/"+quote(object_path,safe="/")
@@ -100,6 +119,7 @@ def process(job):
 
 def loop():
     print("Rabbit beta worker: Whisper/context and optional GPT, single-instance",flush=True)
+    threading.Thread(target=_heartbeat_loop,daemon=True).start()
     last_recovery=0
     while True:
         job=None
@@ -112,6 +132,7 @@ def loop():
                     last_recovery=time.monotonic()
             job=rpc("claim_next_edit_job",{})
             if job:
+                ACTIVE_JOB["id"]=job["id"]
                 process(job)
             else:time.sleep(8)
         except Exception as err:
@@ -123,5 +144,7 @@ def loop():
                     rpc("refund_failed_job",{"p_job_id":job["id"]})
                 except Exception as e:print("failed to record/refund",e,flush=True)
             time.sleep(8)
+        finally:
+            ACTIVE_JOB["id"]=None
 
 if __name__=="__main__":loop()
