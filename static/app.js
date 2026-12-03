@@ -161,6 +161,71 @@ const Rabbit = (() => {
     const logout=el("logout");if(logout)logout.onclick=signOut;
     const refresh=el("refresh-dashboard");if(refresh)refresh.onclick=()=>location.reload();
   }
+
+  async function initStudio(){
+    token=getSaved();if(!token?.access_token){location.replace("/");return}
+    const status=el("studio-status"),list=el("studio-projects");
+    try{
+      await initConfig();
+      const me=await request("/api/me");
+      if(!me.subscription_active){status.className="status danger";status.textContent="Sua assinatura não está ativa. Faça a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;return}
+      const data=await request("/api/projects");
+      status.className="status "+(data.worker_online?"success":"");
+      status.textContent=data.worker_online?"Seu armazenamento está ativo e um worker está configurado.":"Armazenamento privado disponível. O worker de edição ainda não está habilitado.";
+      await refreshStudio();
+    }catch(err){status.className="status danger";status.textContent=err.message;el("upload-btn").disabled=true}
+    const form=el("project-form");
+    form.onsubmit=async(e)=>{
+      e.preventDefault();
+      const button=el("upload-btn");button.disabled=true;
+      const file=el("project-file").files[0];
+      try{
+        if(!file||file.type!=="video/mp4"||!file.name.toLowerCase().endsWith(".mp4"))throw Error("Selecione um arquivo MP4");
+        if(file.size<1024||file.size>50*1024*1024)throw Error("O vídeo precisa ter entre 1 KB e 50 MB");
+        feedback("upload-message","Criando projeto protegido...");
+        const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:el("project-title").value.trim()})});
+        feedback("upload-message","Enviando arquivo para a pasta privada...");
+        const response=await fetch(project.storage_url,{method:"POST",headers:{"apikey":config.supabase_publishable_key,"Authorization":"Bearer "+token.access_token,"Content-Type":"video/mp4","x-upsert":"false"},body:file});
+        if(!response.ok)throw Error("Falha ao enviar arquivo: "+response.status);
+        await request("/api/projects/"+project.id+"/upload-complete",{method:"POST"});
+        feedback("upload-message","MP4 armazenado. O processamento ainda depende da disponibilidade do worker.","good");
+        form.reset();await refreshStudio();
+      }catch(err){feedback("upload-message",err.message,"error")}finally{button.disabled=false}
+    };
+    if(el("refresh-studio"))el("refresh-studio").onclick=refreshStudio;
+    if(el("logout"))el("logout").onclick=signOut;
+  }
+  async function refreshStudio(){
+    const p=await request("/api/projects");
+    const root=el("studio-projects");root.replaceChildren();
+    if(!p.projects.length)root.textContent="Nenhum projeto criado.";
+    for(const project of p.projects){
+      const line=document.createElement("div");line.className="list-item";
+      const label=document.createElement("strong");label.textContent=project.title+" · "+project.status;
+      line.append(label);
+      if(project.status==="uploaded"&&p.worker_online){
+        const button=document.createElement("button");button.className="btn ghost sm";button.textContent="Solicitar corte técnico";
+        button.onclick=async()=>{
+          button.disabled=true;
+          try{
+            const result=await request("/api/projects/"+project.id+"/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requested_clips:Number(el("clip-count").value),clip_duration_target:75})});
+            feedback("upload-message","Trabalho criado: "+result.job_id,"good");await refreshStudio();
+          }catch(err){feedback("upload-message",err.message,"error")}finally{button.disabled=false}
+        };line.append(button);
+      }
+      root.append(line)
+    }
+    const jobs=await request("/api/jobs");const j=el("studio-jobs");j.replaceChildren();
+    if(!jobs.jobs.length)j.textContent="Nenhum trabalho solicitado.";
+    for(const item of jobs.jobs){const line=document.createElement("div");line.className="list-item";line.textContent=item.id.slice(0,8)+" · "+item.status+" · "+item.progress+"%"+(item.error_message?" · "+item.error_message:"");j.append(line)}
+    const outputs=await request("/api/outputs");const o=el("studio-outputs");o.replaceChildren();
+    if(!outputs.outputs.length)o.textContent="Nenhum corte disponível.";
+    for(const item of outputs.outputs){
+      const button=document.createElement("button");button.className="btn ghost sm";button.textContent="Baixar MP4";
+      button.onclick=async()=>{try{const result=await request("/api/outputs/"+item.id+"/download");window.open(result.url,"_blank","noopener,noreferrer")}catch(err){feedback("upload-message",err.message,"error")}};
+      const line=document.createElement("div");line.className="list-item";line.append("Corte "+item.id.slice(0,8)+" · ",button);o.append(line)
+    }
+  }
   async function initAdmin(){
     token=getSaved();if(!token?.access_token){location.replace("/");return}
     try{await initConfig();const r=await request("/api/admin/overview");
@@ -170,11 +235,12 @@ const Rabbit = (() => {
     }catch(err){el("admin-status").textContent="Área administrativa indisponível: "+err.message}
     if(el("logout"))el("logout").onclick=signOut;
   }
-  return {initLanding,initDashboard,initAdmin,save};
+  return {initLanding,initDashboard,initStudio,initAdmin,save};
 })();
 document.addEventListener("DOMContentLoaded",()=>{
   const page=document.body.dataset.page;
   if(page==="home")Rabbit.initLanding();
   if(page==="dashboard")Rabbit.initDashboard();
   if(page==="admin")Rabbit.initAdmin();
+  if(page==="studio")Rabbit.initStudio();
 });
