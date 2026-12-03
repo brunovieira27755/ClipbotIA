@@ -2,9 +2,9 @@
 "use strict";
 const Rabbit = (() => {
   const CHECKOUTS = Object.freeze({
-    essencial:"https://checkout.infinitepay.io/bruno-vieira-wma/GQ4X8BMXfR",
-    creator:"https://checkout.infinitepay.io/bruno-vieira-wma/EXurHsynVT",
-    studio:"https://checkout.infinitepay.io/bruno-vieira-wma/WzTp4qdcf8"
+    essencial:"https://invoice.infinitepay.io/plans/bruno-vieira-wma/ImWzD0Zmd7",
+    creator:"https://invoice.infinitepay.io/plans/bruno-vieira-wma/aLO26pbmzy",
+    studio:"https://invoice.infinitepay.io/plans/bruno-vieira-wma/61imJVYbL2"
   });
   const PLANS = [
     {code:"essencial",display_name:"Essencial",price_brl:100,included_minutes:120},
@@ -20,12 +20,17 @@ const Rabbit = (() => {
   function showAuth(){document.getElementById("login-card")?.scrollIntoView({behavior:"smooth",block:"center"})}
   async function gotoCheckout(code){
     if(!CHECKOUTS[code])return;
-    if(!token?.access_token){sessionStorage.setItem("rabbit_selected_plan",code);showAuth();feedback("auth-message","Crie sua conta ou entre antes de pagar para identificar sua solicitação.","");return}
-    const tab=window.open("about:blank","_blank");
-    try{
-      const order=await request("/api/checkout/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:code})});
-      if(tab)tab.location.href=order.checkout_url;else window.location.assign(order.checkout_url);
-    }catch(err){if(tab)tab.close();alert("Checkout individual não disponível: "+err.message+". Nenhum acesso foi ativado. Contate o suporte antes de pagar pelos links antigos.");}
+    if(!config){try{await initConfig()}catch(err){alert(err.message);return}}
+    if(!config.sales_enabled){alert("As assinaturas ainda não estão disponíveis: o editor online está em validação. Nenhuma cobrança foi iniciada.");return}
+    if(!token?.access_token){
+      sessionStorage.setItem("rabbit_selected_plan",code);
+      showAuth();
+      feedback("auth-message","Crie sua conta ou entre antes de contratar um plano.","");
+      return;
+    }
+    // These are InfinitePay Recorrência links, NOT Checkout Integrado orders.
+    // They do not provide a verified customer payment event to this application.
+    window.open(CHECKOUTS[code],"_blank","noopener,noreferrer");
   }
   async function initConfig(){const response=await fetch("/api/config",{cache:"no-store"});if(!response.ok)throw Error("Configuração do login indisponível");config=await response.json();if(!config.supabase_url||!config.supabase_publishable_key)throw Error("Supabase não está configurado")}
   async function renew(){
@@ -107,7 +112,7 @@ const Rabbit = (() => {
       const minutes=document.createElement("div");minutes.className="minutes";minutes.textContent=p.included_minutes+" minutos de vídeos originais";
       const listEl=document.createElement("ul");listEl.className="features-list";
       for(const line of ["Painel com histórico e saldo","Créditos por período contratado","Acompanhamento da assinatura","Edição online em implementação"]){const li=document.createElement("li");li.textContent=line;listEl.append(li)}
-      const cta=document.createElement("button");cta.type="button";cta.className="btn "+(p.code==="creator"?"primary":"ghost")+" full";cta.textContent="Escolher "+p.display_name;cta.onclick=()=>gotoCheckout(p.code);
+      const cta=document.createElement("button");cta.type="button";cta.className="btn "+(p.code==="creator"?"primary":"ghost")+" full";cta.textContent="Assinar "+p.display_name;cta.onclick=()=>gotoCheckout(p.code);
       card.append(heading,price,minutes,listEl,cta);target.append(card);
     }
   }
