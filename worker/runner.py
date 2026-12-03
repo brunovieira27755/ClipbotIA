@@ -1,0 +1,118 @@
+"""Single-instance Rabbit Design preview worker.
+
+This worker deliberately creates simple technical cuts only, not AI editorial edits.
+Requires a dedicated Railway service with RAM/CPU, ffmpeg, private Supabase key.
+Deploy ONE instance until a production-safe distributed queue is implemented.
+"""
+import json,os,subprocess,tempfile,time,math
+from pathlib import Path
+from urllib.error import HTTPError,URLError
+from urllib.parse import urlencode,quote
+from urllib.request import Request,urlopen
+
+SUPA=os.environ["SUPABASE_URL"].rstrip("/")
+KEY=os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+BUCKET_IN="videos-originais"
+BUCKET_OUT="videos-editados"
+MAX_MB=50
+
+def request(path,payload=None,method="GET",content_type="application/json"):
+    headers={"apikey":KEY,"Authorization":"Bearer "+KEY,"Content-Type":content_type,"Accept":"application/json","Prefer":"return=representation"}
+    if isinstance(payload,(dict,list)):
+        data=json.dumps(payload).encode("utf-8")
+    else:data=payload
+    req=Request(SUPA+path,headers=headers,method=method,data=data)
+    with urlopen(req,timeout=120) as response:
+        raw=response.read()
+        try:return json.loads(raw)
+        except ValueError:return raw
+
+def table(name,params=None,payload=None,method="GET"):
+    q=("?"+urlencode(params)) if params else ""
+    return request("/rest/v1/"+name+q,payload,method)
+
+def rpc(name,payload):
+    return request("/rest/v1/rpc/"+name,payload,"POST")
+
+def download_storage(object_path,dest):
+    url=SUPA+"/storage/v1/object/"+BUCKET_IN+"/"+quote(object_path,safe="/")
+    req=Request(url,headers={"apikey":KEY,"Authorization":"Bearer "+KEY})
+    count=0
+    with urlopen(req,timeout=120) as response,open(dest,"wb") as fp:
+        while True:
+            chunk=response.read(1024*1024)
+            if not chunk:break
+            count+=len(chunk)
+            if count>MAX_MB*1024*1024:raise RuntimeError("Arquivo acima do limite permitido")
+            fp.write(chunk)
+    if count<1024:raise RuntimeError("Arquivo vazio")
+
+def duration(path):
+    cmd=["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(path)]
+    text=subprocess.check_output(cmd,text=True,timeout=40).strip()
+    seconds=float(text)
+    if not math.isfinite(seconds) or seconds<=1 or seconds>8*3600:
+        raise RuntimeError("Duração do vídeo inválida")
+    return seconds
+
+def update(name,filters,fields):
+    return table(name,filters,fields,"PATCH")
+
+def process(job):
+    uid=job["user_id"];jid=job["id"]
+    projects=table("projects",{"select":"id,source_path","id":"eq."+job["project_id"],"user_id":"eq."+uid})
+    if len(projects)!=1:raise RuntimeError("Projeto inválido")
+    source=projects[0]["source_path"]
+    if not source.startswith(uid+"/"+job["project_id"]+"/"):
+        raise RuntimeError("Origem fora da pasta autorizada")
+    with tempfile.TemporaryDirectory(prefix="rabbit_") as tmp:
+        source_file=Path(tmp)/"source.mp4"
+        download_storage(source,source_file)
+        length=duration(source_file)
+        minutes=math.ceil(length/60*100)/100
+        # DB row lock and atomic reservation prevent negative wallet.
+        rpc("reserve_job_minutes",{"p_job_id":jid,"p_minutes":minutes})
+        update("projects",{"id":"eq."+job["project_id"]},{"status":"processing"})
+        count=max(1,min(int(job.get("requested_clips") or 1),3))
+        target=max(30,min(int(job.get("clip_duration_target") or 75),90))
+        segment=min(target,length)
+        for i in range(count):
+            start=min(max(0,length-segment),i*segment)
+            if i>0 and start<=0:break
+            out=Path(tmp)/f"cut_{i+1}.mp4"
+            subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-nostdin","-y","-ss",str(start),"-i",str(source_file),
+                "-t",str(segment),"-vf","scale=1080:-2:flags=lanczos,setsar=1",
+                "-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart",str(out)],
+                timeout=900,check=True,capture_output=True)
+            if not out.is_file() or out.stat().st_size<1024:raise RuntimeError("FFmpeg não gerou MP4 válido")
+            path=f"{uid}/{job['project_id']}/{jid}/cut_{i+1}.mp4"
+            upload=request("/storage/v1/object/"+BUCKET_OUT+"/"+quote(path,safe="/"),out.read_bytes(),"POST","video/mp4")
+            table("video_outputs",payload={"project_id":job["project_id"],"user_id":uid,"job_id":jid,
+                   "storage_path":path,"duration_seconds":round(segment,3)},method="POST")
+            update("edit_jobs",{"id":"eq."+jid},{"progress":int(10+85*(i+1)/count)})
+        update("edit_jobs",{"id":"eq."+jid},{"status":"completed","progress":100,"finished_at":"now()"})
+        update("projects",{"id":"eq."+job["project_id"]},{"status":"completed"})
+        print("completed",jid,flush=True)
+
+def loop():
+    print("Rabbit preview worker started - technical FFmpeg cuts only",flush=True)
+    while True:
+        job=None
+        try:
+            jobs=table("edit_jobs",{"select":"id,project_id,user_id,status,requested_clips,clip_duration_target,created_at",
+                 "status":"eq.queued","order":"created_at.asc","limit":"1"})
+            if jobs:
+                job=jobs[0]
+                process(job)
+            else:time.sleep(8)
+        except Exception as err:
+            print("failed",job["id"] if job else "poll",str(err)[:250],flush=True)
+            if job:
+                try:
+                    update("edit_jobs",{"id":"eq."+job["id"]},{"status":"failed","error_message":str(err)[:450],"finished_at":"now()"})
+                    update("projects",{"id":"eq."+job["project_id"]},{"status":"failed"})
+                    rpc("refund_failed_job",{"p_job_id":job["id"]})
+                except Exception as e:print("failed to record/refund",e,flush=True)
+            time.sleep(8)
+
+if __name__=="__main__":loop()
