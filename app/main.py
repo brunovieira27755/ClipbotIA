@@ -20,6 +20,29 @@ SUPABASE_URL = os.getenv("SUPABASE_URL", "https://cyijeviwqusrgpoqbugx.supabase.
 SUPABASE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_k34sBQNOO7V9IAZV77lpQQ_CS2bj6ze")
 app = FastAPI(title="Rabbit Design Cloud", version="0.2.0", docs_url=None, redoc_url=None)
 
+@app.middleware("http")
+async def security_headers(request,call_next):
+    """Prevent framing/sniffing and avoid caching private pages and API responses."""
+    response=await call_next(request)
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["X-Frame-Options"]="DENY"
+    response.headers["Referrer-Policy"]="no-referrer"
+    response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=(), payment=()"
+    response.headers["Content-Security-Policy"]=(
+        "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+        "script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: https:; font-src 'self' data:; "
+        "connect-src 'self' "+SUPABASE_URL+"; form-action 'self'"
+    )
+    if request.url.path.startswith("/api/") or request.url.path in (
+        "/auth/callback","/auth/reset","/dashboard","/studio","/admin"
+    ):
+        response.headers["Cache-Control"]="no-store"
+    if request.url.scheme=="https":
+        response.headers["Strict-Transport-Security"]="max-age=31536000; includeSubDomains"
+    return response
+
+
 LOCAL_PLANS = [
     {"code":"essencial","display_name":"Essencial","price_brl":100,"included_minutes":120},
     {"code":"creator","display_name":"Creator","price_brl":150,"included_minutes":230},
