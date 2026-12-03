@@ -196,6 +196,36 @@ def admin_overview(authorization: str | None = Header(default=None)):
     records=admin_read_pending()
     return {"pending_claims":len(records),"claims":records}
 
+
+class AdminRecurringApproval(BaseModel):
+    claim_id: str = Field(min_length=36,max_length=36)
+    provider_payment_id: str = Field(min_length=8,max_length=160)
+    amount_cents: int = Field(ge=10000,le=25000)
+    confirmed_email: str = Field(min_length=3,max_length=320)
+
+@app.post("/api/admin/approve-recurring-payment")
+def admin_approve_recurring_payment(data:AdminRecurringApproval,authorization:str|None=Header(default=None)):
+    """Server-only billing grant. Admin must check the real payment independently."""
+    import uuid
+    user,_=verified_user(authorization)
+    admin_ids={v.strip().lower() for v in os.getenv("RABBIT_ADMIN_USER_IDS","").split(",") if v.strip()}
+    if user["id"].lower() not in admin_ids:
+        raise HTTPException(403,"Acesso administrativo negado")
+    if os.getenv("RABBIT_MANUAL_BILLING_ENABLED")!="1":
+        raise HTTPException(503,"Conferência com ativação financeira ainda não habilitada")
+    try:
+        claim_id=str(uuid.UUID(data.claim_id))
+    except ValueError as exc:
+        raise HTTPException(422,"Identificador inválido") from exc
+    from .commerce import jsonrequest,servicekey
+    return jsonrequest(SUPABASE_URL+"/rest/v1/rpc/approve_verified_recurring_claim",{
+        "p_claim_id":claim_id,
+        "p_admin_user_id":user["id"],
+        "p_payment_id":data.provider_payment_id.strip(),
+        "p_amount_cents":data.amount_cents,
+        "p_confirmed_email":data.confirmed_email.strip(),
+    },{**servicekey(),"Content-Type":"application/json"},method="POST")
+
 # Routers load after verified_user() and me() are declared.
 from .commerce import router as checkout_router
 from .projects import router as projects_router
