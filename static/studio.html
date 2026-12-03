@@ -1,0 +1,17 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><script src="/static/app.js" defer></script></head>
+<body data-page="studio"><header class="header"><div class="wrap header-inner"><a href="/" class="brand"><span class="mark">R</span><span>Rabbit <strong>Design</strong></span></a><nav class="nav"><a href="/dashboard">Meu painel</a><a href="/#planos">Planos</a><button class="btn ghost sm" id="logout">Sair</button></nav></div></header>
+<main class="wrap app-layout"><aside class="sidebar"><div class="panel-kicker">WORKSPACE</div><a href="/dashboard">▦ Visão geral</a><a href="/studio" class="active">▶ Meus vídeos</a><a href="/#planos">✦ Planos</a></aside>
+<div class="main-panel stack">
+<div><div class="eyebrow">RABBIT DESIGN STUDIO</div><h1>Meus projetos de vídeo</h1><p class="muted">Envie um MP4 para armazenamento privado. A edição está em beta técnico e só será iniciada quando o worker estiver habilitado.</p></div>
+<div id="studio-status" class="status">Verificando assinatura e disponibilidade...</div>
+<section class="dashboard-card"><h2>Novo projeto</h2><form id="project-form">
+<div class="field"><label for="project-title">Nome do projeto</label><input id="project-title" maxlength="160" minlength="1" required placeholder="Ex.: Podcast de terror, episódio 1"></div>
+<div class="field"><label for="project-file">Vídeo original (MP4, máximo 50 MB no plano atual do Storage)</label><input id="project-file" type="file" accept=".mp4,video/mp4" required></div>
+<div class="field"><label for="clip-count">Quantidade de cortes</label><select id="clip-count"><option value="1">1 corte</option><option value="2">2 cortes</option><option value="3">3 cortes</option></select></div>
+<button class="btn primary" type="submit" id="upload-btn">Enviar vídeo com segurança</button></form>
+<div class="feedback" id="upload-message" hidden role="status"></div>
+<p class="mini-caption">O envio não cobra minutos. A duração do vídeo será validada pelo worker antes de reservar créditos. Um vídeo enviado não significa que a edição foi concluída.</p></section>
+<section class="dashboard-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>Projetos recentes</h2><button class="btn ghost sm" id="refresh-studio">Atualizar</button></div><div id="studio-projects" class="muted">Consultando seus projetos...</div></section>
+<section class="dashboard-card"><h2>Trabalhos de edição</h2><div id="studio-jobs" class="muted">Sem trabalhos</div></section>
+<section class="dashboard-card"><h2>Cortes produzidos</h2><div id="studio-outputs" class="muted">Sem arquivos</div></section>
+</div></main></body></html>
