@@ -18,10 +18,14 @@ const Rabbit = (() => {
   function feedback(id,msg,kind=""){const v=el(id);if(!v)return;v.hidden=false;v.className="feedback "+kind;v.textContent=msg}
   function clear(id){const v=el(id);if(v){v.hidden=true;v.textContent=""}}
   function showAuth(){document.getElementById("login-card")?.scrollIntoView({behavior:"smooth",block:"center"})}
-  function gotoCheckout(code){
+  async function gotoCheckout(code){
     if(!CHECKOUTS[code])return;
     if(!token?.access_token){sessionStorage.setItem("rabbit_selected_plan",code);showAuth();feedback("auth-message","Crie sua conta ou entre antes de pagar para identificar sua solicitação.","");return}
-    window.open(CHECKOUTS[code],"_blank","noopener,noreferrer");
+    const tab=window.open("about:blank","_blank");
+    try{
+      const order=await request("/api/checkout/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:code})});
+      if(tab)tab.location.href=order.checkout_url;else window.location.assign(order.checkout_url);
+    }catch(err){if(tab)tab.close();alert("Checkout individual não disponível: "+err.message+". Nenhum acesso foi ativado. Contate o suporte antes de pagar pelos links antigos.");}
   }
   async function initConfig(){const response=await fetch("/api/config",{cache:"no-store"});if(!response.ok)throw Error("Configuração do login indisponível");config=await response.json();if(!config.supabase_url||!config.supabase_publishable_key)throw Error("Supabase não está configurado")}
   async function renew(){
@@ -120,10 +124,20 @@ const Rabbit = (() => {
     if(lastPlan&&el("plan-hint"))el("plan-hint").textContent="Plano selecionado: "+lastPlan+". Entre para continuar com o pagamento.";
   }
   const dateStr=x=>{if(!x)return"—";const d=new Date(x);return Number.isNaN(d.valueOf())?"—":d.toLocaleDateString("pt-BR")};
+  async function verifyReturnFromCheckout(){
+    const q=new URLSearchParams(location.search);
+    const order_nsu=q.get("order_nsu"),transaction_nsu=q.get("transaction_nsu"),slug=q.get("slug");
+    if(!order_nsu||!transaction_nsu||!slug)return;
+    history.replaceState({},"",location.pathname);
+    try{
+      const result=await request("/api/checkout/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({order_nsu,transaction_nsu,slug})});
+      if(el("payment-return")){el("payment-return").hidden=false;el("payment-return").textContent=result.status==="paid"?"Pagamento verificado pela InfinitePay. Atualize seu saldo.":"Pagamento ainda não confirmado. Nenhum crédito liberado."}
+    }catch(err){if(el("payment-return")){el("payment-return").hidden=false;el("payment-return").textContent="Pagamento não confirmado: "+err.message}}
+  }
   async function initDashboard(){
     token=getSaved();
     if(!token?.access_token){location.replace("/");return}
-    try{await initConfig();const me=await request("/api/me");
+    try{await initConfig();await verifyReturnFromCheckout();const me=await request("/api/me");
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
       if(el("account-plan"))el("account-plan").textContent=me.plan||"Sem assinatura";
       if(el("account-balance"))el("account-balance").textContent=String(me.available_minutes||0);
