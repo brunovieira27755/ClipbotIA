@@ -23,13 +23,25 @@ class EditorialTests(unittest.TestCase):
         self.assertLessEqual(len(result),2)
         for c in result:
             self.assertTrue(0<=c["start"]<c["end"]<=90)
-            self.assertGreaterEqual(c["end"]-c["start"],22)
+            self.assertGreaterEqual(c["end"]-c["start"],70)
+            self.assertLessEqual(c["end"]-c["start"],90)
             self.assertNotIn("random",c["reason"])
         for a,b in zip(result,result[1:]):
             self.assertLessEqual(a["end"],b["start"]+0.01)
     def test_missing_speech_not_random_cut(self):
         with self.assertRaises(RuntimeError):
             select_contextual_clips([],80,1,60)
+    def test_short_speech_is_not_padded_to_70s(self):
+        short=[{"start":0,"end":13,"text":"Por que isso aconteceu?"},
+               {"start":13,"end":32,"text":"Porque tivemos um atraso e resolvemos."}]
+        with self.assertRaisesRegex(RuntimeError,"70"):
+            select_contextual_clips(short,300,3,80)
+    def test_topic_switch_is_not_merged_for_duration(self):
+        a=[{"start":float(i*10),"end":float(i*10+9),
+             "text":"Mudando de assunto, um novo tema." if i==4 else
+             "Explicamos a situação e chegamos a uma conclusão."} for i in range(9)]
+        with self.assertRaises(RuntimeError):
+            select_contextual_clips(a,90,2,80)
     def test_srt_is_relative_to_clip(self):
         with TemporaryDirectory() as d:
             p=Path(d)/"cap.srt"
