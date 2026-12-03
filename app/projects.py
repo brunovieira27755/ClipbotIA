@@ -102,4 +102,12 @@ def download(output_id:uuid.UUID,authorization:str|None=Header(default=None)):
     signed=service("/storage/v1/object/sign/videos-editados/"+path,payload={"expiresIn":180},method="POST")
     url=signed.get("signedURL") or signed.get("signedUrl")
     if not url:raise HTTPException(502,"Falha ao criar download privado")
-    if url.startswith("/storage/v1/"):\n        link=SUPA+url\n    elif url.startswith("/object/"):\n        link=SUPA+"/storage/v1"+url\n    elif url.startswith("https://"):\n        link=url\n    else:\n        raise HTTPException(502,"Resposta de download inválida")\n    return {"url":link,"expires_in":180}
+    if url.startswith("/storage/v1/"):
+        link=SUPA+url
+    elif url.startswith("/object/"):
+        link=SUPA+"/storage/v1"+url
+    elif url.startswith("https://"):
+        link=url
+    else:
+        raise HTTPException(502,"Resposta de download inválida")
+    return {"url":link,"expires_in":180}
