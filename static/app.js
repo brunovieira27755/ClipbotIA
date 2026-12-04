@@ -34,7 +34,7 @@ const Rabbit = (() => {
       try{
         const result=await request("/api/asaas/sandbox/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:code})});
         const target=new URL(result.checkout_url);
-        if(result.sandbox!==true||target.origin!=="https://sandbox.asaas.com"||target.pathname!=="/checkoutSession/show")throw Error("Destino de checkout de teste inválido");
+        if(result.sandbox!==true||target.origin!=="https://sandbox.asaas.com"||!/^\/000\/checkoutSession\/show\/[A-Za-z0-9_-]{8,120}$/.test(target.pathname)||target.search||target.hash||target.username||target.password)throw Error("Destino de checkout de teste inválido");
         location.assign(target.href);
       }catch(err){alert(err.message)}
       return;
