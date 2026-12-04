@@ -107,7 +107,9 @@ def health():
 
 @app.get("/api/config")
 def config():
-    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":os.getenv("RABBIT_SALES_ENABLED")=="1","billing_mode":"infinitepay_recurring_manual_reconciliation","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
+    from .abacatepay import mode
+    billing_mode = {"live": "abacatepay_subscription", "sandbox": "abacatepay_sandbox"}.get(mode(), "infinitepay_recurring_manual_reconciliation")
+    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":os.getenv("RABBIT_SALES_ENABLED")=="1" and mode()!="sandbox","billing_mode":billing_mode,"assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
 
 @app.get("/api/plans")
 def plans():
@@ -250,9 +252,12 @@ def admin_approve_recurring_payment(data:AdminRecurringApproval,authorization:st
     },{**servicekey(),"Content-Type":"application/json"},method="POST")
 
 # Routers load after verified_user() and me() are declared.
+from .abacatepay import router as abacatepay_router
 from .commerce import router as checkout_router
 from .projects import router as projects_router
 from .assistant import router as assistant_router
 app.include_router(checkout_router)
 app.include_router(projects_router)
 app.include_router(assistant_router)
+
+app.include_router(abacatepay_router)
