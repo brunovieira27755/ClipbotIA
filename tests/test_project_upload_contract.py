@@ -1,0 +1,143 @@
+"""Exercise the preview upload contract without contacting Supabase."""
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app import projects
+from app.main import app
+
+
+UID = "11111111-1111-4111-8111-111111111111"
+PID = "22222222-2222-4222-8222-222222222222"
+SOURCE = f"{UID}/{PID}/source.mp4"
+AUTH = {"Authorization": "Bearer test-only"}
+START = "/api/projects"
+FINISH = f"{START}/{PID}/upload-complete"
+
+
+class ProjectUploadContractTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        patcher = patch.object(
+            projects, "customer", return_value=({"id": UID}, {"subscription_active": True})
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.draft = {"id": PID, "status": "draft", "source_path": SOURCE}
+
+    def test_public_limits_require_no_account_or_storage_access(self):
+        with patch.object(projects, "customer") as customer, patch.object(projects, "service") as storage:
+            r = self.client.get(START + "/upload-limits")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {"min_bytes": 1024, "max_bytes": 50_000_000})
+        customer.assert_not_called()
+        storage.assert_not_called()
+
+    def test_declaration_is_validated_before_creating_draft(self):
+        for invalid, status in [(0, 422), (-1, 422), ("2048", 422), (True, 422), (50_000_001, 413)]:
+            with self.subTest(invalid=invalid), patch.object(projects, "service") as service:
+                r = self.client.post(START, headers=AUTH, json={"title": "Demo", "source_size_bytes": invalid})
+                self.assertEqual(r.status_code, status)
+                service.assert_not_called()
+        with patch.object(projects, "service", return_value=[]) as service:
+            r = self.client.post(START, headers=AUTH, json={"title": "Demo", "source_size_bytes": 50_000_000})
+            self.assertEqual(r.status_code, 201)
+            self.assertEqual(r.json()["max_bytes"], 50_000_000)
+            self.assertEqual(service.call_args.kwargs["payload"]["status"], "draft")
+
+    def test_legacy_clients_may_complete_drafts_without_new_size_field(self):
+        with patch.object(projects, "service", side_effect=[[self.draft], {"size": 4096}, [{"id": PID}]]) as service:
+            r = self.client.post(FINISH, headers=AUTH)
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(r.json()["status"], "uploaded")
+            self.assertTrue(service.call_args_list[1].args[0].endswith(SOURCE))
+            self.assertEqual(
+                service.call_args_list[2].args[1], {"id": "eq." + PID, "user_id": "eq." + UID, "status": "eq.draft"}
+            )
+
+    def test_reject_missing_empty_too_large_or_mismatched_storage_size(self):
+        cases = [
+            ({}, 4096, 502),
+            ({"metadata": {"size": 4096}}, 4096, 502),
+            ({"size": True}, 4096, 502),
+            ({"size": 0}, 4096, 422),
+            ({"size": 50_000_001}, 4096, 413),
+            ({"size": 2048}, 4096, 422),
+        ]
+        for metadata, declared, expected_status in cases:
+            with self.subTest(metadata=metadata), patch.object(projects, "service", side_effect=[[self.draft], metadata]) as service:
+                r = self.client.post(FINISH, headers=AUTH, json={"source_size_bytes": declared})
+                self.assertEqual(r.status_code, expected_status, r.text)
+                # No PATCH, credit reservation, or job has taken place.
+                self.assertEqual(service.call_count, 2)
+
+    def test_draft_is_not_finalized_if_its_state_changed(self):
+        with patch.object(projects, "service", side_effect=[[self.draft], {"size": 4096}, []]):
+            r = self.client.post(FINISH, headers=AUTH, json={"source_size_bytes": 4096})
+        self.assertEqual(r.status_code, 409)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js unavailable for browser behavior test")
+    def test_browser_shows_cap_and_sends_matching_file_size(self):
+        root = Path(__file__).resolve().parents[1]
+        script = r"""
+const assert=require("node:assert/strict");
+const fs=require("node:fs"),vm=require("node:vm");
+const el=(tag)=>({tag,children:[],append(...items){this.children.push(...items)},replaceChildren(){this.children=[]},reset(){}});
+const nodes={};
+for(const id of ["plan-grid","plan-hint","project-form","project-file","project-title","studio-status","studio-projects","studio-jobs","studio-outputs","upload-btn","upload-message"])nodes[id]=el(id);
+nodes["project-title"].value="Vídeo";
+const label=el("label"), requests=[];
+const limits={min_bytes:1024,max_bytes:50000000};
+const response=(data)=>({ok:true,status:200,json:async()=>data});
+const context=vm.createContext({
+  URLSearchParams, location:{search:""},
+  document:{addEventListener(){},getElementById:id=>nodes[id],createElement:el,querySelector:()=>label},
+  sessionStorage:{getItem:key=>key==="rabbit_session"?'{"access_token":"unit-test"}':null},
+  fetch:async(url,opt={})=>{
+    if(url==="/api/config")return response({supabase_url:"https://example.invalid",supabase_publishable_key:"unit-test"});
+    if(url==="/api/plans")return response({});
+    if(url==="/api/projects/upload-limits")return response(limits);
+    if(url==="/api/me")return response({subscription_active:true});
+    if(url==="/api/jobs")return response({jobs:[]});
+    if(url==="/api/outputs")return response({outputs:[]});
+    if(url==="/api/projects"&&!opt.method)return response({projects:[],upload_limits:limits,worker_online:true});
+    if(url==="/api/projects"&&opt.method==="POST"){
+      const data=JSON.parse(opt.body);requests.push(["draft",data.source_size_bytes]);
+      return response({...limits,id:"test",storage_url:"https://example.invalid/upload"});
+    }
+    if(url==="https://example.invalid/upload"){
+      requests.push(["storage",opt.body.size]);return response({});
+    }
+    if(url==="/api/projects/test/upload-complete"){
+      requests.push(["finalize",JSON.parse(opt.body).source_size_bytes]);return response({});
+    }
+    throw Error("Unexpected URL: "+url);
+  }
+});
+(async()=>{
+  const js=fs.readFileSync("static/app.js","utf8");
+  await vm.runInContext(js+"\nRabbit.initLanding();",context);
+  assert.match(nodes["plan-hint"].textContent,/50 MB por arquivo/);
+  await vm.runInContext("Rabbit.initStudio();",context);
+  assert.match(label.textContent,/50 MB por arquivo/);
+  const submit=()=>nodes["project-form"].onsubmit({preventDefault(){}});
+  nodes["project-file"].files=[{name:"grande.mp4",type:"video/mp4",size:50000001}];
+  await submit();
+  assert.equal(requests.length,0);
+  assert.match(nodes["upload-message"].textContent,/50 MB/);
+  nodes["project-file"].files=[{name:"vazio.mp4",type:"video/mp4",size:0}];
+  await submit();
+  assert.equal(requests.length,0);
+  assert.match(nodes["upload-message"].textContent,/vazio/);
+  nodes["project-file"].files=[{name:"aceito.mp4",type:"video/mp4",size:50000000}];
+  await submit();
+  assert.deepEqual(requests,[["draft",50000000],["storage",50000000],["finalize",50000000]]);
+})().catch(err=>{console.error(err);process.exitCode=1;});
+"""
+        result = subprocess.run(["node", "-e", script], cwd=root, capture_output=True, text=True, check=False, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

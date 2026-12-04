@@ -12,6 +12,19 @@ const Rabbit = (() => {
     {code:"studio",display_name:"Studio",price_brl:250,included_minutes:480}
   ];
   const el=id=>document.getElementById(id);
+  const PREVIEW_UPLOAD_LIMITS=Object.freeze({min_bytes:1024,max_bytes:50000000});
+  let uploadLimits=PREVIEW_UPLOAD_LIMITS;
+  function readUploadLimits(value){
+    const minimum=value?.min_bytes,maximum=value?.max_bytes;
+    if(!Number.isSafeInteger(minimum)||!Number.isSafeInteger(maximum)||minimum<1||maximum<minimum)return;
+    uploadLimits={min_bytes:minimum,max_bytes:maximum};
+  }
+  const maxUploadLabel=()=>(uploadLimits.max_bytes/1000000).toLocaleString("pt-BR")+" MB";
+  function checkSourceFile(file){
+    if(!file||file.type!=="video/mp4"||!file.name.toLowerCase().endsWith(".mp4"))throw Error("Selecione um arquivo MP4.");
+    if(file.size<uploadLimits.min_bytes)throw Error("O arquivo MP4 está vazio ou é pequeno demais.");
+    if(file.size>uploadLimits.max_bytes)throw Error("Cada vídeo original pode ter até "+maxUploadLabel()+". Escolha um arquivo menor.");
+  }
   let config=null, token=null,mode="login";
   function getSaved(){try{return JSON.parse(sessionStorage.getItem("rabbit_session")||"null")}catch{return null}}
   function save(x){token=x;x?sessionStorage.setItem("rabbit_session",JSON.stringify(x)):sessionStorage.removeItem("rabbit_session")}
@@ -178,7 +191,7 @@ const Rabbit = (() => {
       const per=document.createElement("small");per.textContent=" /mês";price.append(per);
       const minutes=document.createElement("div");minutes.className="minutes";minutes.textContent=p.included_minutes+" minutos de vídeos originais";
       const listEl=document.createElement("ul");listEl.className="features-list";
-      for(const line of ["Painel com histórico e saldo","Créditos por período contratado","Acompanhamento da assinatura","Edição online em implementação"]){const li=document.createElement("li");li.textContent=line;listEl.append(li)}
+      for(const line of ["Painel com histórico e saldo","Créditos por período contratado","Acompanhamento da assinatura","Prévia: MP4 de até "+maxUploadLabel()+" por arquivo"]){const li=document.createElement("li");li.textContent=line;listEl.append(li)}
       const cta=document.createElement("button");cta.type="button";cta.className="btn "+(p.code==="creator"?"primary":"ghost")+" full";cta.textContent=(["abacate_test","asaas_test"].some(k=>new URLSearchParams(location.search).get(k)==="1")?"Testar ":"Assinar ")+p.display_name;cta.onclick=()=>gotoCheckout(p.code);
       card.append(heading,price,minutes,listEl,cta);target.append(card);
     }
@@ -190,10 +203,19 @@ const Rabbit = (() => {
     if(token?.access_token){
       const nav=el("header-login");if(nav){nav.textContent="Meu painel";nav.onclick=()=>location.assign("/dashboard")}
     }
-    renderPlans(PLANS);
-    try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)renderPlans(p.plans)}catch(_){}
-    const lastPlan=sessionStorage.getItem("rabbit_selected_plan");
-    if(lastPlan&&el("plan-hint"))el("plan-hint").textContent="Plano selecionado: "+lastPlan+". Entre para continuar com o pagamento.";
+    const updatePlanHint=()=>{
+      const hint=el("plan-hint");if(!hint)return;
+      const lastPlan=sessionStorage.getItem("rabbit_selected_plan");
+      const selected=CHECKOUTS[lastPlan]?"Plano selecionado: "+lastPlan+". Entre para continuar com o pagamento. ":"";
+      hint.textContent=selected+"Prévia do editor: MP4 de até "+maxUploadLabel()+" por arquivo. A franquia mensal em minutos é separada desse limite.";
+    };
+    renderPlans(PLANS);updatePlanHint();
+    let plans=PLANS;
+    await Promise.all([
+      (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
+      (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)readUploadLimits(await r.json())}catch(_){}})(),
+    ]);
+    renderPlans(plans);updatePlanHint();
   }
   const dateStr=x=>{if(!x)return"—";const d=new Date(x);return Number.isNaN(d.valueOf())?"—":d.toLocaleDateString("pt-BR")};
   async function verifyReturnFromCheckout(){
@@ -224,7 +246,14 @@ const Rabbit = (() => {
         el("account-status").className="status "+(me.subscription_active?"success":"danger");
         el("account-status").textContent=me.subscription_active?"Assinatura confirmada.":"Assinatura não confirmada ou expirada. O editor permanece bloqueado.";
       }
-      if(el("upload-state"))el("upload-state").textContent="O motor de edição online ainda não está implantado. O upload será habilitado apenas após sua integração segura.";
+      const uploadState=el("upload-state");
+      if(uploadState){
+        uploadState.textContent=!me.subscription_active
+          ?"O estúdio é liberado quando seu plano estiver ativo."
+          :me.editing_engine_online===true
+          ?"O editor está disponível. Abra o estúdio para enviar um MP4 e gerar cortes."
+          :"Seu plano está ativo, mas o editor está temporariamente indisponível. Tente novamente mais tarde.";
+      }
       const claims=await request("/api/payment-claims");
       const root=el("claim-list");if(root){root.replaceChildren();if(!claims.claims?.length)root.textContent="Nenhuma solicitação enviada.";else for(const c of claims.claims){const line=document.createElement("div");line.className="list-item";line.textContent=c.plan_code.toUpperCase()+" · "+(c.status==="pending"?"Em conferência":c.status==="approved"?"Aprovado":"Rejeitado")+" · "+dateStr(c.created_at);root.append(line)}}
     }catch(err){if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}}
@@ -248,6 +277,9 @@ const Rabbit = (() => {
       const me=await request("/api/me");
       if(!me.subscription_active){status.className="status danger";status.textContent="Sua assinatura não está ativa. Faça a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;return}
       const data=await request("/api/projects");
+      readUploadLimits(data.upload_limits);
+      const fileLabel=document.querySelector('label[for="project-file"]');
+      if(fileLabel)fileLabel.textContent="Vídeo original (MP4, até "+maxUploadLabel()+" por arquivo)";
       status.className="status "+(data.worker_online?"success":"");
       status.textContent=data.worker_online?"Seu armazenamento está ativo e um worker está configurado.":"Armazenamento privado disponível. O worker de edição ainda não está habilitado.";
       await refreshStudio();
@@ -258,14 +290,19 @@ const Rabbit = (() => {
       const button=el("upload-btn");button.disabled=true;
       const file=el("project-file").files[0];
       try{
-        if(!file||file.type!=="video/mp4"||!file.name.toLowerCase().endsWith(".mp4"))throw Error("Selecione um arquivo MP4");
-        if(file.size<1024||file.size>50*1024*1024)throw Error("O vídeo precisa ter entre 1 KB e 50 MB");
+        checkSourceFile(file);
         feedback("upload-message","Criando projeto protegido...");
-        const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:el("project-title").value.trim()})});
+        const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:el("project-title").value.trim(),source_size_bytes:file.size})});
+        readUploadLimits(project);
+        checkSourceFile(file);
         feedback("upload-message","Enviando arquivo para a pasta privada...");
         const response=await fetch(project.storage_url,{method:"POST",headers:{"apikey":config.supabase_publishable_key,"Authorization":"Bearer "+token.access_token,"Content-Type":"video/mp4","x-upsert":"false"},body:file});
-        if(!response.ok)throw Error("Falha ao enviar arquivo: "+response.status);
-        await request("/api/projects/"+project.id+"/upload-complete",{method:"POST"});
+        if(!response.ok){
+          const failure=await response.json().catch(()=>({}));
+          if(response.status===413||failure?.statusCode==="413"||failure?.statusCode===413)throw Error("O armazenamento recusou o tamanho deste arquivo. Escolha um MP4 menor que "+maxUploadLabel()+".");
+          throw Error("Não foi possível enviar o vídeo. Confira a conexão e tente de novo.");
+        }
+        await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size})});
         feedback("upload-message","MP4 armazenado. O processamento ainda depende da disponibilidade do worker.","good");
         form.reset();await refreshStudio();
       }catch(err){feedback("upload-message",err.message,"error")}finally{button.disabled=false}

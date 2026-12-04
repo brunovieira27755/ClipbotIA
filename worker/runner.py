@@ -7,7 +7,7 @@ Deploy ONE instance until a production-safe distributed queue is implemented.
 import json,os,subprocess,tempfile,time,math,threading
 from datetime import datetime,timezone
 from pathlib import Path
-from urllib.error import HTTPError,URLError
+from urllib.error import HTTPError
 from urllib.parse import urlencode,quote
 from urllib.request import Request,urlopen
 
@@ -18,6 +18,33 @@ BUCKET_OUT="videos-editados"
 MAX_MB=50
 WORKER_ID=os.getenv("RABBIT_WORKER_ID","rabbit-editor-primary")
 ACTIVE_JOB={"id":None}
+
+
+class EditFailure(RuntimeError):
+    def __init__(self, category):
+        super().__init__(category)
+        self.category=category
+
+
+def failure_category(err):
+    return err.category if isinstance(err,EditFailure) else "processing"
+
+
+def record_failure(job,err):
+    return rpc("record_editorial_job_failure",{
+        "p_job_id":job["id"], "p_failure":failure_category(err)
+    })
+
+
+def recover_jobs():
+    for name in ("fail_stale_edit_jobs","repair_editorial_job_refunds"):
+        try:
+            count=rpc(name,{})
+            if count: print(name,count,flush=True)
+        except Exception as err:
+            # Recovery errors must not stop new jobs from being claimed.
+            print("queue_recovery_failed",name,type(err).__name__,flush=True)
+
 
 def request(path,payload=None,method="GET",content_type="application/json"):
     headers={"apikey":KEY,"Authorization":"Bearer "+KEY,"Content-Type":content_type,"Accept":"application/json","Prefer":"return=representation"}
@@ -63,16 +90,19 @@ def download_storage(object_path,dest):
             chunk=response.read(1024*1024)
             if not chunk:break
             count+=len(chunk)
-            if count>MAX_MB*1024*1024:raise RuntimeError("Arquivo acima do limite permitido")
+            if count>MAX_MB*1024*1024:raise EditFailure("media")
             fp.write(chunk)
-    if count<1024:raise RuntimeError("Arquivo vazio")
+    if count<1024:raise EditFailure("media")
 
 def duration(path):
     cmd=["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(path)]
-    text=subprocess.check_output(cmd,text=True,timeout=40).strip()
-    seconds=float(text)
+    try:
+        text=subprocess.check_output(cmd,text=True,timeout=40,stderr=subprocess.DEVNULL).strip()
+        seconds=float(text)
+    except (subprocess.SubprocessError,ValueError) as err:
+        raise EditFailure("media") from err
     if not math.isfinite(seconds) or seconds<=1 or seconds>8*3600:
-        raise RuntimeError("Duração do vídeo inválida")
+        raise EditFailure("media")
     return seconds
 
 def update(name,filters,fields):
@@ -91,16 +121,28 @@ def process(job):
         length=duration(source_file)
         minutes=math.ceil(length/60*100)/100
         # DB row lock and atomic reservation prevent negative wallet.
-        rpc("reserve_job_minutes",{"p_job_id":jid,"p_minutes":minutes})
-        update("projects",{"id":"eq."+job["project_id"]},{"status":"processing"})
-        from .editorial import transcribe, select_contextual_clips, rank_with_gpt, write_srt, render_clip
+        try:
+            rpc("reserve_job_minutes",{"p_job_id":jid,"p_minutes":minutes})
+        except HTTPError as err:
+            if err.code==400:
+                try:
+                    detail=json.loads(err.read(4096))
+                except (ValueError,OSError):
+                    detail={}
+                if isinstance(detail,dict) and detail.get("message")=="insufficient minutes":
+                    raise EditFailure("credits") from err
+            raise
+        changed=update("projects",{"id":"eq."+job["project_id"],"user_id":"eq."+uid,"status":"eq.queued"},{"status":"processing"})
+        if not isinstance(changed,list) or len(changed)!=1:
+            raise EditFailure("processing")
+        from .editorial import transcribe, select_contextual_clips, write_srt, render_clip
         count=max(1,min(int(job.get("requested_clips") or 1),3))
         target=max(70,min(int(job.get("clip_duration_target") or 80),90))
-        update("edit_jobs",{"id":"eq."+jid},{"progress":15})
+        update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":15})
         segments=transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
-        update("edit_jobs",{"id":"eq."+jid},{"progress":35})
-        selected=select_contextual_clips(segments,length,count,target)
-        selected=rank_with_gpt(selected,segments)
+        update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":35})
+        selected=select_contextual_clips(segments,length,count,target,use_gpt=True)
+        outputs=[]
         for i,clip in enumerate(selected):
             out=Path(tmp)/f"cut_{i+1}.mp4"
             srt=Path(tmp)/f"cut_{i+1}.srt"
@@ -108,13 +150,13 @@ def process(job):
             render_clip(source_file,out,clip,srt)
             path=f"{uid}/{job['project_id']}/{jid}/cut_{i+1}.mp4"
             if out.stat().st_size > MAX_MB*1024*1024:
-                raise RuntimeError("Corte excede o limite de 50MB do Storage. Aumente o limite antes de editar.")
-            upload=request("/storage/v1/object/"+BUCKET_OUT+"/"+quote(path,safe="/"),out.read_bytes(),"POST","video/mp4")
-            table("video_outputs",payload={"project_id":job["project_id"],"user_id":uid,"job_id":jid,
-                   "storage_path":path,"duration_seconds":round(clip["end"]-clip["start"],3)},method="POST")
-            update("edit_jobs",{"id":"eq."+jid},{"progress":int(40+55*(i+1)/len(selected))})
-        update("edit_jobs",{"id":"eq."+jid},{"status":"completed","progress":100,"finished_at":datetime.now(timezone.utc).isoformat()})
-        update("projects",{"id":"eq."+job["project_id"]},{"status":"completed"})
+                raise EditFailure("limit")
+            request("/storage/v1/object/"+BUCKET_OUT+"/"+quote(path,safe="/"),out.read_bytes(),"POST","video/mp4")
+            outputs.append({"storage_path":path,"duration_seconds":round(clip["end"]-clip["start"],3)})
+            update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":int(40+55*(i+1)/len(selected))})
+        result=rpc("complete_editorial_job",{"p_job_id":jid,"p_outputs":outputs})
+        if not isinstance(result,dict) or result.get("status")!="completed":
+            raise EditFailure("processing")
         print("completed",jid,flush=True)
 
 def loop():
@@ -126,8 +168,7 @@ def loop():
         try:
             if time.monotonic()-last_recovery>600:
                 try:
-                    recovered=rpc("fail_stale_edit_jobs",{})
-                    if recovered: print("recovered_abandoned_jobs",recovered,flush=True)
+                    recover_jobs()
                 finally:
                     last_recovery=time.monotonic()
             job=rpc("claim_next_edit_job",{})
@@ -136,13 +177,12 @@ def loop():
                 process(job)
             else:time.sleep(8)
         except Exception as err:
-            print("failed",job["id"] if job else "poll",str(err)[:250],flush=True)
+            print("failed",job["id"] if job else "poll",type(err).__name__,failure_category(err),flush=True)
             if job:
                 try:
-                    update("edit_jobs",{"id":"eq."+job["id"]},{"status":"failed","error_message":str(err)[:450],"finished_at":datetime.now(timezone.utc).isoformat()})
-                    update("projects",{"id":"eq."+job["project_id"]},{"status":"failed"})
-                    rpc("refund_failed_job",{"p_job_id":job["id"]})
-                except Exception as e:print("failed to record/refund",e,flush=True)
+                    record_failure(job,err)
+                except Exception as e:
+                    print("job_failure_recording_failed",job["id"],type(e).__name__,flush=True)
             time.sleep(8)
         finally:
             ACTIVE_JOB["id"]=None

@@ -1,6 +1,9 @@
 """Unit tests for editorial selection without external credentials, video or Whisper downloads."""
+import json
+import subprocess
 import unittest
-from worker.editorial import select_contextual_clips, write_srt, rank_with_gpt
+from urllib.error import HTTPError
+from worker.editorial import select_contextual_clips, write_srt, rank_with_gpt, render_clip, validate_rendered_clip
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch
@@ -49,9 +52,153 @@ class EditorialTests(unittest.TestCase):
             content=p.read_text(encoding="utf-8")
             self.assertIn("-->",content)
             self.assertIn("00:00:",content)
-    def test_gpt_off_does_not_call_remote(self):
-        candidates=select_contextual_clips(self.segments,90,1,50)
-        with patch.dict("os.environ",{"RABBIT_GPT_ENABLED":"0"}):
-            self.assertEqual(rank_with_gpt(candidates,self.segments),candidates)
-if __name__=="__main__":
+    def test_gpt_disabled_preserves_baseline_without_remote(self):
+        baseline = select_contextual_clips(self.segments, 90, 1, 80)
+        with patch.dict("os.environ", {"RABBIT_GPT_ENABLED": "0", "OPENAI_API_KEY": "test-key"}), \
+                patch("worker.editorial.urlopen") as remote:
+            self.assertEqual(select_contextual_clips(self.segments, 90, 1, 80, use_gpt=True), baseline)
+            self.assertEqual(rank_with_gpt(baseline, self.segments), baseline)
+            remote.assert_not_called()
+
+    @staticmethod
+    def passages(count):
+        return [
+            {"start": i * 120, "end": i * 120 + 80,
+             "text": "Começo identificável. " + "História extensa. " * 175 + f"Final da história {i}."}
+            for i in range(count)
+        ]
+
+    def test_model_can_select_a_different_passage_when_one_clip_is_requested(self):
+        passages = self.passages(12)
+        with patch.dict("os.environ", {"RABBIT_GPT_ENABLED": "1", "OPENAI_API_KEY": "test-key"}), \
+                patch("worker.editorial._query_gpt", return_value=[1, 0, 2, 3, 4, 5, 6, 7]) as rank:
+            result = select_contextual_clips(passages, 1500, 1, 80, use_gpt=True)
+        baseline = select_contextual_clips(passages, 1500, 1, 80)
+        self.assertEqual([c["start"] for c in baseline], [0])
+        self.assertEqual([c["start"] for c in result], [120])
+        rank.assert_called_once()
+        payload = rank.call_args.args[0]["candidates"]
+        self.assertEqual(len(payload), 8)
+        self.assertEqual(len({c["start"] for c in payload}), 8)
+        self.assertTrue(all(len(c["text"]) <= 1600 for c in payload))
+        self.assertTrue(payload[1]["text"].startswith("Começo identificável."))
+        self.assertTrue(payload[1]["text"].endswith("Final da história 1."))
+
+    def test_shortlist_excludes_near_identical_windows_and_keeps_two_outputs(self):
+        passages = [
+            {"start": 40 * i, "end": 40 * (i + 1), "text": "Narramos a mesma sequência."}
+            for i in range(4)
+        ]
+        # If the bridge [40,120] ranks first, selecting it would block both
+        # baseline windows [0,80] and [80,160].
+        with patch.dict("os.environ", {"RABBIT_GPT_ENABLED": "1", "OPENAI_API_KEY": "test-key"}), \
+                patch("worker.editorial._query_gpt", return_value=[2, 0, 1]) as rank:
+            result = select_contextual_clips(passages, 160, 2, 80, use_gpt=True)
+        self.assertEqual([c["start"] for c in rank.call_args.args[0]["candidates"]], [0, 80, 40])
+        self.assertEqual([(c["start"], c["end"]) for c in result], [(0, 80), (80, 160)])
+
+        # Lots of highly overlapping starts should not hide the other passage.
+        dense = [{"start": i, "end": i + 80, "text": "Uma história completa."} for i in range(10)]
+        dense += [{"start": 150, "end": 230, "text": "Outra história completa."}]
+        with patch.dict("os.environ", {"RABBIT_GPT_ENABLED": "1", "OPENAI_API_KEY": "test-key"}), \
+                patch("worker.editorial._query_gpt", return_value=[1, 0]) as rank:
+            result = select_contextual_clips(dense, 250, 1, 80, use_gpt=True)
+        self.assertEqual([c["start"] for c in rank.call_args.args[0]["candidates"]], [0, 150])
+        self.assertEqual(result[0]["start"], 150)
+
+    def test_invalid_model_order_and_unavailable_service_fall_back(self):
+        passages = self.passages(3)
+        baseline = select_contextual_clips(passages, 400, 2, 80)
+        with patch.dict("os.environ", {"RABBIT_GPT_ENABLED": "1", "OPENAI_API_KEY": "test-key"}):
+            for ranking in (None, [0, 0, 2], [True, 0, 2], [0, 1, 3], [0, 1]):
+                with self.subTest(ranking=ranking), patch("worker.editorial._query_gpt", return_value=ranking):
+                    self.assertEqual(select_contextual_clips(passages, 400, 2, 80, use_gpt=True), baseline)
+            unavailable = HTTPError("https://api.openai.com/v1/responses", 503, "Indisponível", {}, None)
+            with patch("worker.editorial.urlopen", side_effect=unavailable):
+                self.assertEqual(select_contextual_clips(passages, 400, 2, 80, use_gpt=True), baseline)
+
+    def test_cut_never_beyond_duration_or_outside_exact_limits(self):
+        for end, duration in [(69.999, 80), (90.001, 100), (81, 80)]:
+            with self.subTest(end=end, duration=duration), self.assertRaises(RuntimeError):
+                select_contextual_clips([{"start": 0, "end": end, "text": "Frase completa."}], duration)
+
+
+class RenderValidationTests(unittest.TestCase):
+    @staticmethod
+    def metadata():
+        return {
+            "format": {"duration": "80.05"},
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "width": 1080,
+                 "height": 1920, "sample_aspect_ratio": "1:1", "pix_fmt": "yuv420p",
+                 "duration": "80.0"},
+                {"codec_type": "audio", "codec_name": "aac", "duration": "80.025"},
+            ],
+        }
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "private-filename.mp4"
+        self.path.write_bytes(b"a" * 4096)
+
+    @staticmethod
+    def probe(info):
+        return subprocess.CompletedProcess(["ffprobe"], 0, json.dumps(info), "")
+
+    def test_three_bounded_decode_samples_and_explicit_streams(self):
+        ffmpeg = subprocess.CompletedProcess(["ffmpeg"], 0, "frame=0\nframe=2\nprogress=end\n", "")
+        with patch("worker.editorial.subprocess.run",
+                   side_effect=[self.probe(self.metadata()), ffmpeg, ffmpeg, ffmpeg]) as run:
+            self.assertEqual(validate_rendered_clip(self.path, 80), self.path)
+        commands = [call.args[0] for call in run.call_args_list]
+        windows = [float(cmd[cmd.index("-ss")+1]) for cmd in commands[1:]]
+        self.assertEqual(windows, [0, 39.4, 78.3])
+        for cmd in commands[1:]:
+            self.assertEqual(float(cmd[cmd.index("-t")+1]), 1.25)
+            self.assertIn("0:V:0", cmd)
+            self.assertIn("0:a:0", cmd)
+
+    def test_invalid_formats_and_track_durations_rejected_before_decode(self):
+        for mutation, message in [
+            (lambda info: info["streams"].pop(), "áudio AAC"),
+            (lambda info: info["streams"][0].update({"width": 720}), "1080×1920"),
+            (lambda info: info["streams"][1].update({"codec_name": "mp3"}), "áudio AAC"),
+            (lambda info: info["streams"][1].update({"duration": "62"}), "duração"),
+            (lambda info: info["streams"][0].update({"duration": "N/A"}), "duração"),
+            (lambda info: info["format"].update({"duration": "nan"}), "duração"),
+        ]:
+            with self.subTest(message=message):
+                info = self.metadata()
+                mutation(info)
+                with patch("worker.editorial.subprocess.run", return_value=self.probe(info)) as run:
+                    with self.assertRaisesRegex(RuntimeError, message):
+                        validate_rendered_clip(self.path, 80)
+                    run.assert_called_once()
+
+    def test_decode_without_frames_is_not_success(self):
+        ffmpeg = subprocess.CompletedProcess(["ffmpeg"], 0, "frame=0\nprogress=end\n", "")
+        with patch("worker.editorial.subprocess.run", side_effect=[self.probe(self.metadata()), ffmpeg]):
+            with self.assertRaisesRegex(RuntimeError, "não reproduziu"):
+                validate_rendered_clip(self.path, 80)
+
+    def test_export_maps_noncover_video_first_audio_and_validates(self):
+        clip = {"start": 90.0, "end": 170.0}
+        with patch("worker.editorial.subprocess.run") as run, \
+                patch("worker.editorial.validate_rendered_clip", return_value=self.path) as validate:
+            self.assertEqual(render_clip(Path("source.mp4"), self.path, clip), self.path)
+        cmd = run.call_args.args[0]
+        self.assertIn("0:V:0", cmd)
+        self.assertIn("0:a:0", cmd)
+        self.assertIn("yuv420p", cmd)
+        validate.assert_called_once_with(self.path, 80.0)
+
+    def test_export_error_does_not_expose_ffmpeg_stderr(self):
+        err = subprocess.CalledProcessError(1, ["ffmpeg"], stderr=b"private-filename.mp4")
+        with patch("worker.editorial.subprocess.run", side_effect=err):
+            with self.assertRaisesRegex(RuntimeError, "Não foi possível exportar") as error:
+                render_clip(Path("source.mp4"), self.path, {"start": 0, "end": 80})
+        self.assertNotIn("private-filename.mp4", str(error.exception))
+
+if __name__ == "__main__":
     unittest.main()
