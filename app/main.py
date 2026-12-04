@@ -28,11 +28,13 @@ async def security_headers(request,call_next):
     response.headers["X-Frame-Options"]="DENY"
     response.headers["Referrer-Policy"]="no-referrer"
     response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=(), payment=()"
+    tus_origin=stage_tus_origin() if request.url.path=="/studio" else None
+    connect_src=" ".join(origin for origin in ("'self'",SUPABASE_URL,tus_origin) if origin)
     response.headers["Content-Security-Policy"]=(
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
         "script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: https:; font-src 'self' data:; "
-        "connect-src 'self' "+SUPABASE_URL+"; form-action 'self'"
+        "connect-src "+connect_src+"; form-action 'self'"
     )
     if request.url.path.startswith("/api/") or request.url.path in (
         "/auth/callback","/auth/reset","/dashboard","/studio","/admin"
@@ -255,7 +257,7 @@ def admin_approve_recurring_payment(data:AdminRecurringApproval,authorization:st
 from .abacatepay import router as abacatepay_router
 from .asaas_sandbox import router as asaas_sandbox_router
 from .commerce import router as checkout_router
-from .projects import router as projects_router
+from .projects import router as projects_router, stage_tus_origin
 from .assistant import router as assistant_router
 app.include_router(checkout_router)
 app.include_router(projects_router)

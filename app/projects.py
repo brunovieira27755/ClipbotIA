@@ -1,7 +1,7 @@
 """Authenticated project creation, private Storage uploads and isolated job requests.
 Workers are disabled by default until a dedicated worker is configured.
 """
-import json,os,uuid
+import json,os,re,uuid
 from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
 from urllib.parse import urlencode,quote
@@ -11,6 +11,8 @@ router=APIRouter()
 MIN_SOURCE_BYTES=1024
 # Advertise decimal MB and keep the preview inside the Supabase Free limit.
 MAX_SOURCE_BYTES=50_000_000
+TUS_STAGE_THRESHOLD_BYTES=6_000_000
+TUS_CHUNK_BYTES=6*1024*1024
 
 def validate_source_size(size:int):
     if size < MIN_SOURCE_BYTES:
@@ -24,6 +26,23 @@ def source_upload_limits():
     return {"min_bytes":MIN_SOURCE_BYTES,"max_bytes":MAX_SOURCE_BYTES}
 
 SUPA=os.getenv("SUPABASE_URL","https://cyijeviwqusrgpoqbugx.supabase.co").rstrip("/")
+
+def stage_tus_users():
+    if os.getenv("RABBIT_TUS_UPLOADS_ENABLED")!="1":
+        return set()
+    return {item.strip() for item in os.getenv("RABBIT_TUS_UPLOADS_TEST_USER_IDS","").split(",") if item.strip()}
+
+def stage_tus_origin():
+    """Only permit the exact project-owned Storage hostname as an opt-in."""
+    match=re.fullmatch(r"https://([a-z0-9]{20})\.supabase\.co",SUPA)
+    return f"https://{match.group(1)}.storage.supabase.co" if match and stage_tus_users() else None
+
+def stage_tus_config(user_id,size):
+    if size is None or size<=TUS_STAGE_THRESHOLD_BYTES or user_id not in stage_tus_users():
+        return None
+    origin=stage_tus_origin()
+    if origin:
+        return {"endpoint":origin+"/storage/v1/upload/resumable","chunk_bytes":TUS_CHUNK_BYTES}
 def admin_headers():
     key=os.getenv("SUPABASE_SERVICE_ROLE_KEY","")
     if not key:raise HTTPException(503,"Armazenamento privado ainda não configurado no servidor")
@@ -70,8 +89,12 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
         validate_source_size(data.source_size_bytes)
     pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/source.mp4'
     rows=service("/rest/v1/projects",payload={"id":pid,"title":data.title.strip(),"user_id":user["id"],"status":"draft","source_path":path},method="POST")
-    return {"id":pid,"status":"draft","source_path":path,**source_upload_limits(),
+    result={"id":pid,"status":"draft","source_path":path,**source_upload_limits(),
             "storage_url":SUPA+"/storage/v1/object/videos-originais/"+path}
+    staged=stage_tus_config(user["id"],data.source_size_bytes)
+    if staged:
+        result["resumable_upload"]=staged
+    return result
 
 @router.post("/api/projects/{project_id}/upload-complete")
 def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=None),
@@ -80,7 +103,7 @@ def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=Non
     rows=service("/rest/v1/projects",{"select":"id,status,source_path","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Projeto não encontrado")
     project=rows[0]
-    if project["status"]!="draft":raise HTTPException(409,"Estado de projeto incompatível")
+    if project["status"] not in {"draft","uploaded"}:raise HTTPException(409,"Estado de projeto incompatível")
     source=project["source_path"]
     obj=service("/storage/v1/object/info/videos-originais/"+quote(source,safe="/"),method="GET")
     # The top-level object size comes from Storage, not the client's custom metadata.
@@ -90,10 +113,16 @@ def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=Non
     validate_source_size(size)
     if data is not None and data.source_size_bytes is not None and data.source_size_bytes!=size:
         raise HTTPException(422,"O vídeo recebido tem um tamanho diferente do arquivo selecionado")
+    # The client may retry after a successful response was lost before arriving.
+    if project["status"]=="uploaded":
+        return upload_result(project_id)
     updated=service("/rest/v1/projects",{"id":"eq."+str(project_id),"user_id":"eq."+user["id"],"status":"eq.draft"},
                     payload={"status":"uploaded"},method="PATCH")
     if not isinstance(updated,list) or len(updated)!=1:
         raise HTTPException(409,"O projeto mudou enquanto o envio era confirmado")
+    return upload_result(project_id)
+
+def upload_result(project_id):
     return {"status":"uploaded","project_id":str(project_id),"message":"Vídeo recebido; processamento ainda não iniciado"}
 
 def worker_available():

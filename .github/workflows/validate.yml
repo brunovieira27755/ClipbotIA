@@ -26,6 +26,7 @@ jobs:
           node --check static/chat.js
           node --check static/recovery.js
           node --test tests/asaas_checkout_browser.test.cjs
+          node --test tests/project_resumable_upload_browser.test.cjs
       - name: Verify essential frontend files
         run: |
           test -f static/index.html

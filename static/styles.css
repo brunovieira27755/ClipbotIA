@@ -48,3 +48,19 @@
 .studio-projects-title h2{margin-bottom:2px}
 @media(max-width:850px){.rabbit-chat{grid-template-columns:175px minmax(0,1fr)}.rabbit-chat-list{padding:10px}.rabbit-chat-messages{padding:18px}.rabbit-chat-composer{padding:10px}}
 @media(max-width:590px){.rabbit-chat{display:flex;flex-direction:column;height:min(90vh,780px)}.rabbit-chat-list{flex:none;max-height:175px;border-right:0;border-bottom:1px solid var(--line)}.rabbit-chat-threads{min-height:0;max-height:70px}.rabbit-chat-messages{padding:14px}.rabbit-chat-bubble{max-width:98%}.rabbit-chat-top{padding:10px}}
+
+/* The keyboard indicator must remain visible on both dark panels and primary buttons. */
+:where(a[href],button,input,select,textarea,[tabindex]):focus-visible{
+  outline:2px solid #aef7ee;
+  outline-offset:3px;
+}
+:where([id]){scroll-margin-top:6rem}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+@media(max-width:420px){
+  .header .nav{flex-wrap:wrap;justify-content:flex-start}
+  .rabbit-chat-composer-foot{flex-wrap:wrap;gap:.5rem}
+  .rabbit-chat-bubble{max-width:100%}
+}
