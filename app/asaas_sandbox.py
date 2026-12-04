@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Header, HTTPException, Request
 
 from .abacatepay import CheckoutPlan
+from .asaas_qa_cycles import PAYMENT_EVENTS, accept_payment_event
 from .commerce import db, jsonrequest
 
 router = APIRouter(prefix="/api/asaas/sandbox")
@@ -105,10 +106,12 @@ def create_checkout(data: CheckoutPlan, authorization: str | None = Header(defau
 
 def accept_event(body):
     kind, event_id = body.get("event"), body.get("id")
-    if kind not in EVENT_STATES:
+    if not isinstance(kind, str) or (kind not in EVENT_STATES and kind not in PAYMENT_EVENTS):
         return {"ignored": True}
     if not isinstance(event_id, str) or not re.fullmatch(r"[A-Za-z0-9_&.:-]{6,160}", event_id):
         raise HTTPException(422, "Identificador de evento inválido")
+    if kind in PAYMENT_EVENTS:
+        return accept_payment_event(body)
     checkout = body.get("checkout")
     if not isinstance(checkout, dict) or checkout.get("status") != EVENT_STATES[kind]:
         raise HTTPException(422, "Notificação incompatível com o checkout")
