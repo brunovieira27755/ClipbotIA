@@ -64,3 +64,9 @@
   .rabbit-chat-composer-foot{flex-wrap:wrap;gap:.5rem}
   .rabbit-chat-bubble{max-width:100%}
 }
+
+/* Keep the studio entry visible even when the mobile navigation wraps. */
+.dashboard-intro{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;min-width:0}
+.dashboard-intro>div{min-width:0;overflow-wrap:anywhere}
+.dashboard-studio-action{min-height:44px}
+@media(max-width:650px){.dashboard-studio-action{width:100%}}

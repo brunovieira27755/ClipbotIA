@@ -237,26 +237,33 @@ const Rabbit = (() => {
   async function initDashboard(){
     token=getSaved();
     if(!token?.access_token){location.replace("/");return}
+    let accountLoaded=false;
+    function showEditorStatus(title,detail){
+      const heading=el("editor-access-title"), copy=el("upload-state");
+      if(heading)heading.textContent=title;
+      if(copy)copy.textContent=detail;
+    }
     try{await initConfig();await verifyReturnFromCheckout();const me=await request("/api/me");
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
       if(el("account-plan"))el("account-plan").textContent=me.plan||"Sem assinatura";
       if(el("account-balance"))el("account-balance").textContent=String(me.available_minutes||0);
       if(el("account-expiry"))el("account-expiry").textContent=dateStr(me.period_end);
       if(el("account-status")){
-        el("account-status").className="status "+(me.subscription_active?"success":"danger");
-        el("account-status").textContent=me.subscription_active?"Assinatura confirmada.":"Assinatura não confirmada ou expirada. O editor permanece bloqueado.";
+        el("account-status").className="status "+(me.subscription_active?"success":"");
+        el("account-status").textContent=me.subscription_active?"Acesso ativo.":"Sua conta está conectada, mas o envio de vídeos não está liberado.";
       }
-      const uploadState=el("upload-state");
-      if(uploadState){
-        uploadState.textContent=!me.subscription_active
-          ?"O estúdio é liberado quando seu plano estiver ativo."
-          :me.editing_engine_online===true
-          ?"O editor está disponível. Abra o estúdio para enviar um MP4 e gerar cortes."
-          :"Seu plano está ativo, mas o editor está temporariamente indisponível. Tente novamente mais tarde.";
-      }
+      if(!me.subscription_active)showEditorStatus("Estúdio em modo de visualização","Você pode abrir o estúdio. Para enviar um vídeo e gerar cortes, é preciso ter acesso ativo.");
+      else if(me.editing_engine_online===true)showEditorStatus("Editor disponível","Abra o estúdio para enviar um MP4 e gerar cortes.");
+      else showEditorStatus("Processamento temporariamente indisponível","Seu acesso está ativo. Você ainda pode abrir o estúdio e consultar seus projetos.");
+      accountLoaded=true;
       const claims=await request("/api/payment-claims");
       const root=el("claim-list");if(root){root.replaceChildren();if(!claims.claims?.length)root.textContent="Nenhuma solicitação enviada.";else for(const c of claims.claims){const line=document.createElement("div");line.className="list-item";line.textContent=c.plan_code.toUpperCase()+" · "+(c.status==="pending"?"Em conferência":c.status==="approved"?"Aprovado":"Rejeitado")+" · "+dateStr(c.created_at);root.append(line)}}
-    }catch(err){if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}}
+    }catch(err){
+      if(!accountLoaded){
+        showEditorStatus("Não foi possível consultar o editor","Atualize o painel para checar seu acesso e a disponibilidade.");
+        if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}
+      }else if(el("claim-list"))el("claim-list").textContent="Não foi possível consultar o histórico agora.";
+    }
     const form=el("claim-form");
     if(form)form.onsubmit=async(e)=>{
       e.preventDefault();const b=el("claim-submit");b.disabled=true;
@@ -384,7 +391,7 @@ const Rabbit = (() => {
     try{
       await initConfig();
       const me=await request("/api/me");
-      if(!me.subscription_active){status.className="status danger";status.textContent="Sua assinatura não está ativa. Faça a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;return}
+      if(!me.subscription_active){status.className="status danger";status.textContent="Você está no modo de visualização. O envio de vídeos exige acesso ativo na sua conta.";el("upload-btn").disabled=true;return}
       const data=await request("/api/projects");
       readUploadLimits(data.upload_limits);
       const fileLabel=document.querySelector('label[for="project-file"]');
