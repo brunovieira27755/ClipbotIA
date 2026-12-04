@@ -13,6 +13,7 @@ import math
 import os
 import re
 import subprocess
+import unicodedata
 from itertools import chain
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -249,23 +250,127 @@ def rank_with_gpt(clips, segments):
     return _ranked_windows(clips) or clips
 
 
+# Heuristic line budget in hundredths of an em for the bundled DejaVu Sans.
+# Conservative for narrow Portuguese mobile screens and broad all-caps words.
+_CAPTION_LINE_LIMIT = 1460
+_CAPTION_STYLE = (
+    "PlayResX=1080,PlayResY=1920,FontName=DejaVu Sans,FontSize=49,Bold=-1,"
+    "Alignment=2,MarginV=290,MarginL=150,MarginR=150,Outline=3,Shadow=0,"
+    "WrapStyle=2,PrimaryColour=&H00FFFFFF,OutlineColour=&H00151515"
+)
+_TAG_LIKE_TEXT = re.compile(r"<\s*/?\s*[A-Za-z][^<>]*>")
+_ASS_LINE_ESCAPE = re.compile(r"\\(?=[Nnh])")
+
+
+def _caption_text(value):
+    # ASR is literal dialogue, not SRT/ASS styling. Keep ordinary punctuation
+    # intact and use visible equivalents only for markup/control sequences.
+    text = unicodedata.normalize("NFC", value)
+    text = _TAG_LIKE_TEXT.sub(lambda tag: "‹" + tag[0][1:-1] + "›", text)
+    text = _ASS_LINE_ESCAPE.sub("∖", text)
+    text = text.replace("{", "｛").replace("}", "｝")
+    return " ".join("".join(" " if unicodedata.category(c) == "Cc" else c
+                            for c in text).split())
+
+
+def _caption_glyph_width(char):
+    if unicodedata.category(char).startswith("M"):
+        return 0
+    if unicodedata.east_asian_width(char) in {"F", "W"} or char in "MW@%&mw":
+        return 110
+    if char == " " or char in "ilIj!.,:;|'’":
+        return 40
+    if char.isupper():
+        return 86
+    return 72
+
+
+def _caption_width(text):
+    return sum(_caption_glyph_width(c) for c in text)
+
+
+def _caption_lines(text):
+    """Wrap at word boundaries, breaking only a token too wide to fit alone."""
+    lines = []
+    current = ""
+    for word in text.split():
+        candidate = f"{current} {word}" if current else word
+        if _caption_width(candidate) <= _CAPTION_LINE_LIMIT:
+            current = candidate
+            continue
+        if current:
+            lines.append(current)
+            current = ""
+        size = 0
+        for char in word:
+            char_width = _caption_glyph_width(char)
+            if size + char_width > _CAPTION_LINE_LIMIT:
+                lines.append(current)
+                current, size = "", 0
+            current += char
+            size += char_width
+    if current:
+        lines.append(current)
+    return lines
+
+
+def _caption_times(start_ms, end_ms, captions):
+    """Divide a timed ASR span without extending into the next span or clip."""
+    budget = end_ms - start_ms
+    if budget < len(captions):
+        # A malformed sub-millisecond-per-cue span is not usable.
+        return
+    minimum = min(650, budget // len(captions))
+    remaining = budget - len(captions) * minimum
+    weights = [sum(len(line) for line in caption) for caption in captions]
+    total_weight = sum(weights)
+    cursor = start_ms
+    elapsed_weight = 0
+    for i, (weight, caption) in enumerate(zip(weights, captions), 1):
+        elapsed_weight += weight
+        end = start_ms + i * minimum + remaining * elapsed_weight // total_weight
+        yield cursor, end, caption
+        cursor = end
+
+
 def write_srt(segments, start, end, dest):
-    def timecode(seconds):
-        ms = round(max(0.0, seconds) * 1000)
+    """Write editable UTF-8 SRT. Sub-cue timings are estimates, not word alignment."""
+    def timecode(ms):
         h, ms = divmod(ms, 3600000)
         m, ms = divmod(ms, 60000)
         s, ms = divmod(ms, 1000)
         return f"{h:02}:{m:02}:{s:02},{ms:03}"
-    captions = []
+
+    spans = []
     for seg in segments:
-        a, b = max(start, seg["start"]), min(end, seg["end"])
-        if b <= a:
+        seg_start, seg_end, value = seg.get("start"), seg.get("end"), seg.get("text")
+        if not (isinstance(seg_start, (int, float)) and isinstance(seg_end, (int, float))
+                and math.isfinite(seg_start) and math.isfinite(seg_end) and isinstance(value, str)):
             continue
-        txt = seg["text"].replace("\n", " ").strip()
-        if not txt:
-            continue
-        captions.append(f"{len(captions)+1}\n{timecode(a-start)} --> {timecode(b-start)}\n{txt}\n")
-    Path(dest).write_text("\n".join(captions), encoding="utf-8")
+        a, b = max(start, seg_start), min(end, seg_end)
+        literal = _caption_text(value)
+        if b > a and literal:
+            a, b = round((a-start)*1000), round((b-start)*1000)
+            if b > a:
+                spans.append((a, b, literal))
+
+    # Merge overlapping ASR spans before wrapping; libass never stacks
+    # simultaneous dialogue cues over the lower third.
+    groups = []
+    for a, b, literal in sorted(spans, key=lambda span: (span[0], span[1])):
+        if groups and a < groups[-1][1]:
+            groups[-1][1] = max(b, groups[-1][1])
+            groups[-1][2].append(literal)
+        else:
+            groups.append([a, b, [literal]])
+    cues = []
+    for a, b, texts in groups:
+        lines = _caption_lines(" ".join(texts))
+        captions = [lines[i:i+2] for i in range(0, len(lines), 2)]
+        for cue_start, cue_end, caption in _caption_times(a, b, captions):
+            cues.append(f"{len(cues)+1}\n{timecode(cue_start)} --> {timecode(cue_end)}\n"
+                        + "\n".join(caption) + "\n")
+    Path(dest).write_text("\n".join(cues), encoding="utf-8")
 
 
 _EXPECTED_VIDEO = ("h264", 1080, 1920, "1:1", "yuv420p")
@@ -333,7 +438,7 @@ def render_clip(source, output, clip, srt=None):
     if srt and Path(srt).exists() and Path(srt).stat().st_size:
         # Escape path for libass; worker owns predictable temp paths.
         path = str(Path(srt).resolve()).replace("\\", "\\\\").replace(":", "\\:")
-        filters += ",subtitles='" + path.replace("'", "\\'") + "'"
+        filters += ",subtitles='" + path.replace("'", "\\'") + "'" + ":force_style='" + _CAPTION_STYLE + "'"
     expected_duration = clip["end"] - clip["start"]
     try:
         subprocess.run([

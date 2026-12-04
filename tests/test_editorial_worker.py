@@ -1,9 +1,11 @@
 """Unit tests for editorial selection without external credentials, video or Whisper downloads."""
 import json
+import os
 import subprocess
 import unittest
 from urllib.error import HTTPError
-from worker.editorial import select_contextual_clips, write_srt, rank_with_gpt, render_clip, validate_rendered_clip
+from worker.editorial import (select_contextual_clips, write_srt, rank_with_gpt, render_clip,
+                              validate_rendered_clip, _CAPTION_LINE_LIMIT, _caption_width)
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch
@@ -121,6 +123,103 @@ class EditorialTests(unittest.TestCase):
         for end, duration in [(69.999, 80), (90.001, 100), (81, 80)]:
             with self.subTest(end=end, duration=duration), self.assertRaises(RuntimeError):
                 select_contextual_clips([{"start": 0, "end": end, "text": "Frase completa."}], duration)
+
+
+class CaptionTests(unittest.TestCase):
+    @staticmethod
+    def blocks(path):
+        return [block.splitlines() for block in path.read_text(encoding="utf-8").strip().split("\n\n") if block]
+
+    @staticmethod
+    def milliseconds(timecode):
+        hour, minute, sec_ms = timecode.split(":")
+        sec, ms = sec_ms.split(",")
+        return ((int(hour) * 60 + int(minute)) * 60 + int(sec)) * 1000 + int(ms)
+
+    def test_wrap_at_words_and_keep_approximate_subcue_times(self):
+        dialogue = (
+            "Quando a porta se abriu, Marina esperou a resposta. Antes de falar, "
+            "ela olhou para o corredor e terminou a história sem mudar de assunto."
+        )
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "caption.srt"
+            write_srt([{"start": 1, "end": 8, "text": dialogue}], 3, 7, path)
+            cues = self.blocks(path)
+        self.assertGreater(len(cues), 1)
+        times = [tuple(map(self.milliseconds, block[1].split(" --> "))) for block in cues]
+        self.assertEqual(times[0][0], 0)
+        self.assertEqual(times[-1][-1], 4000)
+        self.assertEqual([block[0] for block in cues], [str(i) for i in range(1, len(cues)+1)])
+        self.assertTrue(all(1 <= len(block[2:]) <= 2 for block in cues))
+        self.assertTrue(all(_caption_width(line) <= _CAPTION_LINE_LIMIT for block in cues for line in block[2:]))
+        self.assertTrue(all(end - start >= 650 for start, end in times))
+        self.assertTrue(all(a[1] == b[0] for a, b in zip(times, times[1:])))
+        self.assertEqual(" ".join(" ".join(block[2:]) for block in cues), dialogue)
+
+    def test_merges_overlapping_spans_without_stack_or_speech_loss(self):
+        data = [
+            {"start": 5, "end": 10, "text": "Depois chegou a explicação."},
+            {"start": 3, "end": 7, "text": "A situação ficou mais séria."},
+            {"start": float("nan"), "end": 7, "text": "não deveria aparecer"},
+        ]
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "caption.srt"
+            write_srt(data, 2, 11, path)
+            cues = self.blocks(path)
+        times = [tuple(map(self.milliseconds, block[1].split(" --> "))) for block in cues]
+        self.assertEqual(times[0][0], 1000)
+        self.assertEqual(times[-1][1], 8000)
+        self.assertTrue(all(a[1] <= b[0] for a, b in zip(times, times[1:])))
+        self.assertEqual(" ".join(" ".join(block[2:]) for block in cues),
+                         "A situação ficou mais séria. Depois chegou a explicação.")
+
+    def test_long_unbroken_word_remains_literal_and_fits_every_line(self):
+        word = "M" * 64
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "caption.srt"
+            write_srt([{"start": 1, "end": 3, "text": word}], 0, 4, path)
+            lines = [line for block in self.blocks(path) for line in block[2:]]
+        self.assertEqual("".join(lines), word)
+        self.assertTrue(all(_caption_width(line) <= _CAPTION_LINE_LIMIT for line in lines))
+
+    def test_srt_transcript_control_sequences_neutralized_as_literal_text(self):
+        content = "A história: <i>Olá</i> " + "{"+chr(92)+"b1} " + chr(92)+"N."
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "caption.srt"
+            write_srt([{"start": 1, "end": 4, "text": content}], 0, 4, path)
+            spoken = " ".join(line for block in self.blocks(path) for line in block[2:])
+        self.assertEqual(spoken, "A história: ‹i›Olá‹/i› ｛"+chr(92)+"b1｝ ∖N.")
+
+    @unittest.skipUnless(os.getenv("RABBIT_RUN_FFMPEG_SMOKE") == "1", "opt-in FFmpeg/libass smoke")
+    def test_synthetic_portrait_burnin_stays_inside_safe_zone(self):
+        with TemporaryDirectory() as folder:
+            work = Path(folder)
+            media, final, caps = (work / name for name in ("source.mp4", "output.mp4", "captions.srt"))
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi",
+                "-i", "color=black:size=160x90:rate=6:duration=4",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4",
+                "-c:v", "libx264", "-c:a", "aac", "-shortest", str(media),
+            ], check=True, capture_output=True, timeout=45)
+            write_srt([{"start": 0, "end": 4,
+                        "text": "MMMMMMMMMMMM Quando a porta se abriu e a conversa mudou de tom."}],
+                      0, 4, caps)
+            render_clip(media, final, {"start": 0, "end": 4}, caps)
+            frame = subprocess.run([
+                "ffmpeg", "-v", "error", "-nostdin", "-ss", "0.750", "-i", str(final),
+                "-map", "0:V:0", "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-",
+            ], check=True, capture_output=True, timeout=45).stdout
+        self.assertEqual(len(frame), 1080 * 1920)
+        bright = [i for i, light in enumerate(frame) if light > 150]
+        self.assertTrue(bright, "expected a visible caption over the black frame")
+        bounds = (min(i % 1080 for i in bright), min(i // 1080 for i in bright),
+                  max(i % 1080 for i in bright), max(i // 1080 for i in bright))
+        self.assertGreaterEqual(bounds[0], 150)
+        self.assertGreaterEqual(bounds[1], 1450)
+        self.assertLessEqual(bounds[2], 930)
+        self.assertLessEqual(bounds[3], 1640)
+        rows = sorted({i // 1080 for i in bright})
+        self.assertTrue(any(b - a >= 5 for a, b in zip(rows, rows[1:])), bounds)
 
 
 class RenderValidationTests(unittest.TestCase):

@@ -344,26 +344,33 @@ const Rabbit = (() => {
   async function initDashboard(){
     token=getSaved();
     if(!token?.access_token){location.replace("/");return}
+    let accountLoaded=false;
+    function showEditorStatus(title,detail){
+      const heading=el("editor-access-title"), copy=el("upload-state");
+      if(heading)heading.textContent=title;
+      if(copy)copy.textContent=detail;
+    }
     try{await initConfig();await verifyReturnFromCheckout();const me=await request("/api/me");
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
       if(el("account-plan"))el("account-plan").textContent=me.plan||"Sem assinatura";
       if(el("account-balance"))el("account-balance").textContent=String(me.available_minutes||0);
       if(el("account-expiry"))el("account-expiry").textContent=dateStr(me.period_end);
       if(el("account-status")){
-        el("account-status").className="status "+(me.subscription_active?"success":"danger");
-        el("account-status").textContent=me.subscription_active?"Assinatura confirmada.":"Assinatura não confirmada ou expirada. O editor permanece bloqueado.";
+        el("account-status").className="status "+(me.subscription_active?"success":"");
+        el("account-status").textContent=me.subscription_active?"Acesso ativo.":"Sua conta está conectada, mas o envio de vídeos não está liberado.";
       }
-      const uploadState=el("upload-state");
-      if(uploadState){
-        uploadState.textContent=!me.subscription_active
-          ?"O estúdio é liberado quando seu plano estiver ativo."
-          :me.editing_engine_online===true
-          ?"O editor está disponível. Abra o estúdio para enviar um MP4 e gerar cortes."
-          :"Seu plano está ativo, mas o editor está temporariamente indisponível. Tente novamente mais tarde.";
-      }
+      if(!me.subscription_active)showEditorStatus("Estúdio em modo de visualização","Você pode abrir o estúdio. Para enviar um vídeo e gerar cortes, é preciso ter acesso ativo.");
+      else if(me.editing_engine_online===true)showEditorStatus("Editor disponível","Abra o estúdio para enviar um MP4 e gerar cortes.");
+      else showEditorStatus("Processamento temporariamente indisponível","Seu acesso está ativo. Você ainda pode abrir o estúdio e consultar seus projetos.");
+      accountLoaded=true;
       const claims=await request("/api/payment-claims");
       const root=el("claim-list");if(root){root.replaceChildren();if(!claims.claims?.length)root.textContent="Nenhuma solicitação enviada.";else for(const c of claims.claims){const line=document.createElement("div");line.className="list-item";line.textContent=c.plan_code.toUpperCase()+" · "+(c.status==="pending"?"Em conferência":c.status==="approved"?"Aprovado":"Rejeitado")+" · "+dateStr(c.created_at);root.append(line)}}
-    }catch(err){if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}}
+    }catch(err){
+      if(!accountLoaded){
+        showEditorStatus("Não foi possível consultar o editor","Atualize o painel para checar seu acesso e a disponibilidade.");
+        if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}
+      }else if(el("claim-list"))el("claim-list").textContent="Não foi possível consultar o histórico agora.";
+    }
     const form=el("claim-form");
     if(form)form.onsubmit=async(e)=>{
       e.preventDefault();const b=el("claim-submit");b.disabled=true;
@@ -376,13 +383,122 @@ const Rabbit = (() => {
     const refresh=el("refresh-dashboard");if(refresh)refresh.onclick=()=>location.reload();
   }
 
+  const TUS_PATH="/storage/v1/upload/resumable";
+  const TUS_CHUNK_BYTES=6*1024*1024; // Required by Supabase, except the final chunk.
+  const TUS_VERSION="1.0.0";
+  const TUS_RETRY_MS=[200,650,1500];
+  const isTusTransient=response=>!response||[408,409,423,429].includes(response.status)||response.status>=500;
+  const waitForUploadRetry=delay=>new Promise(resolve=>setTimeout(resolve,delay));
+
+  function tusEndpoint(project){
+    const projectRef=/^https:\/\/([a-z0-9]{20})\.supabase\.co\/?$/.exec(config.supabase_url)?.[1];
+    const expected=projectRef&&"https://"+projectRef+".storage.supabase.co"+TUS_PATH;
+    const offered=project.resumable_upload;
+    const source=/^([a-f0-9-]{36})\/([a-f0-9-]{36})\/source\.mp4$/.exec(project.source_path||"");
+    if(!expected||offered?.endpoint!==expected||offered?.chunk_bytes!==TUS_CHUNK_BYTES||source?.[2]!==project.id){
+      throw Error("Destino de envio resumível indisponível.");
+    }
+    return expected;
+  }
+
+  function tusLocation(header,endpoint){
+    if(!header||header.length>1024)throw Error("O armazenamento não confirmou a sessão de envio.");
+    const resource=new URL(header,endpoint);
+    if(resource.origin!==new URL(endpoint).origin||resource.search||resource.hash||resource.username||resource.password||
+       !resource.pathname.startsWith(TUS_PATH+"/")||!/^[-_a-zA-Z0-9]{8,512}$/.test(resource.pathname.slice(TUS_PATH.length+1))){
+      throw Error("O armazenamento devolveu um destino de envio inválido.");
+    }
+    return resource.href;
+  }
+
+  async function tusFetch(url,method,headers={},body){
+    if(!token?.access_token)throw Error("Faça login para continuar.");
+    if(token.expires_at && token.expires_at-Date.now()/1000 < 45)await renew();
+    const send=()=>{
+      const signal=typeof AbortSignal!=="undefined"&&AbortSignal.timeout?AbortSignal.timeout(180000):undefined;
+      return fetch(url,{method,headers:{...headers,"Tus-Resumable":TUS_VERSION,Authorization:"Bearer "+token.access_token},
+        body,signal,redirect:"error",credentials:"omit",cache:"no-store"});
+    };
+    let result=await send();
+    if(result.status===401&&token.refresh_token){await renew();result=await send()}
+    return result;
+  }
+
+  function tusByteHeader(response,name){
+    const raw=response.headers.get(name);
+    if(!/^\d{1,15}$/.test(raw||""))throw Error("Não foi possível confirmar o progresso do arquivo.");
+    return Number(raw);
+  }
+
+  async function tusRemoteOffset(state,size){
+    let result;
+    try{result=await tusFetch(state.resource,"HEAD")}catch(_){return null}
+    if(result.status===404||result.status===410){
+      state.expired=true;
+      throw Error("A sessão de envio expirou. Clique em enviar para iniciar outra.");
+    }
+    if(isTusTransient(result))return null;
+    if(!result.ok)throw Error("O armazenamento não autorizou a retomada deste arquivo.");
+    const offset=tusByteHeader(result,"Upload-Offset");
+    if(tusByteHeader(result,"Upload-Length")!==size||offset<state.confirmed||offset>state.attemptEnd){
+      throw Error("O progresso informado pelo armazenamento não corresponde ao arquivo.");
+    }
+    return offset;
+  }
+
+  async function uploadResumable(state,file){
+    const endpoint=tusEndpoint(state.project);
+    if(!state.resource){
+      const metadata={bucketName:"videos-originais",objectName:state.project.source_path,contentType:"video/mp4"};
+      const header=Object.entries(metadata).map(([key,value])=>key+" "+btoa(value)).join(",");
+      const response=await tusFetch(endpoint,"POST",{"Upload-Length":String(file.size),"Upload-Metadata":header});
+      if(response.status!==201)throw Error("Não foi possível iniciar o envio resumível.");
+      state.resource=tusLocation(response.headers.get("Location"),endpoint);
+    }else if(state.confirmed<file.size){
+      const offset=await tusRemoteOffset(state,file.size);
+      if(offset===null)throw Error("Conexão instável. Mantenha esta aba aberta e clique em enviar para retomar.");
+      state.confirmed=offset;
+    }
+    let retries=0;
+    while(state.confirmed<file.size){
+      const start=state.confirmed,end=Math.min(start+TUS_CHUNK_BYTES,file.size);
+      state.attemptEnd=end;
+      let response;
+      try{
+        response=await tusFetch(state.resource,"PATCH",{
+          "Content-Type":"application/offset+octet-stream","Upload-Offset":String(start)
+        },file.slice(start,end));
+      }catch(_){}
+      if(response?.status===204){
+        if(tusByteHeader(response,"Upload-Offset")!==end)throw Error("Não foi possível confirmar este trecho do arquivo.");
+        state.confirmed=end;
+        retries=0;
+      }else if(isTusTransient(response)){
+        let offset=null;
+        while(retries<TUS_RETRY_MS.length&&offset===null){
+          await waitForUploadRetry(TUS_RETRY_MS[retries++]);
+          offset=await tusRemoteOffset(state,file.size);
+        }
+        if(offset===null)throw Error("Envio pausado. Mantenha esta aba aberta e clique em enviar para retomar.");
+        if(offset>start)retries=0;
+        state.confirmed=offset;
+      }else if(response.status===404||response.status===410){
+        state.expired=true;
+        throw Error("A sessão de envio expirou. Clique em enviar para iniciar outra.");
+      }else{
+        throw Error("O armazenamento recusou este trecho. Confira a conexão ou o tamanho do arquivo.");
+      }
+      feedback("upload-message","Enviando MP4: "+Math.floor(state.confirmed*100/file.size)+"%...");
+    }
+  }
+
   async function initStudio(){
     token=getSaved();if(!token?.access_token){location.replace("/");return}
     const status=el("studio-status"),list=el("studio-projects");
     try{
       await initConfig();
       const me=await request("/api/me");
-      if(!me.subscription_active){status.className="status danger";status.textContent="Sua assinatura não está ativa. Faça a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;return}
+      if(!me.subscription_active){status.className="status danger";status.textContent="Você está no modo de visualização. O envio de vídeos exige acesso ativo na sua conta.";el("upload-btn").disabled=true;return}
       const data=await request("/api/projects");
       readUploadLimits(data.upload_limits);
       const fileLabel=document.querySelector('label[for="project-file"]');
@@ -392,24 +508,35 @@ const Rabbit = (() => {
       await refreshStudio();
     }catch(err){status.className="status danger";status.textContent=err.message;el("upload-btn").disabled=true}
     const form=el("project-form");
+    let pendingUpload=null; // Never persist credentials or the upload resource URL.
     form.onsubmit=async(e)=>{
       e.preventDefault();
-      const button=el("upload-btn");button.disabled=true;
+      const button=el("upload-btn");if(button.disabled)return;button.disabled=true;
       const file=el("project-file").files[0];
       try{
         checkSourceFile(file);
-        feedback("upload-message","Criando projeto protegido...");
-        const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:el("project-title").value.trim(),source_size_bytes:file.size})});
+        if(pendingUpload?.file!==file||pendingUpload?.expired)pendingUpload=null;
+        let project=pendingUpload?.project;
+        if(!project){
+          feedback("upload-message","Criando projeto protegido...");
+          project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:el("project-title").value.trim(),source_size_bytes:file.size})});
+        }
         readUploadLimits(project);
         checkSourceFile(file);
         feedback("upload-message","Enviando arquivo para a pasta privada...");
-        const response=await fetch(project.storage_url,{method:"POST",headers:{"apikey":config.supabase_publishable_key,"Authorization":"Bearer "+token.access_token,"Content-Type":"video/mp4","x-upsert":"false"},body:file});
-        if(!response.ok){
-          const failure=await response.json().catch(()=>({}));
-          if(response.status===413||failure?.statusCode==="413"||failure?.statusCode===413)throw Error("O armazenamento recusou o tamanho deste arquivo. Escolha um MP4 menor que "+maxUploadLabel()+".");
-          throw Error("Não foi possível enviar o vídeo. Confira a conexão e tente de novo.");
+        if(project.resumable_upload){
+          pendingUpload=pendingUpload||{file,project,resource:null,confirmed:0,attemptEnd:0};
+          await uploadResumable(pendingUpload,file);
+        }else{
+          const response=await fetch(project.storage_url,{method:"POST",headers:{"apikey":config.supabase_publishable_key,"Authorization":"Bearer "+token.access_token,"Content-Type":"video/mp4","x-upsert":"false"},body:file});
+          if(!response.ok){
+            const failure=await response.json().catch(()=>({}));
+            if(response.status===413||failure?.statusCode==="413"||failure?.statusCode===413)throw Error("O armazenamento recusou o tamanho deste arquivo. Escolha um MP4 menor que "+maxUploadLabel()+".");
+            throw Error("Não foi possível enviar o vídeo. Confira a conexão e tente de novo.");
+          }
         }
         await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size})});
+        pendingUpload=null;
         feedback("upload-message","MP4 armazenado. O processamento ainda depende da disponibilidade do worker.","good");
         form.reset();await refreshStudio();
       }catch(err){feedback("upload-message",err.message,"error")}finally{button.disabled=false}
