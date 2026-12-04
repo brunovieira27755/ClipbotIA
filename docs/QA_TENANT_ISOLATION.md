@@ -12,4 +12,3 @@ Os testes entram pelas rotas FastAPI reais e simulam o transporte Auth, PostgRES
 Critérios: cada conta só encontra seus projetos e cortes; a confirmação de upload de outra conta retorna 404 sem alterar o projeto nem consultar o Storage; o download cruzado retorna 404 sem sequer solicitar URL assinada; o dono recebe URL com pedido de expiração de 180 segundos; sessão ausente ou rejeitada retorna 401 antes de qualquer chamada privilegiada.
 
 Este é um teste da aplicação, não uma validação do RLS real, do relógio do Storage ou de um deploy. Antes da abertura comercial, repetir os cenários com duas contas controladas e mídia sintética em ambiente isolado, verificar as mesmas permissões via Storage autenticado e confirmar que uma URL legítima expira de fato. Não usar arquivos de clientes, tokens de produção ou links compartilhados para a homologação.
-

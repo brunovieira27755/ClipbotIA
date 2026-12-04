@@ -221,4 +221,3 @@ class PreviewTenancyContract(unittest.TestCase):
             self.assertNotIn("url", response.json())
         self.assertEqual(self.storage.privileged_requests, [])
         self.assertEqual(self.storage.signed, [])
-
