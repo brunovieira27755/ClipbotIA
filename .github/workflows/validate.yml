@@ -39,5 +39,8 @@ jobs:
         run: docker build --tag rabbit-design-cloud:ci .
       - name: Build Linux editorial worker
         run: docker build --file Dockerfile.worker --tag rabbit-editor-worker:ci .
+      - name: Smoke test worker Faster-Whisper audio decoding offline
+        run: |
+          docker run --rm --network none -i --entrypoint python rabbit-editor-worker:ci - < tools/smoke_worker_audio.py
       - name: Smoke test FastAPI imports and routes
         run: docker run --rm rabbit-design-cloud:ci python -c "from app.main import app; paths={r.path for r in app.routes}; assert {'/api/health','/auth/callback','/api/assistant/status','/api/projects'}.issubset(paths), paths"
