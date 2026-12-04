@@ -88,7 +88,7 @@ def create_checkout(data: CheckoutPlan, authorization: str | None = Header(defau
         "subscription": {"cycle": "MONTHLY",
                          "nextDueDate": datetime.now(ZoneInfo("America/Sao_Paulo")).date().isoformat()},
     }
-    reply = jsonrequest(ORIGIN + "/v3/checkouts", payload, {"access_token": api_key}, method="POST")
+    reply = jsonrequest(ORIGIN + "/v3/checkouts", payload, {"access_token": api_key, "User-Agent": "RabbitDesignSandbox/1.0"}, method="POST")
     if not isinstance(reply, dict):
         raise HTTPException(502, "Checkout Sandbox não confirmado")
     chk = checkout_id(reply.get("id"))
