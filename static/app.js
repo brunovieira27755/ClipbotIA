@@ -26,21 +26,30 @@ const Rabbit = (() => {
     if(file.size>uploadLimits.max_bytes)throw Error("Cada vídeo original pode ter até "+maxUploadLabel()+". Escolha um arquivo menor.");
   }
   let config=null, token=null,mode="login";
+  let authTrigger=null, authPending=false;
   function getSaved(){try{return JSON.parse(sessionStorage.getItem("rabbit_session")||"null")}catch{return null}}
   function save(x){token=x;x?sessionStorage.setItem("rabbit_session",JSON.stringify(x)):sessionStorage.removeItem("rabbit_session")}
   function feedback(id,msg,kind=""){const v=el(id);if(!v)return;v.hidden=false;v.className="feedback "+kind;v.textContent=msg}
   function clear(id){const v=el(id);if(v){v.hidden=true;v.textContent=""}}
-  function showAuth(){document.getElementById("login-card")?.scrollIntoView({behavior:"smooth",block:"center"})}
-  async function gotoCheckout(code){
+  function showAuth(next, trigger){
+    const dialog=el("login-card");
+    if(dialog.open)return;
+    authTrigger=trigger;
+    setMode(next);
+    dialog.showModal();
+    el("auth-email").focus();
+  }
+  async function gotoCheckout(code, trigger){
     if(!CHECKOUTS[code])return;
     if(!config){try{await initConfig()}catch(err){alert(err.message);return}}
     const sandbox=config.billing_mode==="abacatepay_sandbox" && new URLSearchParams(location.search).get("abacate_test")==="1";
     const asaasSandbox=config.asaas_sandbox_enabled===true && new URLSearchParams(location.search).get("asaas_test")==="1";
     if(!config.sales_enabled && !sandbox && !asaasSandbox){alert("As assinaturas ainda não estão disponíveis: o editor online está em validação. Nenhuma cobrança foi iniciada.");return}
     if(!token?.access_token){
-      sessionStorage.setItem("rabbit_selected_plan",code);
-      showAuth();
-      feedback("auth-message","Crie sua conta ou entre antes de contratar um plano.","");
+      showAuth("login",trigger);
+      const hint=el("plan-hint");
+      hint.textContent="Entre ou crie sua conta para contratar o plano "+PLANS.find(plan=>plan.code===code).display_name+".";
+      hint.hidden=false;
       return;
     }
     if(asaasSandbox){
@@ -151,30 +160,114 @@ const Rabbit = (() => {
   }
   function setMode(next){
     mode=next;
-    for(const name of ["login","signup"]){const tab=el("tab-"+name);if(tab){tab.classList.toggle("active",next===name);tab.setAttribute("aria-selected",String(next===name))}}
-    if(el("auth-submit"))el("auth-submit").textContent=next==="login"?"Entrar na conta":"Criar minha conta";
-    if(el("auth-password"))el("auth-password").autocomplete=next==="login"?"current-password":"new-password";
-    clear("auth-message");
+    const recovery=next==="recovery";
+    const signup=next==="signup";
+    for(const name of ["login","signup"]){
+      const button=el("tab-"+name);
+      button.classList.toggle("active",next===name);
+      button.setAttribute("aria-pressed",String(next===name));
+    }
+    el("auth-title").textContent=recovery?"Recupere sua senha":signup?"Crie sua conta":"Entre na sua conta";
+    el("auth-description").textContent=recovery?"Informe seu e-mail para receber o link de recuperação.":signup?"Crie seu acesso ao Rabbit Design.":"Acesse seu painel Rabbit Design.";
+    el("auth-submit").textContent=recovery?"Enviar link de recuperação":signup?"Criar minha conta":"Entrar na conta";
+    el("auth-methods").hidden=recovery;
+    el("auth-password-field").hidden=recovery;
+    const password=el("auth-password");
+    password.value="";
+    password.disabled=recovery;
+    password.required=!recovery;
+    password.autocomplete=signup?"new-password":"current-password";
+    el("forgot-password").hidden=next!=="login";
+    el("back-to-login").hidden=!recovery;
+    authMessage("");
+  }
+  function authMessage(message, kind=""){
+    const status=el("auth-message");
+    status.className=message?"feedback "+kind:"";
+    status.textContent=message;
   }
   function mountAuth(){
     const form=el("auth-form");if(!form)return;
+    const dialog=el("login-card");
+    const email=el("auth-email");
+    const submit=el("auth-submit");
+    const google=el("google-login");
+    const modeButtons=["tab-login","tab-signup","forgot-password","back-to-login"].map(el);
+    function setPending(value){
+      authPending=value;
+      for(const button of [submit,google,...modeButtons])button.disabled=value;
+    }
+    el("auth-close").onclick=()=>dialog.close();
+    let pressedBackdrop=false;
+    dialog.addEventListener("pointerdown",event=>{pressedBackdrop=event.target===dialog;});
+    dialog.addEventListener("click",event=>{
+      if(pressedBackdrop && event.target===dialog)dialog.close();
+      pressedBackdrop=false;
+    });
+    dialog.addEventListener("close",()=>{
+      if(dialog.open)return;
+      form.reset();
+      authMessage("");
+      el("plan-hint").hidden=true;
+      const trigger=authTrigger;
+      authTrigger=null;
+      if(trigger?.isConnected){trigger.focus();return;}
+      const plan=trigger?.dataset.planCode;
+      const replacement=plan && document.querySelector('[data-plan-code="'+plan+'"]');
+      (replacement||el("header-login")).focus();
+    });
+    dialog.addEventListener("keydown",event=>{
+      if(event.key!=="Tab")return;
+      const controls=[...dialog.querySelectorAll("button:not(:disabled), input:not(:disabled)")]
+        .filter(control=>control.getClientRects().length);
+      const first=controls[0], last=controls.at(-1);
+      if(event.shiftKey && document.activeElement===first){
+        event.preventDefault();
+        last.focus();
+      }else if(!event.shiftKey && document.activeElement===last){
+        event.preventDefault();
+        first.focus();
+      }
+    });
     el("tab-login").onclick=()=>setMode("login");
     el("tab-signup").onclick=()=>setMode("signup");
+    el("forgot-password").onclick=()=>{setMode("recovery");email.focus();};
+    el("back-to-login").onclick=()=>{setMode("login");email.focus();};
     form.onsubmit=async(e)=>{
       e.preventDefault();
-      const submit=el("auth-submit");submit.disabled=true;clear("auth-message");
+      if(authPending)return;
+      const submittedMode=mode;
+      setPending(true);
+      authMessage("");
       try{
-        const done=await signIn(el("auth-email").value.trim(),el("auth-password").value,mode==="signup");
-        if(done){location.assign("/dashboard")}else{feedback("auth-message","Cadastro criado. Confirme seu e-mail, depois faça login.","good");setMode("login");feedback("auth-message","Confira seu e-mail de confirmação e depois entre.","good")}
-      }catch(err){feedback("auth-message",err.message,"error")}finally{submit.disabled=false}
+        if(submittedMode==="recovery"){
+          await recover(email.value.trim());
+          if(dialog.open && mode===submittedMode)authMessage("Se este e-mail estiver cadastrado, enviaremos um link de recuperação.","good");
+          return;
+        }
+        const signedIn=await signIn(email.value.trim(),el("auth-password").value,submittedMode==="signup");
+        if(signedIn){location.assign("/dashboard");return;}
+        if(dialog.open && mode===submittedMode){
+          setMode("login");
+          email.focus();
+          authMessage("Confira seu e-mail de confirmação e depois entre.","good");
+        }
+      }catch(err){
+        if(dialog.open && mode===submittedMode)authMessage(err.message,"error");
+      }finally{
+        setPending(false);
+      }
     };
-    const forgot=el("forgot-password");
-    if(forgot)forgot.onclick=async()=>{
-      const email=el("auth-email").value.trim();
-      if(!email){feedback("auth-message","Informe seu e-mail para recuperar a senha");return}
-      try{await recover(email);feedback("auth-message","Se este e-mail estiver cadastrado, enviaremos instruções de recuperação.","good")}catch(err){feedback("auth-message",err.message,"error")}
+    google.onclick=async()=>{
+      if(authPending)return;
+      setPending(true);
+      authMessage("");
+      try{await signInGoogle();}
+      catch(err){
+        if(dialog.open)authMessage(err.message,"error");
+        setPending(false);
+      }
     };
-    const google=el("google-login");if(google)google.onclick=()=>signInGoogle().catch(err=>feedback("auth-message",err.message,"error"));
     setMode("login");
   }
   function renderPlans(plans){
@@ -192,30 +285,44 @@ const Rabbit = (() => {
       const minutes=document.createElement("div");minutes.className="minutes";minutes.textContent=p.included_minutes+" minutos de vídeos originais";
       const listEl=document.createElement("ul");listEl.className="features-list";
       for(const line of ["Painel com histórico e saldo","Créditos por período contratado","Acompanhamento da assinatura","Prévia: MP4 de até "+maxUploadLabel()+" por arquivo"]){const li=document.createElement("li");li.textContent=line;listEl.append(li)}
-      const cta=document.createElement("button");cta.type="button";cta.className="btn "+(p.code==="creator"?"primary":"ghost")+" full";cta.textContent=(["abacate_test","asaas_test"].some(k=>new URLSearchParams(location.search).get(k)==="1")?"Testar ":"Assinar ")+p.display_name;cta.onclick=()=>gotoCheckout(p.code);
+      const cta=document.createElement("button");
+      cta.type="button";
+      cta.className="btn "+(p.code==="creator"?"primary":"ghost")+" full";
+      cta.textContent=(["abacate_test","asaas_test"].some(k=>new URLSearchParams(location.search).get(k)==="1")?"Testar ":"Assinar ")+p.display_name;
+      cta.dataset.planCode=p.code;
+      cta.onclick=()=>gotoCheckout(p.code,cta);
       card.append(heading,price,minutes,listEl,cta);target.append(card);
     }
   }
   async function initLanding(){
     mountAuth();
-    for(const id of ["header-login","hero-login"]){const button=el(id);if(button)button.onclick=showAuth}
     token=getSaved();
-    if(token?.access_token){
-      const nav=el("header-login");if(nav){nav.textContent="Meu painel";nav.onclick=()=>location.assign("/dashboard")}
+    for(const [id,authMode] of [["header-login","login"],["hero-login","signup"]]){
+      const button=el(id);
+      if(!button)continue;
+      if(token?.access_token){
+        button.firstChild.textContent="Meu painel ";
+        button.removeAttribute("aria-haspopup");
+        button.onclick=()=>location.assign("/dashboard");
+      }else{
+        button.onclick=()=>showAuth(authMode,button);
+      }
     }
-    const updatePlanHint=()=>{
-      const hint=el("plan-hint");if(!hint)return;
-      const lastPlan=sessionStorage.getItem("rabbit_selected_plan");
-      const selected=CHECKOUTS[lastPlan]?"Plano selecionado: "+lastPlan+". Entre para continuar com o pagamento. ":"";
-      hint.textContent=selected+"Prévia do editor: MP4 de até "+maxUploadLabel()+" por arquivo. A franquia mensal em minutos é separada desse limite.";
-    };
-    renderPlans(PLANS);updatePlanHint();
+    if(el("login-card") && new URLSearchParams(location.search).get("auth")==="login"){
+      showAuth("login",el("header-login"));
+    }
+    renderPlans(PLANS);
     let plans=PLANS;
     await Promise.all([
       (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
       (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)readUploadLimits(await r.json())}catch(_){}})(),
+      initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=config.sales_enabled===true;}).catch(()=>{}),
     ]);
-    renderPlans(plans);updatePlanHint();
+    const uploadNote=el("upload-note");
+    if(uploadNote)uploadNote.textContent="Prévia do editor com vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
+    const focusedPlan=document.activeElement?.dataset?.planCode;
+    renderPlans(plans);
+    if(focusedPlan)document.querySelector('[data-plan-code="'+focusedPlan+'"]')?.focus();
   }
   const dateStr=x=>{if(!x)return"—";const d=new Date(x);return Number.isNaN(d.valueOf())?"—":d.toLocaleDateString("pt-BR")};
   async function verifyReturnFromCheckout(){
