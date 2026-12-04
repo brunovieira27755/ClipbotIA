@@ -11,7 +11,7 @@ jobs:
       - name: Validate Python syntax
         run: python -m compileall -q app worker
       - name: Install API test dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements.txt
+        run: python -m pip install --disable-pip-version-check -r requirements.txt httpx==0.28.1
       - name: Test contextual editorial selection
         run: python -m unittest discover -s tests -v
       - name: Validate JavaScript syntax

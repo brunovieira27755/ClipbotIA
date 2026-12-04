@@ -22,11 +22,21 @@ const Rabbit = (() => {
     if(!CHECKOUTS[code])return;
     if(!config){try{await initConfig()}catch(err){alert(err.message);return}}
     const sandbox=config.billing_mode==="abacatepay_sandbox" && new URLSearchParams(location.search).get("abacate_test")==="1";
-    if(!config.sales_enabled && !sandbox){alert("As assinaturas ainda não estão disponíveis: o editor online está em validação. Nenhuma cobrança foi iniciada.");return}
+    const asaasSandbox=config.asaas_sandbox_enabled===true && new URLSearchParams(location.search).get("asaas_test")==="1";
+    if(!config.sales_enabled && !sandbox && !asaasSandbox){alert("As assinaturas ainda não estão disponíveis: o editor online está em validação. Nenhuma cobrança foi iniciada.");return}
     if(!token?.access_token){
       sessionStorage.setItem("rabbit_selected_plan",code);
       showAuth();
       feedback("auth-message","Crie sua conta ou entre antes de contratar um plano.","");
+      return;
+    }
+    if(asaasSandbox){
+      try{
+        const result=await request("/api/asaas/sandbox/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:code})});
+        const target=new URL(result.checkout_url);
+        if(result.sandbox!==true||target.origin!=="https://sandbox.asaas.com"||target.pathname!=="/checkoutSession/show")throw Error("Destino de checkout de teste inválido");
+        location.assign(target.href);
+      }catch(err){alert(err.message)}
       return;
     }
     if(config.billing_mode==="abacatepay_subscription"||sandbox){
@@ -169,7 +179,7 @@ const Rabbit = (() => {
       const minutes=document.createElement("div");minutes.className="minutes";minutes.textContent=p.included_minutes+" minutos de vídeos originais";
       const listEl=document.createElement("ul");listEl.className="features-list";
       for(const line of ["Painel com histórico e saldo","Créditos por período contratado","Acompanhamento da assinatura","Edição online em implementação"]){const li=document.createElement("li");li.textContent=line;listEl.append(li)}
-      const cta=document.createElement("button");cta.type="button";cta.className="btn "+(p.code==="creator"?"primary":"ghost")+" full";cta.textContent=(new URLSearchParams(location.search).get("abacate_test")==="1"?"Testar ":"Assinar ")+p.display_name;cta.onclick=()=>gotoCheckout(p.code);
+      const cta=document.createElement("button");cta.type="button";cta.className="btn "+(p.code==="creator"?"primary":"ghost")+" full";cta.textContent=(["abacate_test","asaas_test"].some(k=>new URLSearchParams(location.search).get(k)==="1")?"Testar ":"Assinar ")+p.display_name;cta.onclick=()=>gotoCheckout(p.code);
       card.append(heading,price,minutes,listEl,cta);target.append(card);
     }
   }
