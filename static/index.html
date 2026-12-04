@@ -1,26 +1,26 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#090b15"><meta name="description" content="Rabbit Design — plataforma de edição inteligente de vídeos. Escolha seu plano e acompanhe sua assinatura.">
-<title>Rabbit Design | Estúdio Inteligente de Vídeos</title><link rel="stylesheet" href="/static/styles.css" defer><script src="/static/app.js?v=asaas-sandbox-link" defer></script></head>
+<title>Rabbit Design | Estúdio Inteligente de Vídeos</title><link rel="stylesheet" href="/static/styles.css"><script src="/static/app.js?v=asaas-sandbox-link" defer></script></head>
 <body data-page="home">
 <header class="header"><div class="wrap header-inner"><a class="brand" href="/" aria-label="Rabbit Design início"><span class="mark">R</span><span>Rabbit <strong>Design</strong></span></a><nav class="nav" aria-label="Navegação principal"><a href="#como-funciona">Como funciona</a><a href="#planos">Planos</a><button class="btn ghost sm" id="header-login" type="button">Minha conta</button></nav></div></header>
 <main>
 <section class="hero wrap">
 <div>
 <div class="eyebrow">ESTÚDIO CRIATIVO IMPULSIONADO POR IA</div>
-<h1>De vídeos longos para <em>histórias que prendem.</em></h1>
+<h1>De boas histórias para <em>cortes que prendem.</em></h1>
 <p class="lead">Sua próxima geração de cortes começa aqui. A Rabbit Design está desenvolvendo edição automatizada com inteligência narrativa, legendas e formatos prontos para redes sociais.</p>
 <div class="actions"><a class="btn primary" href="#planos">Conhecer os planos <span aria-hidden="true">→</span></a><button class="btn ghost" id="hero-login" type="button">Acessar minha conta</button></div>
 <div class="trust"><span>✦ Planos claros em minutos</span><span>✦ Painel privado por usuário</span><span>✦ Dados protegidos no Supabase</span></div>
 <div class="product-preview" aria-label="Prévia ilustrativa do futuro estúdio de edição">
   <div class="preview-top"><strong>Visão do estúdio</strong><span class="pill">EM DESENVOLVIMENTO</span></div>
   <div class="preview-grid"><div class="preview-tile"><small>Direção editorial</small><strong>IA</strong></div><div class="preview-tile"><small>Formato</small><strong>9:16</strong></div><div class="preview-tile"><small>Exportação alvo</small><strong>1080p</strong></div></div><div class="wave" aria-hidden="true"></div>
-  <p class="mini-caption">Prévia conceitual. O processamento de vídeo ainda não está disponível neste site.</p>
+  <p class="mini-caption">Prévia em validação. O editor aceita MP4 de até 50 MB; vídeos longos ainda não estão disponíveis no lançamento de teste.</p>
 </div>
 </div>
 <aside class="auth-card" id="login-card" aria-label="Entrar ou criar uma conta">
 <div class="panel-kicker">ÁREA DO CLIENTE</div>
-<h2>Seu estúdio começa aqui.</h2><p class="muted">Faça login ou crie uma conta para escolher um plano e acompanhar seus créditos.</p>
+<h2>Seu estúdio começa aqui.</h2><p class="muted">Faça login ou crie uma conta para acompanhar a prévia. A edição está em teste e as vendas públicas continuam fechadas.</p>
 <div class="switches" role="tablist" aria-label="Autenticação"><button id="tab-login" role="tab" type="button" aria-selected="true" class="active">Entrar</button><button id="tab-signup" role="tab" type="button" aria-selected="false">Criar conta</button></div>
 <button type="button" class="btn google-login full" id="google-login"><span class="google-g" aria-hidden="true">G</span> Continuar com Google</button><div class="auth-separator"><span>ou entre com e-mail</span></div>
 <form id="auth-form">
@@ -30,13 +30,13 @@
 </form>
 <button type="button" id="forgot-password" class="btn ghost sm" style="margin-top:12px;width:100%">Esqueci minha senha</button>
 <div id="auth-message" class="feedback" role="status" hidden></div>
-<p class="auth-note">Seu cadastro não ativa uma assinatura automaticamente. Após pagar, a confirmação do pagamento é necessária para liberar os créditos.</p>
+<p class="auth-note">O cadastro não gera cobrança. No teste do editor, o limite é de 50 MB por arquivo MP4.</p>
 <p class="mini-caption" id="plan-hint"></p>
 </aside>
 </section>
-<section class="section" id="como-funciona"><div class="wrap"><div class="section-head"><div class="eyebrow">SIMPLES PARA COMEÇAR</div><h2>Uma experiência preparada para seus projetos.</h2><p>Contrate com clareza, acompanhe o status do seu plano e veja seu saldo em um só lugar.</p></div><div class="feature-grid"><article class="feature-box"><div class="feature-icon">◈</div><h3>01 · Crie sua conta</h3><p>Entre com Google ou e-mail usando autenticação segura do Supabase.</p></article><article class="feature-box"><div class="feature-icon">◇</div><h3>02 · Escolha seu plano</h3><p>Selecione sua franquia de minutos e pague pela InfinitePay. A compra passa por conferência.</p></article><article class="feature-box"><div class="feature-icon">▣</div><h3>03 · Acompanhe seu acesso</h3><p>Visualize seu plano e créditos. O editor será habilitado quando a infraestrutura estiver pronta.</p></article></div></div></section>
-<section class="section" id="planos"><div class="wrap"><div class="section-head"><div class="eyebrow">PLANOS RABBIT DESIGN</div><h2>Seu volume, seu plano.</h2><p>Franquias calculadas sobre a duração dos vídeos originais. Os links da InfinitePay criam assinaturas recorrentes. A plataforma ainda precisa conferir cada pagamento antes de liberar ou renovar seus créditos.</p></div><div class="cards" id="plan-grid"></div><p class="mini-caption" style="text-align:center;margin-top:20px">Editor online ainda em desenvolvimento: as contratações permanecerão desativadas até concluirmos os testes. A recorrência na InfinitePay não libera o acesso automaticamente.</p></div></section>
-<section class="section"><div class="wrap"><div class="section-head"><div class="eyebrow">TRANSPARÊNCIA</div><h2>Seu acesso sempre sob controle.</h2><p>Cadastro, pagamento e processamento de vídeos são etapas distintas. O painel nunca considera um clique no checkout como prova de pagamento.</p></div><div class="notice-band">A ativação de créditos está em fase de conferência manual. Não envie dados de cartão ou senhas por mensagens e não considere um comprovante digitado como confirmação automática.</div></div></section>
+<section class="section" id="como-funciona"><div class="wrap"><div class="section-head"><div class="eyebrow">SIMPLES PARA COMEÇAR</div><h2>Uma experiência preparada para seus projetos.</h2><p>Acompanhe seu plano, seus projetos e seus créditos no mesmo painel.</p></div><div class="feature-grid"><article class="feature-box"><div class="feature-icon">◈</div><h3>01 · Crie sua conta</h3><p>Acesse a prévia com seu e-mail e senha.</p></article><article class="feature-box"><div class="feature-icon">◇</div><h3>02 · Escolha seu plano</h3><p>Compare as franquias. Não há contratação pública enquanto validamos o editor.</p></article><article class="feature-box"><div class="feature-icon">▣</div><h3>03 · Acompanhe seu acesso</h3><p>As contas de teste podem acompanhar projetos, créditos e vídeos finalizados no painel.</p></article></div></div></section>
+<section class="section" id="planos"><div class="wrap"><div class="section-head"><div class="eyebrow">PLANOS RABBIT DESIGN</div><h2>Seu volume, seu plano.</h2><p>Os minutos dos planos contam a duração do vídeo original, não a do corte final. O limite de 50 MB é por arquivo, não por mês.</p></div><div class="cards" id="plan-grid"></div><p class="mini-caption" style="text-align:center;margin-top:20px">Vendas fechadas durante a validação. Os planos abaixo apresentam as franquias previstas.</p></div></section>
+<section class="section"><div class="wrap"><div class="section-head"><div class="eyebrow">TRANSPARÊNCIA</div><h2>Seu acesso sempre sob controle.</h2><p>Cadastro, pagamento e processamento de vídeos são etapas distintas. O painel nunca considera um clique no checkout como prova de pagamento.</p></div><div class="notice-band">Não envie dados de cartão ou senhas por mensagens. Em um pagamento real, somente a confirmação do provedor pode liberar créditos.</div></div></section>
 </main>
-<footer class="footer"><div class="wrap"><span>© Rabbit Design · Estúdio inteligente de vídeos</span><span>Produto em implantação • Editor online ainda indisponível</span></div></footer>
+<footer class="footer"><div class="wrap"><span>© Rabbit Design · Estúdio inteligente de vídeos</span><span>Prévia do editor • Vendas fechadas</span></div></footer>
 </body></html>
