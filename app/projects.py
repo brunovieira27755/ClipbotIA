@@ -6,8 +6,23 @@ from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
 from urllib.parse import urlencode,quote
 from fastapi import APIRouter,Header,HTTPException
-from pydantic import BaseModel,Field
+from pydantic import BaseModel,Field,StrictInt
 router=APIRouter()
+MIN_SOURCE_BYTES=1024
+# Advertise decimal MB and keep the preview inside the Supabase Free limit.
+MAX_SOURCE_BYTES=50_000_000
+
+def validate_source_size(size:int):
+    if size < MIN_SOURCE_BYTES:
+        raise HTTPException(422,"O arquivo MP4 precisa ter pelo menos 1.024 bytes")
+    if size > MAX_SOURCE_BYTES:
+        raise HTTPException(413,"Cada vídeo original pode ter até 50 MB")
+
+@router.get("/api/projects/upload-limits")
+def source_upload_limits():
+    """Public preview limits so a visitor can see them before registering."""
+    return {"min_bytes":MIN_SOURCE_BYTES,"max_bytes":MAX_SOURCE_BYTES}
+
 SUPA=os.getenv("SUPABASE_URL","https://cyijeviwqusrgpoqbugx.supabase.co").rstrip("/")
 def admin_headers():
     key=os.getenv("SUPABASE_SERVICE_ROLE_KEY","")
@@ -37,31 +52,48 @@ def customer(auth):
 
 class NewProject(BaseModel):
     title:str=Field(min_length=1,max_length=160)
+    source_size_bytes:StrictInt|None=None
+
+class UploadedSource(BaseModel):
+    source_size_bytes:StrictInt|None=None
 
 @router.get("/api/projects")
 def list_projects(authorization:str|None=Header(default=None)):
     user,account=customer(authorization)
     rows=service("/rest/v1/projects",{"select":"id,title,status,created_at,updated_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
-    return {"projects":rows,"worker_online":worker_available()}
+    return {"projects":rows,"worker_online":worker_available(),"upload_limits":source_upload_limits()}
 
 @router.post("/api/projects",status_code=201)
 def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     user,account=customer(authorization)
+    if data.source_size_bytes is not None:
+        validate_source_size(data.source_size_bytes)
     pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/source.mp4'
     rows=service("/rest/v1/projects",payload={"id":pid,"title":data.title.strip(),"user_id":user["id"],"status":"draft","source_path":path},method="POST")
-    return {"id":pid,"status":"draft","source_path":path,"max_bytes":52428800,
+    return {"id":pid,"status":"draft","source_path":path,**source_upload_limits(),
             "storage_url":SUPA+"/storage/v1/object/videos-originais/"+path}
 
 @router.post("/api/projects/{project_id}/upload-complete")
-def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=None)):
+def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=None),
+                  data:UploadedSource|None=None):
     user,_=customer(authorization)
     rows=service("/rest/v1/projects",{"select":"id,status,source_path","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Projeto não encontrado")
     project=rows[0]
     if project["status"]!="draft":raise HTTPException(409,"Estado de projeto incompatível")
     source=project["source_path"]
-    service("/storage/v1/object/info/videos-originais/"+quote(source,safe="/"),method="GET")
-    service("/rest/v1/projects",{"id":"eq."+str(project_id),"user_id":"eq."+user["id"]},payload={"status":"uploaded"},method="PATCH")
+    obj=service("/storage/v1/object/info/videos-originais/"+quote(source,safe="/"),method="GET")
+    # The top-level object size comes from Storage, not the client's custom metadata.
+    size=obj.get("size") if isinstance(obj,dict) else None
+    if type(size) is not int:
+        raise HTTPException(502,"Não foi possível verificar o tamanho do vídeo no armazenamento")
+    validate_source_size(size)
+    if data is not None and data.source_size_bytes is not None and data.source_size_bytes!=size:
+        raise HTTPException(422,"O vídeo recebido tem um tamanho diferente do arquivo selecionado")
+    updated=service("/rest/v1/projects",{"id":"eq."+str(project_id),"user_id":"eq."+user["id"],"status":"eq.draft"},
+                    payload={"status":"uploaded"},method="PATCH")
+    if not isinstance(updated,list) or len(updated)!=1:
+        raise HTTPException(409,"O projeto mudou enquanto o envio era confirmado")
     return {"status":"uploaded","project_id":str(project_id),"message":"Vídeo recebido; processamento ainda não iniciado"}
 
 def worker_available():
