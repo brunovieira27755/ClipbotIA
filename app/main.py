@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -105,6 +105,16 @@ def home():
 def health():
     return {"status":"ok","service":"rabbit-design-cloud","mode":"auth_preview"}
 
+@app.get("/api/health/editor")
+def editor_readiness():
+    """Worker readiness is separate from HTTP process liveness."""
+    from .projects import worker_available
+    online = worker_available()
+    return JSONResponse(
+        {"status": "ready" if online else "unavailable", "worker_online": online},
+        status_code=200 if online else 503,
+    )
+
 @app.get("/api/config")
 def config():
     from .abacatepay import mode
@@ -132,6 +142,7 @@ def me(authorization: str | None = Header(default=None)):
        "select":"available_minutes","user_id":"eq."+user["id"],"limit":"1"
     }) or []
     credits = float(balance[0]["available_minutes"]) if balance else 0
+    from .projects import worker_available
     return {
       "id":user["id"],"email":user.get("email"),
       "subscription_active":bool(sub),
@@ -139,7 +150,7 @@ def me(authorization: str | None = Header(default=None)):
       "period_end":sub["period_end"] if sub else None,
       "available_minutes":credits if sub else 0,
       "access_message":"Assinatura confirmada" if sub else "Sem assinatura ativa ou pagamento pendente",
-      "editing_engine_online":False
+      "editing_engine_online":bool(sub) and worker_available()
     }
 
 @app.get("/api/payment-claims")
@@ -171,8 +182,9 @@ def editor_access(authorization: str | None = Header(default=None)):
     account=me(authorization)
     if not account["subscription_active"]:
         raise HTTPException(status_code=403,detail="Assinatura não confirmada ou expirada")
-    return {"subscription_active":True,"editing_engine_online":False,
-            "message":"Acesso validado. O motor de edição ainda não está integrado ao SaaS."}
+    online = account["editing_engine_online"]
+    return {"subscription_active":True,"editing_engine_online":online,
+            "message":"Editor disponível." if online else "O editor está indisponível no momento."}
 
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
