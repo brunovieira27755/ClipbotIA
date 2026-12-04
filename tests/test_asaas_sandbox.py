@@ -22,19 +22,30 @@ class AsaasSandboxTests(unittest.TestCase):
             with self.assertRaises(HTTPException): a.key()
         with self.assertRaises(HTTPException): a.checkout_link(ID, "https://asaas.com/checkoutSession/show?id=" + ID)
 
+    def test_sandbox_path_matches_provider_and_reference(self):
+        url = "https://sandbox.asaas.com/000/checkoutSession/show/" + ID
+        self.assertEqual(a.checkout_link(ID), url)
+        self.assertEqual(a.checkout_link(ID, url), url)
+        for invalid in (url + "?id=" + ID, url + "/other", url.replace("sandbox.asaas.com", "asaas.com")):
+            with self.assertRaises(HTTPException):
+                a.checkout_link(ID, invalid)
+
     def test_checkout_rejects_non_qa(self):
         with patch.dict(os.environ, ENV), patch("app.main.verified_user",return_value=({"id":"other"},None)), patch.object(a,"db") as db:
             self.assertEqual(TestClient(app).post("/api/asaas/sandbox/checkout", json={"plan_code":"essencial"}).status_code,403)
             db.assert_not_called()
 
     def test_checkout_builds_monthly_sandbox_order(self):
-        with patch.dict(os.environ, ENV), patch("app.main.verified_user",return_value=({"id":"qa-user"},None)), patch.object(a,"db",side_effect=[[{"display_name":"Essencial","price_brl":"100"}],[],[{}]]), patch.object(a,"jsonrequest",return_value={"id":ID}) as remote:
+        with patch.dict(os.environ, ENV), patch("app.main.verified_user",return_value=({"id":"qa-user"},None)), patch.object(a,"db",side_effect=[[{"display_name":"Essencial","price_brl":"100"}],[],[{}]]), patch.object(a,"jsonrequest",return_value={"id":ID,"link":"https://sandbox.asaas.com/000/checkoutSession/show/"+ID}) as remote:
             r=TestClient(app).post("/api/asaas/sandbox/checkout",json={"plan_code":"essencial"})
             self.assertEqual(r.status_code,200,r.text)
             url,payload,headers=remote.call_args.args
             self.assertEqual(url,"https://api-sandbox.asaas.com/v3/checkouts")
             self.assertEqual(payload["subscription"]["cycle"],"MONTHLY")
             self.assertEqual(payload["items"][0]["value"],100)
+            self.assertLessEqual(len(payload["items"][0]["name"]),30)
+            self.assertRegex(payload["subscription"]["nextDueDate"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+            self.assertGreater(payload["subscription"]["endDate"],payload["subscription"]["nextDueDate"])
             self.assertTrue(payload["externalReference"].startswith("rabbit-asaas-qa-"))
             self.assertTrue(r.json()["checkout_url"].startswith("https://sandbox.asaas.com/"))
 
