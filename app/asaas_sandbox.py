@@ -4,9 +4,9 @@ import json
 import os
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -46,13 +46,14 @@ def checkout_id(value):
     return value
 
 def checkout_link(chk, supplied=None):
-    result = "https://" + CHECKOUT_HOST + "/checkoutSession/show?" + urlencode({"id": chk})
+    path = "/000/checkoutSession/show/" + checkout_id(chk)
+    result = "https://" + CHECKOUT_HOST + path
     if supplied:
         if not isinstance(supplied, str) or len(supplied) > 800:
             raise HTTPException(502, "Link Sandbox inválido")
         u = urlsplit(supplied)
-        if (u.scheme, u.netloc, u.path, parse_qs(u.query), u.fragment) != (
-            "https", CHECKOUT_HOST, "/checkoutSession/show", {"id": [chk]}, ""):
+        if (u.scheme, u.netloc, u.path, u.query, u.fragment) != (
+            "https", CHECKOUT_HOST, path, "", ""):
             raise HTTPException(502, "Link Sandbox inesperado")
     return result
 
@@ -79,14 +80,17 @@ def create_checkout(data: CheckoutPlan, authorization: str | None = Header(defau
     ref = "rabbit-asaas-qa-" + uuid.uuid4().hex
     db("asaas_qa_orders", body={"external_ref": ref, "user_id": user["id"], "plan_code": data.plan_code,
                                "amount_cents": price}, method="POST")
+    now = datetime.now(ZoneInfo("America/Sao_Paulo"))
+    stamp = "%Y-%m-%d %H:%M:%S"
     payload = {
         "externalReference": ref, "billingTypes": ["CREDIT_CARD"], "chargeTypes": ["RECURRENT"],
         "minutesToExpire": 30,
         "callback": {name: APP + "/dashboard" for name in ("cancelUrl", "expiredUrl", "successUrl")},
-        "items": [{"name": "Rabbit Design Sandbox " + plans[0]["display_name"], "quantity": 1,
+        "items": [{"name": "Rabbit QA " + plans[0]["display_name"][:20], "quantity": 1,
                    "description": "Assinatura mensal de teste, sem valor real", "value": price / 100}],
         "subscription": {"cycle": "MONTHLY",
-                         "nextDueDate": datetime.now(ZoneInfo("America/Sao_Paulo")).date().isoformat()},
+                         "nextDueDate": now.strftime(stamp),
+                         "endDate": (now + timedelta(days=365)).strftime(stamp)},
     }
     reply = jsonrequest(ORIGIN + "/v3/checkouts", payload, {"access_token": api_key, "User-Agent": "RabbitDesignSandbox/1.0"}, method="POST")
     if not isinstance(reply, dict):
