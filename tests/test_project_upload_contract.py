@@ -87,9 +87,9 @@ class ProjectUploadContractTests(unittest.TestCase):
         script = r"""
 const assert=require("node:assert/strict");
 const fs=require("node:fs"),vm=require("node:vm");
-const el=(tag)=>({tag,children:[],append(...items){this.children.push(...items)},replaceChildren(){this.children=[]},reset(){}});
+const el=(tag)=>({tag,dataset:{},children:[],append(...items){this.children.push(...items)},replaceChildren(){this.children=[]},reset(){}});
 const nodes={};
-for(const id of ["plan-grid","plan-hint","project-form","project-file","project-title","studio-status","studio-projects","studio-jobs","studio-outputs","upload-btn","upload-message"])nodes[id]=el(id);
+for(const id of ["plan-grid","upload-note","project-form","project-file","project-title","studio-status","studio-projects","studio-jobs","studio-outputs","upload-btn","upload-message"])nodes[id]=el(id);
 nodes["project-title"].value="Vídeo";
 const label=el("label"), requests=[];
 const limits={min_bytes:1024,max_bytes:50000000};
@@ -122,7 +122,7 @@ const context=vm.createContext({
 (async()=>{
   const js=fs.readFileSync("static/app.js","utf8");
   await vm.runInContext(js+"\nRabbit.initLanding();",context);
-  assert.match(nodes["plan-hint"].textContent,/50 MB por arquivo/);
+  assert.match(nodes["upload-note"].textContent,/50 MB por arquivo/);
   await vm.runInContext("Rabbit.initStudio();",context);
   assert.match(label.textContent,/50 MB por arquivo/);
   const submit=()=>nodes["project-form"].onsubmit({preventDefault(){}});

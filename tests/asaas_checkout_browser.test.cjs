@@ -13,7 +13,7 @@ test("Rabbit checkout opens only the exact provider sandbox URL", async () => {
     [good.replace("https://","https://qa@"),true,false]
   ]) {
     const elements = {};
-    const element = tag => ({tag, children:[], append(...x){this.children.push(...x)}, replaceChildren(){this.children=[]}});
+    const element = tag => ({tag, dataset:{}, children:[], append(...x){this.children.push(...x)}, replaceChildren(){this.children=[]}});
     elements["plan-grid"] = element("grid");
     const opened=[], alerts=[];
     const response = data => ({ok:true,status:200,json:async()=>data});
