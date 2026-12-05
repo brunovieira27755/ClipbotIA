@@ -1,0 +1,80 @@
+"""Track the visible face on small samples and pan the full-resolution crop."""
+import math
+import subprocess
+from pathlib import Path
+
+SAMPLE_FPS = 4
+OUTPUT_FPS = 30
+
+
+def face_positions(source, start, length, folder):
+    import cv2
+
+    model = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+    storage = cv2.FileStorage(model.read_text("utf-8"), cv2.FILE_STORAGE_READ | cv2.FILE_STORAGE_MEMORY)
+    detector = cv2.CascadeClassifier()
+    loaded = detector.read(storage.getFirstTopLevelNode())
+    storage.release()
+    if not loaded:
+        raise RuntimeError("Detector de rostos indisponível")
+
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-nostdin", "-threads", "2", "-ss", str(start),
+        "-f", "mov", "-i", str(source), "-t", str(length), "-map", "0:V:0",
+        "-vf", f"fps={SAMPLE_FPS},scale=480:480:force_original_aspect_ratio=decrease",
+        "-threads", "1", "-q:v", "4", str(folder / "sample-%04d.jpg"),
+    ], check=True, capture_output=True, timeout=180)
+    points = []
+    previous = None
+    previous_scene = None
+    missed = 0
+    for sample in sorted(folder.glob("sample-*.jpg")):
+        gray = cv2.imread(str(sample), cv2.IMREAD_GRAYSCALE)
+        if gray is None:
+            raise RuntimeError("Falha na leitura da amostra do vídeo")
+        height, width = gray.shape
+        scene = cv2.resize(gray, (48, 32))
+        cut = previous_scene is not None and cv2.absdiff(scene, previous_scene).mean() > 52
+        previous_scene = scene
+        if cut or missed >= SAMPLE_FPS * 2:
+            previous = None
+        boxes = detector.detectMultiScale(cv2.equalizeHist(gray), 1.1, 4, minSize=(20, 20))
+        faces = [((x + w / 2) / width, (y + h / 2) / height, w * h / (width * height))
+                 for x, y, w, h in boxes]
+        if faces:
+            def score(face):
+                distance = math.dist(face[:2], previous[:2]) if previous else 0
+                return math.sqrt(face[2]) - 0.65 * distance
+
+            previous = max(faces, key=score)
+            missed = 0
+        else:
+            missed += 1
+        # Position of the eyes/face within the pane. A brief miss holds the camera.
+        target = (*previous[:2], 0.40) if previous else (0.5, 0.5, 0.5)
+        points.append((target, cut))
+    if not points:
+        raise RuntimeError("O vídeo não contém quadros legíveis no intervalo")
+    return points
+
+
+def write_camera(points, length, destination):
+    """Interpolate camera positions per output frame; snap only at a scene cut."""
+    current = points[0][0]
+    last_expression = None
+    commands = []
+    for frame in range(max(1, math.ceil(length * OUTPUT_FPS))):
+        time = frame / OUTPUT_FPS
+        index = min(int(time * SAMPLE_FPS), len(points) - 1)
+        target, cut = points[index]
+        if cut and (frame - 1) * SAMPLE_FPS // OUTPUT_FPS < index:
+            current = target
+        else:
+            current = tuple(a + (b - a) * 0.17 if abs(b - a) > 0.002 else a
+                            for a, b in zip(current, target))
+        x, y, anchor = current
+        expression = f"crop@face x iw*{x:.5f}-ow*0.5, crop@face y ih*{y:.5f}-oh*{anchor:.5f}"
+        if expression != last_expression:
+            commands.append(f"{time:.6f} {expression};")
+            last_expression = expression
+    Path(destination).write_text("\n".join(commands), encoding="ascii")

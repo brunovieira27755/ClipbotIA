@@ -81,8 +81,8 @@ def _heartbeat_loop():
             print("heartbeat_failed",type(exc).__name__,flush=True)
         time.sleep(20)
 
-def download_storage(object_path,dest):
-    url=SUPA+"/storage/v1/object/"+BUCKET_IN+"/"+quote(object_path,safe="/")
+def download_storage(object_path,dest,bucket=BUCKET_IN):
+    url=SUPA+"/storage/v1/object/"+bucket+"/"+quote(object_path,safe="/")
     req=Request(url,headers={"apikey":KEY,"Authorization":"Bearer "+KEY})
     count=0
     with urlopen(req,timeout=120) as response,open(dest,"wb") as fp:
@@ -92,7 +92,7 @@ def download_storage(object_path,dest):
             count+=len(chunk)
             if count>MAX_MB*1024*1024:raise EditFailure("media")
             fp.write(chunk)
-    if count<1024:raise EditFailure("media")
+    if count < (1024 if bucket==BUCKET_IN else 1):raise EditFailure("media")
 
 def duration(path):
     cmd=["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(path)]
@@ -110,7 +110,7 @@ def update(name,filters,fields):
 
 def process(job):
     uid=job["user_id"];jid=job["id"]
-    projects=table("projects",{"select":"id,source_path","id":"eq."+job["project_id"],"user_id":"eq."+uid})
+    projects=table("projects",{"select":"id,source_path,lower_media_ext","id":"eq."+job["project_id"],"user_id":"eq."+uid})
     if len(projects)!=1:raise RuntimeError("Projeto inválido")
     source=projects[0]["source_path"]
     if not source.startswith(uid+"/"+job["project_id"]+"/"):
@@ -118,6 +118,12 @@ def process(job):
     with tempfile.TemporaryDirectory(prefix="rabbit_") as tmp:
         source_file=Path(tmp)/"source.mp4"
         download_storage(source,source_file)
+        lower_file=None
+        ext=projects[0].get("lower_media_ext")
+        if ext is not None:
+            if ext not in ("mp4","jpg","png","webp"):raise EditFailure("media")
+            lower_file=Path(tmp)/f"bottom.{ext}"
+            download_storage(f"{uid}/{job['project_id']}/{lower_file.name}",lower_file,"project-lower-media")
         length=duration(source_file)
         minutes=math.ceil(length/60*100)/100
         # DB row lock and atomic reservation prevent negative wallet.
@@ -147,7 +153,7 @@ def process(job):
             out=Path(tmp)/f"cut_{i+1}.mp4"
             srt=Path(tmp)/f"cut_{i+1}.srt"
             write_srt(segments,clip["start"],clip["end"],srt)
-            render_clip(source_file,out,clip,srt)
+            render_clip(source_file,out,clip,srt,lower_file)
             path=f"{uid}/{job['project_id']}/{jid}/cut_{i+1}.mp4"
             if out.stat().st_size > MAX_MB*1024*1024:
                 raise EditFailure("limit")

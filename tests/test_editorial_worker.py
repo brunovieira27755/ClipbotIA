@@ -184,7 +184,8 @@ class RenderValidationTests(unittest.TestCase):
 
     def test_export_maps_noncover_video_first_audio_and_validates(self):
         clip = {"start": 90.0, "end": 170.0}
-        with patch("worker.editorial.subprocess.run") as run, \
+        with patch("worker.editorial.face_positions", return_value=[((0.5, 0.5, 0.5), False)]), \
+                patch("worker.editorial.subprocess.run") as run, \
                 patch("worker.editorial.validate_rendered_clip", return_value=self.path) as validate:
             self.assertEqual(render_clip(Path("source.mp4"), self.path, clip), self.path)
         cmd = run.call_args.args[0]
@@ -195,7 +196,7 @@ class RenderValidationTests(unittest.TestCase):
 
     def test_export_error_does_not_expose_ffmpeg_stderr(self):
         err = subprocess.CalledProcessError(1, ["ffmpeg"], stderr=b"private-filename.mp4")
-        with patch("worker.editorial.subprocess.run", side_effect=err):
+        with patch("worker.editorial.face_positions", side_effect=err):
             with self.assertRaisesRegex(RuntimeError, "Não foi possível exportar") as error:
                 render_clip(Path("source.mp4"), self.path, {"start": 0, "end": 80})
         self.assertNotIn("private-filename.mp4", str(error.exception))

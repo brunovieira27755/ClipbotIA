@@ -38,5 +38,7 @@ jobs:
         run: docker build --tag rabbit-design-cloud:ci .
       - name: Build Linux editorial worker
         run: docker build --file Dockerfile.worker --tag rabbit-editor-worker:ci .
+      - name: Render solo, still-image and looping split-screen clips
+        run: docker run --rm -v "$PWD/tests:/app/tests:ro" rabbit-editor-worker:ci python -m unittest tests.test_portrait_render -v
       - name: Smoke test FastAPI imports and routes
         run: docker run --rm rabbit-design-cloud:ci python -c "from app.main import app; paths={r.path for r in app.routes}; assert {'/api/health','/auth/callback','/api/assistant/status','/api/projects'}.issubset(paths), paths"
