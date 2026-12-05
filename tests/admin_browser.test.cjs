@@ -66,3 +66,34 @@ test("old browser sessions discard Google provider credentials when read",async(
   });
   assert.deepEqual(JSON.parse(stored),{access_token:"fixture",refresh_token:"fixture-refresh",expires_at:9999999999});
 });
+test("an in-flight refresh cannot restore the session after logout",async()=>{
+  let stored=JSON.stringify({access_token:"old",refresh_token:"old-refresh",expires_at:1});
+  const elements=Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),m=>[m[1],{hidden:true,textContent:"",disabled:false}]));
+  let resolveRefresh, announceRefresh;
+  const started=new Promise(res=>{announceRefresh=res;});
+  const refresh=new Promise(res=>{resolveRefresh=res;});
+  const response=(data)=>({ok:true,status:200,json:async()=>data});
+  let overviewRequests=0;
+  const location={};
+  const running=runInNewContext(app+"\nRabbit.initAdmin();",{
+    document:{addEventListener(){},getElementById:id=>elements[id]},
+    window:{addEventListener(){}},location,
+    sessionStorage:{getItem:()=>stored,setItem:(k,v)=>{stored=v;},removeItem:()=>{stored=null;}},
+    fetch:async(path)=>{
+      if(path==="/api/config")return response({supabase_url:"https://example.invalid",supabase_publishable_key:"fixture"});
+      if(path.endsWith("grant_type=refresh_token")){announceRefresh();return refresh;}
+      if(path.endsWith("/auth/v1/logout"))return response({});
+      overviewRequests++;
+      return response(sample);
+    }
+  });
+  await started;
+  await elements.logout.onclick();
+  assert.equal(stored,null);
+  resolveRefresh(response({access_token:"new",refresh_token:"new-refresh"}));
+  await running;
+  assert.equal(stored,null);
+  assert.equal(overviewRequests,0);
+  assert.equal(elements["admin-overview"].hidden,true);
+  assert.equal(location.href,"/");
+});

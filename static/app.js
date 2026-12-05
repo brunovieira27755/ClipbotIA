@@ -26,7 +26,7 @@ const Rabbit = (() => {
     if(file.size>uploadLimits.max_bytes)throw Error("Cada vídeo original pode ter até "+maxUploadLabel()+". Escolha um arquivo menor.");
   }
   let config=null, token=null,mode="login";
-  let authTrigger=null, authPending=false;
+  let authTrigger=null, authPending=false, authEpoch=0;
   function sessionFields(x){
     if(typeof x?.access_token!=="string"||!x.access_token)return null;
     const fields={access_token:x.access_token};
@@ -94,17 +94,24 @@ const Rabbit = (() => {
   async function initConfig(){const response=await fetch("/api/config",{cache:"no-store"});if(!response.ok)throw Error("Configuração do login indisponível");config=await response.json();if(!config.supabase_url||!config.supabase_publishable_key)throw Error("Supabase não está configurado")}
   async function renew(){
     if(!token?.refresh_token||!config)throw Error("Faça login novamente.");
+    const epoch=authEpoch;
     const r=await fetch(config.supabase_url+"/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{apikey:config.supabase_publishable_key,"Content-Type":"application/json"},body:JSON.stringify({refresh_token:token.refresh_token})});
+    if(epoch!==authEpoch)throw Error("Sessão encerrada.");
     if(!r.ok){save(null);throw Error("Sua sessão expirou. Entre novamente.")}
     const refreshed=await r.json();if(!refreshed.expires_at && refreshed.expires_in)refreshed.expires_at=Math.floor(Date.now()/1000)+refreshed.expires_in;
+    if(epoch!==authEpoch)throw Error("Sessão encerrada.");
     save(refreshed);
   }
   async function request(path,opts={},retry=true){
     if(!token?.access_token)throw Error("Faça login para continuar");
+    const epoch=authEpoch;
     if(token.expires_at && token.expires_at-Date.now()/1000 < 45)await renew();
+    if(epoch!==authEpoch||!token?.access_token)throw Error("Sessão encerrada.");
     let res=await fetch(path,{...opts,headers:{...(opts.headers||{}),Authorization:"Bearer "+token.access_token}});
-    if(res.status===401&&retry&&token.refresh_token){await renew();return request(path,opts,false)}
+    if(epoch!==authEpoch)throw Error("Sessão encerrada.");
+    if(res.status===401&&retry&&token?.refresh_token){await renew();return request(path,opts,false)}
     const data=await res.json().catch(()=>({}));
+    if(epoch!==authEpoch)throw Error("Sessão encerrada.");
     if(!res.ok)throw Error(typeof data.detail==="string"?data.detail:"Falha na solicitação");
     return data
   }
@@ -163,10 +170,13 @@ const Rabbit = (() => {
     return false;
   }
   async function signOut(){
-    if(config&&token?.access_token){
-      try{await fetch(config.supabase_url+"/auth/v1/logout",{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+token.access_token}})}catch(_){}
+    const current=token?.access_token;
+    authEpoch++;
+    save(null);
+    if(config&&current){
+      try{await fetch(config.supabase_url+"/auth/v1/logout",{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+current}})}catch(_){}
     }
-    save(null);location.href="/";
+    location.href="/";
   }
   async function recover(email){
     if(!config)await initConfig();
