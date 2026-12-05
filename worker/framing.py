@@ -10,13 +10,17 @@ OUTPUT_FPS = 30
 def face_positions(source, start, length, folder):
     import cv2
 
-    model = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
-    storage = cv2.FileStorage(model.read_text("utf-8"), cv2.FILE_STORAGE_READ | cv2.FILE_STORAGE_MEMORY)
-    detector = cv2.CascadeClassifier()
-    loaded = detector.read(storage.getFirstTopLevelNode())
-    storage.release()
-    if not loaded:
-        raise RuntimeError("Detector de rostos indisponível")
+    cv2.setNumThreads(2)
+    detectors = []
+    for name in ("frontalface_alt2", "frontalface_default"):
+        model = Path(cv2.data.haarcascades) / f"haarcascade_{name}.xml"
+        storage = cv2.FileStorage(model.read_text("utf-8"), cv2.FILE_STORAGE_READ | cv2.FILE_STORAGE_MEMORY)
+        detector = cv2.CascadeClassifier()
+        loaded = detector.read(storage.getFirstTopLevelNode())
+        storage.release()
+        if not loaded:
+            raise RuntimeError("Detector de rostos indisponível")
+        detectors.append(detector)
 
     subprocess.run([
         "ffmpeg", "-v", "error", "-nostdin", "-threads", "2", "-ss", str(start),
@@ -38,7 +42,11 @@ def face_positions(source, start, length, folder):
         previous_scene = scene
         if cut or missed >= SAMPLE_FPS * 2:
             previous = None
-        boxes = detector.detectMultiScale(cv2.equalizeHist(gray), 1.1, 4, minSize=(20, 20))
+        normalized = cv2.equalizeHist(gray)
+        for detector in detectors:
+            boxes = detector.detectMultiScale(normalized, 1.1, 4, minSize=(20, 20))
+            if len(boxes):
+                break
         faces = [((x + w / 2) / width, (y + h / 2) / height, w * h / (width * height))
                  for x, y, w, h in boxes]
         if faces:
