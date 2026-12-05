@@ -15,6 +15,8 @@ import re
 import subprocess
 from itertools import chain
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from .framing import face_positions, write_camera
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
@@ -322,27 +324,51 @@ def validate_rendered_clip(output, expected_duration):
     return output
 
 
-def render_clip(source, output, clip, srt=None):
-    """Portrait output from the ORIGINAL source; no blur or aggressive face zoom.
+def pane_filter(height, track=False):
+    # Account for the source's display aspect ratio, including anamorphic video.
+    ratio = f"(1080/{height})"
+    crop = "crop@face" if track else "crop"
+    return (f"{crop}=w='max(2,trunc(min(iw,ih*{ratio}/sar)/2)*2)':"
+            f"h='max(2,trunc(min(ih,iw*sar/{ratio})/2)*2)',"
+            f"scale=1080:{height}:flags=lanczos,setsar=1,format=yuv420p")
 
-    For horizontal sources, scales height to 1920 then center-crops to 1080.
-    This is a safe fixed-framing beta, not active-speaker tracking.
-    """
-    source, output = Path(source), Path(output)
-    filters = "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1"
-    if srt and Path(srt).exists() and Path(srt).stat().st_size:
-        # Escape path for libass; worker owns predictable temp paths.
-        path = str(Path(srt).resolve()).replace("\\", "\\\\").replace(":", "\\:")
-        filters += ",subtitles='" + path.replace("'", "\\'") + "'"
-    expected_duration = clip["end"] - clip["start"]
-    try:
-        subprocess.run([
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-            "-ss", str(clip["start"]), "-i", str(source), "-t", str(expected_duration),
-            "-map", "0:V:0", "-map", "0:a:0", "-vf", filters, "-c:v", "libx264",
-            "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart", str(output),
-        ], capture_output=True, check=True, timeout=1200)
-    except (OSError, subprocess.SubprocessError):
-        raise RuntimeError("Não foi possível exportar o corte com imagem e áudio") from None
-    return validate_rendered_clip(output, expected_duration)
+
+def render_clip(source, output, clip, srt=None, lower=None):
+    """Render a tracked portrait or a 45/55 split with the original audio."""
+    source, output = Path(source).resolve(), Path(output)
+    length = clip["end"] - clip["start"]
+    height = 864 if lower else 1920
+    with TemporaryDirectory(prefix="rabbit_frame_") as tmp:
+        folder = Path(tmp)
+        try:
+            points = face_positions(source, clip["start"], length, folder)
+            write_camera(points, length, folder / "camera.txt")
+            top = "setpts=PTS-STARTPTS,fps=30,sendcmd=f=camera.txt," + pane_filter(height, track=True)
+            if srt and Path(srt).is_file() and Path(srt).stat().st_size:
+                (folder / "captions.srt").write_bytes(Path(srt).read_bytes())
+                top += ",subtitles=captions.srt"
+
+            cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", str(clip["start"]),
+                   "-threads", "2", "-f", "mov", "-i", str(source)]
+            if lower:
+                lower = Path(lower).resolve()
+                if lower.suffix == ".mp4":
+                    cmd.extend(["-stream_loop", "-1", "-f", "mov"])
+                else:
+                    codec = {".png": "png", ".jpg": "mjpeg", ".webp": "webp"}[lower.suffix]
+                    cmd.extend(["-f", "image2", "-c:v", codec, "-pattern_type", "none",
+                                "-loop", "1", "-framerate", "30"])
+                bottom = "setpts=PTS-STARTPTS,fps=30," + pane_filter(1920 - height)
+                graph = f"[0:V:0]{top}[top];[1:V:0]{bottom}[bottom];[top][bottom]vstack=shortest=1[out]"
+                cmd.extend(["-threads", "2", "-i", str(lower), "-filter_complex_threads", "2",
+                            "-filter_complex", graph, "-map", "[out]"])
+            else:
+                cmd.extend(["-filter_threads", "2", "-map", "0:V:0", "-vf", top])
+            cmd.extend(["-t", str(length), "-map", "0:a:0", "-c:v", "libx264", "-threads:v", "2",
+                        "-preset", "veryfast", "-crf", "20", "-maxrate", "3800k", "-bufsize", "7600k",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac",
+                        "-b:a", "192k", "-movflags", "+faststart", str(output.resolve())])
+            subprocess.run(cmd, cwd=folder, capture_output=True, check=True, timeout=1200)
+        except (OSError, subprocess.SubprocessError):
+            raise RuntimeError("Não foi possível exportar o corte com imagem e áudio") from None
+    return validate_rendered_clip(output, length)

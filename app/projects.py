@@ -2,6 +2,7 @@
 Workers are disabled by default until a dedicated worker is configured.
 """
 import json,os,uuid
+from typing import Literal
 from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
 from urllib.parse import urlencode,quote
@@ -53,14 +54,16 @@ def customer(auth):
 class NewProject(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     source_size_bytes:StrictInt|None=None
+    lower_media_ext:Literal["mp4","jpg","png","webp"]|None=None
 
 class UploadedSource(BaseModel):
     source_size_bytes:StrictInt|None=None
+    lower_size_bytes:StrictInt|None=Field(default=None,gt=0,le=MAX_SOURCE_BYTES)
 
 @router.get("/api/projects")
 def list_projects(authorization:str|None=Header(default=None)):
     user,account=customer(authorization)
-    rows=service("/rest/v1/projects",{"select":"id,title,status,created_at,updated_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
+    rows=service("/rest/v1/projects",{"select":"id,title,status,created_at,updated_at,lower_media_ext","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
     return {"projects":rows,"worker_online":worker_available(),"upload_limits":source_upload_limits()}
 
 @router.post("/api/projects",status_code=201)
@@ -69,17 +72,23 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     if data.source_size_bytes is not None:
         validate_source_size(data.source_size_bytes)
     pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/source.mp4'
-    rows=service("/rest/v1/projects",payload={"id":pid,"title":data.title.strip(),"user_id":user["id"],"status":"draft","source_path":path},method="POST")
+    service("/rest/v1/projects",payload={"id":pid,"title":data.title.strip(),"user_id":user["id"],"status":"draft","source_path":path,"lower_media_ext":data.lower_media_ext},method="POST")
+    lower_url=None
+    if data.lower_media_ext:
+        lower_url=f'{SUPA}/storage/v1/object/project-lower-media/{user["id"]}/{pid}/bottom.{data.lower_media_ext}'
     return {"id":pid,"status":"draft","source_path":path,**source_upload_limits(),
+            "lower_storage_url":lower_url,
             "storage_url":SUPA+"/storage/v1/object/videos-originais/"+path}
 
 @router.post("/api/projects/{project_id}/upload-complete")
 def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=None),
                   data:UploadedSource|None=None):
     user,_=customer(authorization)
-    rows=service("/rest/v1/projects",{"select":"id,status,source_path","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
+    rows=service("/rest/v1/projects",{"select":"id,status,source_path,lower_media_ext","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Projeto não encontrado")
     project=rows[0]
+    if project["status"]=="uploaded":
+        return {"status":"uploaded","project_id":str(project_id),"message":"Envio já confirmado"}
     if project["status"]!="draft":raise HTTPException(409,"Estado de projeto incompatível")
     source=project["source_path"]
     obj=service("/storage/v1/object/info/videos-originais/"+quote(source,safe="/"),method="GET")
@@ -90,6 +99,14 @@ def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=Non
     validate_source_size(size)
     if data is not None and data.source_size_bytes is not None and data.source_size_bytes!=size:
         raise HTTPException(422,"O vídeo recebido tem um tamanho diferente do arquivo selecionado")
+    ext=project.get("lower_media_ext")
+    if ext:
+        info=service(f'/storage/v1/object/info/project-lower-media/{user["id"]}/{project_id}/bottom.{ext}')
+        lower_size=info.get("size") if isinstance(info,dict) else None
+        if type(lower_size) is not int or not 0 < lower_size <= MAX_SOURCE_BYTES:
+            raise HTTPException(422,"Não foi possível validar o arquivo da parte inferior")
+        if data and data.lower_size_bytes is not None and data.lower_size_bytes!=lower_size:
+            raise HTTPException(422,"O tamanho da mídia inferior difere do arquivo selecionado")
     updated=service("/rest/v1/projects",{"id":"eq."+str(project_id),"user_id":"eq."+user["id"],"status":"eq.draft"},
                     payload={"status":"uploaded"},method="PATCH")
     if not isinstance(updated,list) or len(updated)!=1:

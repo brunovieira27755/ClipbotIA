@@ -392,26 +392,64 @@ const Rabbit = (() => {
       await refreshStudio();
     }catch(err){status.className="status danger";status.textContent=err.message;el("upload-btn").disabled=true}
     const form=el("project-form");
+    const layout=el("project-layout");
+    const lowerInput=el("lower-file");
+    let draft=null;
+    async function uploadPart(url,file,label){
+      const response=await fetch(url,{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+token.access_token,"Content-Type":file.type,"x-upsert":"false"},body:file});
+      if(response.ok)return;
+      const failure=await response.json().catch(()=>({}));
+      // A lost response can leave this exact file in our existing draft.
+      // Finalization checks its server-side size before allowing the job to queue.
+      if(failure.error==="Duplicate" || failure.code==="ResourceAlreadyExists")return;
+      if(response.status===413 || Number(failure.statusCode)===413)throw Error(label+" excede o limite de "+maxUploadLabel()+".");
+      throw Error("Falha no envio. Confira a conexão e tente novamente.");
+    }
+    function syncLayout(){
+      const split=layout.value==="split";
+      el("lower-field").hidden=!split;
+      lowerInput.required=split;
+      lowerInput.disabled=!split;
+      el("layout-hint").textContent=split
+        ?"O vídeo principal ocupa os 45% superiores. A mídia escolhida preenche a parte de baixo."
+        :"O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.";
+    }
+    if(layout){layout.onchange=syncLayout;syncLayout();}
     form.onsubmit=async(e)=>{
       e.preventDefault();
       const button=el("upload-btn");button.disabled=true;
       const file=el("project-file").files[0];
       try{
         checkSourceFile(file);
+        const lower=layout?.value==="split"?lowerInput.files[0]:null;
+        const lowerTypes={"video/mp4":"mp4","image/jpeg":"jpg","image/png":"png","image/webp":"webp"};
+        if(layout?.value==="split" && (!lower || !lowerTypes[lower.type] || lower.size<1 || lower.size>uploadLimits.max_bytes)){
+          throw Error("Selecione uma imagem JPG, PNG ou WebP ou um vídeo MP4 de até "+maxUploadLabel()+".");
+        }
         feedback("upload-message","Criando projeto protegido...");
-        const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:el("project-title").value.trim(),source_size_bytes:file.size})});
+        const title=el("project-title").value.trim();
+        if(!draft || draft.source!==file || draft.lower!==lower || draft.title!==title){
+          const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,source_size_bytes:file.size,lower_media_ext:lower?lowerTypes[lower.type]:null})});
+          draft={project,source:file,lower,title,sourceUploaded:false,lowerUploaded:false};
+        }
+        const project=draft.project;
         readUploadLimits(project);
         checkSourceFile(file);
-        feedback("upload-message","Enviando arquivo para a pasta privada...");
-        const response=await fetch(project.storage_url,{method:"POST",headers:{"apikey":config.supabase_publishable_key,"Authorization":"Bearer "+token.access_token,"Content-Type":"video/mp4","x-upsert":"false"},body:file});
-        if(!response.ok){
-          const failure=await response.json().catch(()=>({}));
-          if(response.status===413||failure?.statusCode==="413"||failure?.statusCode===413)throw Error("O armazenamento recusou o tamanho deste arquivo. Escolha um MP4 menor que "+maxUploadLabel()+".");
-          throw Error("Não foi possível enviar o vídeo. Confira a conexão e tente de novo.");
+        if(!draft.sourceUploaded){
+          feedback("upload-message","Enviando arquivo para a pasta privada...");
+          await uploadPart(project.storage_url,file,"O vídeo original");
+          draft.sourceUploaded=true;
         }
-        await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size})});
+        if(lower && !draft.lowerUploaded){
+          feedback("upload-message","Enviando a mídia da parte de baixo...");
+          if(!project.lower_storage_url)throw Error("O servidor não disponibilizou o envio da mídia inferior.");
+          await uploadPart(project.lower_storage_url,lower,"A mídia inferior");
+          draft.lowerUploaded=true;
+        }
+        await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size,lower_size_bytes:lower?.size})});
         feedback("upload-message","MP4 armazenado. O processamento ainda depende da disponibilidade do worker.","good");
-        form.reset();await refreshStudio();
+        draft=null;
+        form.reset();if(layout)syncLayout();await refreshStudio();
       }catch(err){feedback("upload-message",err.message,"error")}finally{button.disabled=false}
     };
     if(el("refresh-studio"))el("refresh-studio").onclick=refreshStudio;
@@ -423,7 +461,7 @@ const Rabbit = (() => {
     if(!p.projects.length)root.textContent="Nenhum projeto criado.";
     for(const project of p.projects){
       const line=document.createElement("div");line.className="list-item";
-      const label=document.createElement("strong");label.textContent=project.title+" · "+project.status;
+      const label=document.createElement("strong");label.textContent=project.title+" · "+(project.lower_media_ext?"Tela dividida":"Smart Face")+" · "+project.status;
       line.append(label);
       if(project.status==="uploaded"&&p.worker_online){
         const button=document.createElement("button");button.className="btn ghost sm";button.textContent="Gerar cortes com IA";

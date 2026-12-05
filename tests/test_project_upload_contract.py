@@ -60,6 +60,21 @@ class ProjectUploadContractTests(unittest.TestCase):
                 service.call_args_list[2].args[1], {"id": "eq." + PID, "user_id": "eq." + UID, "status": "eq.draft"}
             )
 
+    def test_split_upload_requires_the_selected_project_asset(self):
+        with patch.object(projects, "service", return_value=[]):
+            response = self.client.post(START, headers=AUTH, json={"title": "Exemplo", "lower_media_ext": "png"})
+            self.assertEqual(response.status_code, 201)
+            project = response.json()
+            self.assertTrue(project["lower_storage_url"].endswith(f"/project-lower-media/{UID}/{project['id']}/bottom.png"))
+        draft = {**self.draft, "lower_media_ext": "png"}
+        for size, status in [(320, 200), (1000, 422), (0, 422), (50_000_001, 422)]:
+            with self.subTest(size=size), patch.object(projects, "service",
+                    side_effect=[[draft], {"size": 4096}, {"size": size}, [{"id": PID}]]) as storage:
+                response = self.client.post(FINISH, headers=AUTH, json={"source_size_bytes": 4096, "lower_size_bytes": 320})
+                self.assertEqual(response.status_code, status)
+                self.assertTrue(storage.call_args_list[2].args[0].endswith(f"/{UID}/{PID}/bottom.png"))
+                self.assertEqual(storage.call_count, 4 if status == 200 else 3)
+
     def test_reject_missing_empty_too_large_or_mismatched_storage_size(self):
         cases = [
             ({}, 4096, 502),

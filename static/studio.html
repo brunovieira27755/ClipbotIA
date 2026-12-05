@@ -29,6 +29,9 @@
 <section class="dashboard-card"><h2>Novo projeto</h2><form id="project-form">
 <div class="field"><label for="project-title">Nome do projeto</label><input id="project-title" maxlength="160" minlength="1" required placeholder="Ex.: Podcast de terror, episódio 1"></div>
 <div class="field"><label for="project-file">Vídeo original (MP4, máximo 50 MB por arquivo)</label><input id="project-file" type="file" accept=".mp4,video/mp4" required></div>
+<div class="field"><label for="project-layout">Enquadramento</label><select id="project-layout"><option value="solo">Tela cheia · Smart Face</option><option value="split">Tela dividida · mídia na parte de baixo</option></select></div>
+<p class="mini-caption" id="layout-hint">O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.</p>
+<div class="field" id="lower-field" hidden><label for="lower-file">Vídeo ou imagem para a parte de baixo</label><input id="lower-file" type="file" accept="video/mp4,image/jpeg,image/png,image/webp" disabled><p class="mini-caption">MP4, JPG, PNG ou WebP, até 50 MB. A imagem permanece durante o corte e o vídeo curto se repete. O áudio vem do vídeo principal.</p></div>
 <div class="field"><label for="clip-count">Quantidade de cortes</label><select id="clip-count"><option value="1">1 corte</option><option value="2">2 cortes</option><option value="3">3 cortes</option></select></div>
 <button class="btn primary" type="submit" id="upload-btn">Enviar vídeo com segurança</button></form>
 <div class="feedback" id="upload-message" hidden role="status"></div>
