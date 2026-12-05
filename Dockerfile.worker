@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
 COPY requirements-worker.txt ./requirements-worker.txt
 RUN pip install --no-cache-dir -r requirements-worker.txt
 COPY worker ./worker
+COPY media_uploads.py .
 RUN useradd --create-home appuser && chown -R appuser /app
 USER appuser
 CMD ["python","-m","worker.runner"]

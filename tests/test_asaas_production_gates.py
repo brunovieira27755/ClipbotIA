@@ -24,7 +24,7 @@ QA_ENV = {
     "ASAAS_SANDBOX_API_KEY": "$aact_hmlg_fixture",
     "ASAAS_SANDBOX_WEBHOOK_TOKEN": TOKEN,
 }
-PLAN_MATRIX = (("essencial", 100, 120), ("creator", 150, 230), ("studio", 250, 480))
+PLAN_MATRIX = (("essencial", 100, 320), ("creator", 150, 430), ("studio", 250, None))
 
 
 def remote_was_called(*_args, **_kwargs):

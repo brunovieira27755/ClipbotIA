@@ -7,12 +7,12 @@ const Rabbit = (() => {
     studio:"https://invoice.infinitepay.io/plans/bruno-vieira-wma/61imJVYbL2"
   });
   const PLANS = [
-    {code:"essencial",display_name:"Essencial",price_brl:100,included_minutes:120},
-    {code:"creator",display_name:"Creator",price_brl:150,included_minutes:230},
-    {code:"studio",display_name:"Studio",price_brl:250,included_minutes:480}
+    {code:"essencial",display_name:"Essencial",price_brl:100,included_minutes:320},
+    {code:"creator",display_name:"Creator",price_brl:150,included_minutes:430},
+    {code:"studio",display_name:"Pro",price_brl:250,included_minutes:null}
   ];
   const el=id=>document.getElementById(id);
-  const PREVIEW_UPLOAD_LIMITS=Object.freeze({min_bytes:1024,max_bytes:50000000});
+  const PREVIEW_UPLOAD_LIMITS=Object.freeze({min_bytes:1024,max_bytes:200000000});
   let uploadLimits=PREVIEW_UPLOAD_LIMITS;
   function readUploadLimits(value){
     const minimum=value?.min_bytes,maximum=value?.max_bytes;
@@ -282,9 +282,9 @@ const Rabbit = (() => {
       const heading=document.createElement("h3");heading.className="card-label";heading.textContent=p.display_name;
       const price=document.createElement("div");price.className="price";price.textContent="R$ "+Number(p.price_brl).toLocaleString("pt-BR");
       const per=document.createElement("small");per.textContent=" /mês";price.append(per);
-      const minutes=document.createElement("div");minutes.className="minutes";minutes.textContent=p.included_minutes+" minutos de vídeos originais";
+      const minutes=document.createElement("div");minutes.className="minutes";minutes.textContent=p.included_minutes===null?"Minutos ilimitados":p.included_minutes+" minutos de vídeos originais";
       const listEl=document.createElement("ul");listEl.className="features-list";
-      for(const line of ["Painel com histórico e saldo","Créditos por período contratado","Acompanhamento da assinatura","Prévia: MP4 de até "+maxUploadLabel()+" por arquivo"]){const li=document.createElement("li");li.textContent=line;listEl.append(li)}
+      for(const line of ["Painel com histórico e saldo",p.included_minutes===null?"Edição ilimitada durante a assinatura":"Créditos por período contratado","Acompanhamento da assinatura","Prévia: MP4 de até "+maxUploadLabel()+" por arquivo"]){const li=document.createElement("li");li.textContent=line;listEl.append(li)}
       const cta=document.createElement("button");
       cta.type="button";
       cta.className="btn "+(p.code==="creator"?"primary":"ghost")+" full";
@@ -346,8 +346,8 @@ const Rabbit = (() => {
     if(!token?.access_token){location.replace("/");return}
     try{await initConfig();await verifyReturnFromCheckout();const me=await request("/api/me");
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
-      if(el("account-plan"))el("account-plan").textContent=me.plan||"Sem assinatura";
-      if(el("account-balance"))el("account-balance").textContent=String(me.available_minutes||0);
+      if(el("account-plan"))el("account-plan").textContent=PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem assinatura";
+      if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":String(me.available_minutes||0);
       if(el("account-expiry"))el("account-expiry").textContent=dateStr(me.period_end);
       if(el("account-status")){
         el("account-status").className="status "+(me.subscription_active?"success":"danger");
@@ -362,7 +362,7 @@ const Rabbit = (() => {
           :"Seu plano está ativo, mas o editor está temporariamente indisponível. Tente novamente mais tarde.";
       }
       const claims=await request("/api/payment-claims");
-      const root=el("claim-list");if(root){root.replaceChildren();if(!claims.claims?.length)root.textContent="Nenhuma solicitação enviada.";else for(const c of claims.claims){const line=document.createElement("div");line.className="list-item";line.textContent=c.plan_code.toUpperCase()+" · "+(c.status==="pending"?"Em conferência":c.status==="approved"?"Aprovado":"Rejeitado")+" · "+dateStr(c.created_at);root.append(line)}}
+      const root=el("claim-list");if(root){root.replaceChildren();if(!claims.claims?.length)root.textContent="Nenhuma solicitação enviada.";else for(const c of claims.claims){const line=document.createElement("div");line.className="list-item";line.textContent=(c.plan_code==="studio"?"PRO":c.plan_code.toUpperCase())+" · "+(c.status==="pending"?"Em conferência":c.status==="approved"?"Aprovado":"Rejeitado")+" · "+dateStr(c.created_at);root.append(line)}}
     }catch(err){if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}}
     const form=el("claim-form");
     if(form)form.onsubmit=async(e)=>{
@@ -405,6 +405,17 @@ const Rabbit = (() => {
       if(response.status===413 || Number(failure.statusCode)===413)throw Error(label+" excede o limite de "+maxUploadLabel()+".");
       throw Error("Falha no envio. Confira a conexão e tente novamente.");
     }
+    async function uploadFile(url,parts,file,label,progress){
+      if(!parts?.length){await uploadPart(url,file,label);return;}
+      while(progress.index<parts.length){
+        const part=parts[progress.index];
+        feedback("upload-message",label+" · parte "+(progress.index+1)+" de "+parts.length);
+        const end=progress.offset+part.size;
+        await uploadPart(part.url,file.slice(progress.offset,end,"application/octet-stream"),label);
+        progress.offset=end;
+        progress.index++;
+      }
+    }
     function syncLayout(){
       const split=layout.value==="split";
       el("lower-field").hidden=!split;
@@ -429,21 +440,21 @@ const Rabbit = (() => {
         feedback("upload-message","Criando projeto protegido...");
         const title=el("project-title").value.trim();
         if(!draft || draft.source!==file || draft.lower!==lower || draft.title!==title){
-          const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,source_size_bytes:file.size,lower_media_ext:lower?lowerTypes[lower.type]:null})});
-          draft={project,source:file,lower,title,sourceUploaded:false,lowerUploaded:false};
+          const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,source_size_bytes:file.size,lower_media_ext:lower?lowerTypes[lower.type]:null,lower_size_bytes:lower?.size})});
+          draft={project,source:file,lower,title,sourceUploaded:false,lowerUploaded:false,sourceProgress:{index:0,offset:0},lowerProgress:{index:0,offset:0}};
         }
         const project=draft.project;
         readUploadLimits(project);
         checkSourceFile(file);
         if(!draft.sourceUploaded){
           feedback("upload-message","Enviando arquivo para a pasta privada...");
-          await uploadPart(project.storage_url,file,"O vídeo original");
+          await uploadFile(project.storage_url,project.source_parts,file,"O vídeo original",draft.sourceProgress);
           draft.sourceUploaded=true;
         }
         if(lower && !draft.lowerUploaded){
           feedback("upload-message","Enviando a mídia da parte de baixo...");
           if(!project.lower_storage_url)throw Error("O servidor não disponibilizou o envio da mídia inferior.");
-          await uploadPart(project.lower_storage_url,lower,"A mídia inferior");
+          await uploadFile(project.lower_storage_url,project.lower_parts,lower,"A mídia inferior",draft.lowerProgress);
           draft.lowerUploaded=true;
         }
         await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size,lower_size_bytes:lower?.size})});
@@ -508,7 +519,7 @@ const Rabbit = (() => {
             confirmed_email:el("review-email").value.trim()
           })
         });
-        feedback("admin-feedback","Mensalidade registrada e créditos liberados: "+result.minutes+" minutos.","good");
+        feedback("admin-feedback",result.minutes===null?"Mensalidade Pro registrada com minutos ilimitados.":"Mensalidade registrada e créditos liberados: "+result.minutes+" minutos.","good");
         approveForm.reset();
       }catch(err){feedback("admin-feedback","Não foi possível aprovar: "+err.message,"error")}
       finally{button.disabled=false}

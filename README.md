@@ -29,7 +29,7 @@ Visite http://127.0.0.1:8000. Verifique `/api/health` e `/api/plans`.
 
 ## Integração existente
 
-O projeto Supabase **ClipbotIA Cloud** tem planos Essencial (R$100/120 min), Creator (R$150/230 min), Studio (R$250/480 min) e buckets privados. A API deste repositório só consulta o catálogo de planos publicável. Pagamentos e créditos ainda exigem backend validado e webhooks.
+O projeto Supabase **ClipbotIA Cloud** tem planos Essencial (R$100/320 min), Creator (R$150/430 min), Pro (R$250/minutos ilimitados) e buckets privados. A API deste repositório só consulta o catálogo de planos publicável. Pagamentos e créditos ainda exigem backend validado e webhooks.
 
 ## Próximos módulos
 
@@ -47,7 +47,7 @@ O código desktop/legado não foi incluído nesta base pública porque seu backe
 
 ### Já implementado no backend e no frontend
 - Cadastro e login por e-mail/senha via Supabase Auth.
-- Checkout Essencial R$ 100 (120 min), Creator R$ 150 (230 min), Studio R$ 250 (480 min).
+- Checkout Essencial R$ 100 (320 min), Creator R$ 150 (430 min), Pro R$ 250 (minutos ilimitados).
 - Botões com os três links informados da InfinitePay.
 - Painel de conta com plano, expiração, minutos e acesso ativo/pendente.
 - Endpoint GET /api/me valida Bearer token na Supabase Auth antes de consultar assinaturas e créditos via RLS.
