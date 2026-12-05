@@ -1,17 +1,46 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Administração | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><script src="/static/app.js" defer></script></head>
-<body data-page="admin"><header class="header"><div class="wrap header-inner"><a href="/" class="brand"><span class="mark">R</span><span>Rabbit <strong>Design</strong></span></a><nav class="nav"><a href="/dashboard">Meu painel</a><button class="btn ghost sm" id="logout">Sair</button></nav></div></header>
-<main class="wrap app-layout"><aside class="sidebar"><span class="panel-kicker">ADMINISTRAÇÃO</span><a href="/admin" class="active">◈ Visão geral</a><a href="#conferencias">◷ Conferências pendentes</a><a href="/dashboard">↗ Área do assinante</a></aside>
-<div class="main-panel stack"><div><span class="eyebrow">PAINEL INTERNO</span><h1>Controle de assinaturas</h1><p class="muted">Dados restritos ao administrador autorizado no servidor.</p></div><div class="status" id="admin-status">Verificando credenciais administrativas...</div>
-<div class="metric-grid"><div class="metric"><span class="muted">Solicitações pendentes</span><div class="big" id="admin-count">—</div></div><div class="metric"><span class="muted">Verificação de pagamentos</span><div class="big">Manual</div></div><div class="metric"><span class="muted">Webhook</span><div class="big">Pendente</div></div></div>
-<section class="dashboard-card" id="conferencias"><h2>Solicitações de clientes</h2><p class="muted">A ativação só é possível após conferir o recebimento na InfinitePay, o identificador único da cobrança, o valor e o e-mail associado ao assinante.</p><div id="admin-list">Não autorizado ou sem solicitações.</div><div class="feedback" id="admin-feedback" role="status" hidden></div></section>
-<section class="dashboard-card"><h2>Conferir uma mensalidade paga</h2><p class="muted">Apenas administrador autorizado. Não aprove por print, comprovante enviado pelo cliente ou declaração de pagamento: confirme a transação no painel InfinitePay.</p>
-<form id="admin-approval-form">
-<div class="field"><label for="review-claim">ID da solicitação</label><input id="review-claim" required maxlength="36" placeholder="UUID da solicitação"></div>
-<div class="field"><label for="review-transaction">ID único da cobrança realmente paga</label><input id="review-transaction" required minlength="8" maxlength="160" placeholder="Identificador validado na InfinitePay"></div>
-<div class="field"><label for="review-amount">Valor confirmado na InfinitePay</label><select id="review-amount"><option value="10000">R$ 100,00</option><option value="15000">R$ 150,00</option><option value="25000">R$ 250,00</option></select></div>
-<div class="field"><label for="review-email">E-mail do cliente verificado</label><input id="review-email" type="email" maxlength="320" required></div>
-<label class="confirmation"><input type="checkbox" id="review-confirm" required> Eu conferi esta cobrança diretamente na InfinitePay e confirmo que ela está paga e corresponde à conta e ao plano.</label>
-<button type="submit" class="btn primary" id="review-submit">Registrar mensalidade confirmada</button>
-</form><p class="mini-caption">A operação é bloqueada até RABBIT_MANUAL_BILLING_ENABLED=1 e protegida contra cobrança duplicada.</p></section>
-<section class="notice-band">Nunca libere assinatura com base apenas no comprovante informado pelo cliente. Verifique o recebimento real na InfinitePay antes de usar o procedimento administrativo documentado.</section>
-</div></main></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Administração | Rabbit Design</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body data-page="admin">
+  <header class="header"><div class="wrap header-inner">
+    <a href="/" class="brand"><span class="mark" aria-hidden="true">R</span><span>Rabbit <strong>Design</strong></span></a>
+    <nav class="nav" aria-label="Conta"><a href="/dashboard">Meu painel</a><button class="btn ghost sm" id="logout" type="button" hidden>Sair</button></nav>
+  </div></header>
+  <main class="wrap section stack">
+    <header><span class="eyebrow">ACESSO RESTRITO</span><h1>Administração do Rabbit</h1><p class="muted">Acompanhe o processamento e a disponibilidade do editor. Este painel é somente para consulta.</p></header>
+    <p class="status" id="admin-status" role="status">Verificando o acesso administrativo...</p>
+    <div class="actions">
+      <a id="admin-login" class="btn ghost" href="/?auth=login" hidden>Entrar com a conta autorizada</a>
+      <button id="admin-refresh" class="btn ghost" type="button" hidden>Atualizar</button>
+    </div>
+    <div id="admin-overview" hidden>
+      <section class="dashboard-card" aria-labelledby="admin-health-heading">
+        <h2 id="admin-health-heading">Status da plataforma</h2>
+        <div class="metric-grid">
+          <div class="metric"><div class="muted">Processamento de vídeos</div><div class="big" id="admin-worker">—</div></div>
+          <div class="metric"><div class="muted">Novas vendas</div><div class="big" id="admin-sales">—</div></div>
+        </div>
+      </section>
+      <section class="dashboard-card" aria-labelledby="admin-jobs-heading">
+        <h2 id="admin-jobs-heading">Processamentos das últimas 24 horas</h2>
+        <div class="metric-grid">
+          <div class="metric"><div class="muted">Na fila</div><div class="big" id="admin-queued">—</div></div>
+          <div class="metric"><div class="muted">Em processamento</div><div class="big" id="admin-processing">—</div></div>
+          <div class="metric"><div class="muted">Concluídos</div><div class="big" id="admin-completed">—</div></div>
+          <div class="metric"><div class="muted">Com falha</div><div class="big" id="admin-failed">—</div></div>
+          <div class="metric"><div class="muted">Parciais</div><div class="big" id="admin-partial">—</div></div>
+          <div class="metric"><div class="muted">Cancelados</div><div class="big" id="admin-cancelled">—</div></div>
+        </div>
+      </section>
+    </div>
+    <noscript><p class="status">Ative o JavaScript para entrar neste painel.</p></noscript>
+  </main>
+</body>
+</html>

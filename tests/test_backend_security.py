@@ -6,8 +6,9 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from pydantic import ValidationError
 from app import assistant, projects, main
+from tests.test_admin_owner import OWNER, owner_user
 
-UID="11111111-1111-4111-8111-111111111111"
+UID=OWNER
 CID=uuid.UUID("22222222-2222-4222-8222-222222222222")
 
 class SecurityTests(unittest.TestCase):
@@ -68,8 +69,8 @@ class SecurityTests(unittest.TestCase):
         payload=main.AdminRecurringApproval(
           claim_id=str(CID),provider_payment_id="paid_real_12345",
           amount_cents=10000,confirmed_email="qa@example.org")
-        with patch.object(main,"verified_user",return_value=({"id":UID},None)),\
-             patch.dict(os.environ,{"RABBIT_ADMIN_USER_IDS":UID,"RABBIT_MANUAL_BILLING_ENABLED":"0"}):
+        with patch.object(main,"verified_user",return_value=(owner_user(),None)),\
+             patch.dict(os.environ,{"RABBIT_ADMIN_OWNER_USER_ID":UID,"RABBIT_MANUAL_BILLING_ENABLED":"0"}):
             with self.assertRaises(HTTPException) as ctx:
                 main.admin_approve_recurring_payment(payload,"Bearer fake")
         self.assertEqual(ctx.exception.status_code,503)
