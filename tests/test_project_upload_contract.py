@@ -34,20 +34,20 @@ class ProjectUploadContractTests(unittest.TestCase):
         with patch.object(projects, "customer") as customer, patch.object(projects, "service") as storage:
             r = self.client.get(START + "/upload-limits")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json(), {"min_bytes": 1024, "max_bytes": 50_000_000})
+        self.assertEqual(r.json(), {"min_bytes": 1024, "max_bytes": 200_000_000})
         customer.assert_not_called()
         storage.assert_not_called()
 
     def test_declaration_is_validated_before_creating_draft(self):
-        for invalid, status in [(0, 422), (-1, 422), ("2048", 422), (True, 422), (50_000_001, 413)]:
+        for invalid, status in [(0, 422), (-1, 422), ("2048", 422), (True, 422), (200_000_001, 413)]:
             with self.subTest(invalid=invalid), patch.object(projects, "service") as service:
                 r = self.client.post(START, headers=AUTH, json={"title": "Demo", "source_size_bytes": invalid})
                 self.assertEqual(r.status_code, status)
                 service.assert_not_called()
         with patch.object(projects, "service", return_value=[]) as service:
-            r = self.client.post(START, headers=AUTH, json={"title": "Demo", "source_size_bytes": 50_000_000})
+            r = self.client.post(START, headers=AUTH, json={"title": "Demo", "source_size_bytes": 200_000_000})
             self.assertEqual(r.status_code, 201)
-            self.assertEqual(r.json()["max_bytes"], 50_000_000)
+            self.assertEqual(r.json()["max_bytes"], 200_000_000)
             self.assertEqual(service.call_args.kwargs["payload"]["status"], "draft")
 
     def test_legacy_clients_may_complete_drafts_without_new_size_field(self):
@@ -60,6 +60,22 @@ class ProjectUploadContractTests(unittest.TestCase):
                 service.call_args_list[2].args[1], {"id": "eq." + PID, "user_id": "eq." + UID, "status": "eq.draft"}
             )
 
+    def test_large_upload_uses_private_parts_and_validates_each_part(self):
+        size = 141_877_269
+        with patch.object(projects, "service", return_value=[]):
+            project = self.client.post(START, headers=AUTH, json={"title": "Teste", "source_size_bytes": size,
+                "lower_media_ext": "mp4", "lower_size_bytes": size}).json()
+        sizes = [32_000_000] * 4 + [13_877_269]
+        for field, filename in [("source_parts", "source.mp4"), ("lower_parts", "bottom.mp4")]:
+            self.assertEqual([p["size"] for p in project[field]], sizes)
+            for idx, part in enumerate(project[field]):
+                self.assertTrue(part["url"].endswith(f"/project-upload-parts/{UID}/{project['id']}/{filename}/part-{idx}"))
+        draft = {**self.draft, "source_size_bytes": size}
+        for last_size, expected in [(sizes[-1], 200), (1024, 422)]:
+            replies = [[draft], *({"size": n} for n in sizes[:-1]), {"size": last_size}, [{"id": PID}]]
+            with patch.object(projects, "service", side_effect=replies):
+                self.assertEqual(self.client.post(FINISH, headers=AUTH, json={"source_size_bytes": size}).status_code, expected)
+
     def test_split_upload_requires_the_selected_project_asset(self):
         with patch.object(projects, "service", return_value=[]):
             response = self.client.post(START, headers=AUTH, json={"title": "Exemplo", "lower_media_ext": "png"})
@@ -67,7 +83,7 @@ class ProjectUploadContractTests(unittest.TestCase):
             project = response.json()
             self.assertTrue(project["lower_storage_url"].endswith(f"/project-lower-media/{UID}/{project['id']}/bottom.png"))
         draft = {**self.draft, "lower_media_ext": "png"}
-        for size, status in [(320, 200), (1000, 422), (0, 422), (50_000_001, 422)]:
+        for size, status in [(320, 200), (1000, 422), (0, 422), (200_000_001, 422)]:
             with self.subTest(size=size), patch.object(projects, "service",
                     side_effect=[[draft], {"size": 4096}, {"size": size}, [{"id": PID}]]) as storage:
                 response = self.client.post(FINISH, headers=AUTH, json={"source_size_bytes": 4096, "lower_size_bytes": 320})
@@ -81,7 +97,7 @@ class ProjectUploadContractTests(unittest.TestCase):
             ({"metadata": {"size": 4096}}, 4096, 502),
             ({"size": True}, 4096, 502),
             ({"size": 0}, 4096, 422),
-            ({"size": 50_000_001}, 4096, 413),
+            ({"size": 200_000_001}, 4096, 413),
             ({"size": 2048}, 4096, 422),
         ]
         for metadata, declared, expected_status in cases:
@@ -107,7 +123,7 @@ const nodes={};
 for(const id of ["plan-grid","upload-note","project-form","project-file","project-title","studio-status","studio-projects","studio-jobs","studio-outputs","upload-btn","upload-message"])nodes[id]=el(id);
 nodes["project-title"].value="Vídeo";
 const label=el("label"), requests=[];
-const limits={min_bytes:1024,max_bytes:50000000};
+const limits={min_bytes:1024,max_bytes:200000000};
 const response=(data)=>({ok:true,status:200,json:async()=>data});
 const context=vm.createContext({
   URLSearchParams, location:{search:""},
@@ -137,21 +153,21 @@ const context=vm.createContext({
 (async()=>{
   const js=fs.readFileSync("static/app.js","utf8");
   await vm.runInContext(js+"\nRabbit.initLanding();",context);
-  assert.match(nodes["upload-note"].textContent,/50 MB por arquivo/);
+  assert.match(nodes["upload-note"].textContent,/200 MB por arquivo/);
   await vm.runInContext("Rabbit.initStudio();",context);
-  assert.match(label.textContent,/50 MB por arquivo/);
+  assert.match(label.textContent,/200 MB por arquivo/);
   const submit=()=>nodes["project-form"].onsubmit({preventDefault(){}});
-  nodes["project-file"].files=[{name:"grande.mp4",type:"video/mp4",size:50000001}];
+  nodes["project-file"].files=[{name:"grande.mp4",type:"video/mp4",size:200000001}];
   await submit();
   assert.equal(requests.length,0);
-  assert.match(nodes["upload-message"].textContent,/50 MB/);
+  assert.match(nodes["upload-message"].textContent,/200 MB/);
   nodes["project-file"].files=[{name:"vazio.mp4",type:"video/mp4",size:0}];
   await submit();
   assert.equal(requests.length,0);
   assert.match(nodes["upload-message"].textContent,/vazio/);
-  nodes["project-file"].files=[{name:"aceito.mp4",type:"video/mp4",size:50000000}];
+  nodes["project-file"].files=[{name:"aceito.mp4",type:"video/mp4",size:200000000}];
   await submit();
-  assert.deepEqual(requests,[["draft",50000000],["storage",50000000],["finalize",50000000]]);
+  assert.deepEqual(requests,[["draft",200000000],["storage",200000000],["finalize",200000000]]);
 })().catch(err=>{console.error(err);process.exitCode=1;});
 """
         result = subprocess.run(["node", "-e", script], cwd=root, capture_output=True, text=True, check=False, timeout=15)

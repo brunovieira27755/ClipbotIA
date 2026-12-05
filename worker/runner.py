@@ -10,12 +10,13 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode,quote
 from urllib.request import Request,urlopen
+from media_uploads import MAX_FILE_BYTES, storage_objects
 
 SUPA=os.environ["SUPABASE_URL"].rstrip("/")
 KEY=os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 BUCKET_IN="videos-originais"
 BUCKET_OUT="videos-editados"
-MAX_MB=50
+MAX_OUTPUT_BYTES=50*1024*1024
 WORKER_ID=os.getenv("RABBIT_WORKER_ID","rabbit-editor-primary")
 ACTIVE_JOB={"id":None}
 
@@ -81,17 +82,21 @@ def _heartbeat_loop():
             print("heartbeat_failed",type(exc).__name__,flush=True)
         time.sleep(20)
 
-def download_storage(object_path,dest,bucket=BUCKET_IN):
-    url=SUPA+"/storage/v1/object/"+bucket+"/"+quote(object_path,safe="/")
-    req=Request(url,headers={"apikey":KEY,"Authorization":"Bearer "+KEY})
+def download_storage(object_path,dest,bucket=BUCKET_IN,declared_size=None):
     count=0
-    with urlopen(req,timeout=120) as response,open(dest,"wb") as fp:
-        while True:
-            chunk=response.read(1024*1024)
-            if not chunk:break
-            count+=len(chunk)
-            if count>MAX_MB*1024*1024:raise EditFailure("media")
-            fp.write(chunk)
+    with open(dest,"wb") as fp:
+        for b,key,expected in storage_objects(bucket,object_path,declared_size):
+            req=Request(SUPA+"/storage/v1/object/"+b+"/"+quote(key,safe="/"),
+                        headers={"apikey":KEY,"Authorization":"Bearer "+KEY})
+            part_size=0
+            with urlopen(req,timeout=120) as response:
+                while chunk:=response.read(1024*1024):
+                    part_size+=len(chunk)
+                    count+=len(chunk)
+                    if count>MAX_FILE_BYTES or (expected is not None and part_size>expected):
+                        raise EditFailure("media")
+                    fp.write(chunk)
+            if expected is not None and part_size!=expected:raise EditFailure("media")
     if count < (1024 if bucket==BUCKET_IN else 1):raise EditFailure("media")
 
 def duration(path):
@@ -110,20 +115,20 @@ def update(name,filters,fields):
 
 def process(job):
     uid=job["user_id"];jid=job["id"]
-    projects=table("projects",{"select":"id,source_path,lower_media_ext","id":"eq."+job["project_id"],"user_id":"eq."+uid})
+    projects=table("projects",{"select":"id,source_path,lower_media_ext,source_size_bytes,lower_size_bytes","id":"eq."+job["project_id"],"user_id":"eq."+uid})
     if len(projects)!=1:raise RuntimeError("Projeto inválido")
     source=projects[0]["source_path"]
     if not source.startswith(uid+"/"+job["project_id"]+"/"):
         raise RuntimeError("Origem fora da pasta autorizada")
     with tempfile.TemporaryDirectory(prefix="rabbit_") as tmp:
         source_file=Path(tmp)/"source.mp4"
-        download_storage(source,source_file)
+        download_storage(source,source_file,BUCKET_IN,projects[0].get("source_size_bytes"))
         lower_file=None
         ext=projects[0].get("lower_media_ext")
         if ext is not None:
             if ext not in ("mp4","jpg","png","webp"):raise EditFailure("media")
             lower_file=Path(tmp)/f"bottom.{ext}"
-            download_storage(f"{uid}/{job['project_id']}/{lower_file.name}",lower_file,"project-lower-media")
+            download_storage(f"{uid}/{job['project_id']}/{lower_file.name}",lower_file,"project-lower-media",projects[0].get("lower_size_bytes"))
         length=duration(source_file)
         minutes=math.ceil(length/60*100)/100
         # DB row lock and atomic reservation prevent negative wallet.
@@ -155,7 +160,7 @@ def process(job):
             write_srt(segments,clip["start"],clip["end"],srt)
             render_clip(source_file,out,clip,srt,lower_file)
             path=f"{uid}/{job['project_id']}/{jid}/cut_{i+1}.mp4"
-            if out.stat().st_size > MAX_MB*1024*1024:
+            if out.stat().st_size > MAX_OUTPUT_BYTES:
                 raise EditFailure("limit")
             request("/storage/v1/object/"+BUCKET_OUT+"/"+quote(path,safe="/"),out.read_bytes(),"POST","video/mp4")
             outputs.append({"storage_path":path,"duration_seconds":round(clip["end"]-clip["start"],3)})

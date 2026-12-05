@@ -44,9 +44,9 @@ async def security_headers(request,call_next):
 
 
 LOCAL_PLANS = [
-    {"code":"essencial","display_name":"Essencial","price_brl":100,"included_minutes":120},
-    {"code":"creator","display_name":"Creator","price_brl":150,"included_minutes":230},
-    {"code":"studio","display_name":"Studio","price_brl":250,"included_minutes":480},
+    {"code":"essencial","display_name":"Essencial","price_brl":100,"included_minutes":320},
+    {"code":"creator","display_name":"Creator","price_brl":150,"included_minutes":430},
+    {"code":"studio","display_name":"Pro","price_brl":250,"included_minutes":None},
 ]
 CHECKOUTS = {
     "essencial":"https://checkout.infinitepay.io/bruno-vieira-wma/GQ4X8BMXfR",
@@ -86,7 +86,7 @@ def verified_user(auth_header):
 
 def active_subscription(rows):
     now = datetime.now(timezone.utc)
-    for row in sorted(rows, key=lambda x: x.get("period_end") or "",reverse=True):
+    for row in sorted(rows, key=lambda x: (x.get("plan_code")=="studio",x.get("period_end") or ""),reverse=True):
         if row.get("status") != "active":
             continue
         try:
@@ -135,7 +135,8 @@ def plans():
 def me(authorization: str | None = Header(default=None)):
     user, token = verified_user(authorization)
     subscription_rows = supabase_request("/rest/v1/subscriptions",token=token,query={
-       "select":"plan_code,status,period_end","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"20"
+       "select":"plan_code,status,period_end","user_id":"eq."+user["id"],"status":"eq.active",
+       "period_end":"gt."+datetime.now(timezone.utc).isoformat()
     }) or []
     sub = active_subscription(subscription_rows)
     balance = supabase_request("/rest/v1/credit_wallets",token=token,query={
@@ -148,7 +149,8 @@ def me(authorization: str | None = Header(default=None)):
       "subscription_active":bool(sub),
       "plan":sub["plan_code"] if sub else None,
       "period_end":sub["period_end"] if sub else None,
-      "available_minutes":credits if sub else 0,
+      "unlimited_minutes":bool(sub and sub["plan_code"]=="studio"),
+      "available_minutes":None if sub and sub["plan_code"]=="studio" else credits if sub else 0,
       "access_message":"Assinatura confirmada" if sub else "Sem assinatura ativa ou pagamento pendente",
       "editing_engine_online":bool(sub) and worker_available()
     }

@@ -4,6 +4,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY media_uploads.py .
 COPY static ./static
 RUN useradd --create-home appuser && chown -R appuser:appuser /app
 USER appuser

@@ -8,16 +8,16 @@ from urllib.error import URLError,HTTPError
 from urllib.parse import urlencode,quote
 from fastapi import APIRouter,Header,HTTPException
 from pydantic import BaseModel,Field,StrictInt
+from media_uploads import MAX_FILE_BYTES, PART_BUCKET, storage_objects
 router=APIRouter()
 MIN_SOURCE_BYTES=1024
-# Advertise decimal MB and keep the preview inside the Supabase Free limit.
-MAX_SOURCE_BYTES=50_000_000
+MAX_SOURCE_BYTES=MAX_FILE_BYTES
 
 def validate_source_size(size:int):
     if size < MIN_SOURCE_BYTES:
         raise HTTPException(422,"O arquivo MP4 precisa ter pelo menos 1.024 bytes")
     if size > MAX_SOURCE_BYTES:
-        raise HTTPException(413,"Cada vídeo original pode ter até 50 MB")
+        raise HTTPException(413,"Cada vídeo original pode ter até 200 MB")
 
 @router.get("/api/projects/upload-limits")
 def source_upload_limits():
@@ -55,6 +55,7 @@ class NewProject(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     source_size_bytes:StrictInt|None=None
     lower_media_ext:Literal["mp4","jpg","png","webp"]|None=None
+    lower_size_bytes:StrictInt|None=Field(default=None,gt=0,le=MAX_SOURCE_BYTES)
 
 class UploadedSource(BaseModel):
     source_size_bytes:StrictInt|None=None
@@ -72,11 +73,21 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     if data.source_size_bytes is not None:
         validate_source_size(data.source_size_bytes)
     pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/source.mp4'
-    service("/rest/v1/projects",payload={"id":pid,"title":data.title.strip(),"user_id":user["id"],"status":"draft","source_path":path,"lower_media_ext":data.lower_media_ext},method="POST")
+    if data.lower_size_bytes is not None and not data.lower_media_ext:
+        raise HTTPException(422,"Selecione o tipo da mídia inferior")
+    service("/rest/v1/projects",payload={"id":pid,"title":data.title.strip(),"user_id":user["id"],"status":"draft","source_path":path,"lower_media_ext":data.lower_media_ext,
+            "source_size_bytes":data.source_size_bytes,"lower_size_bytes":data.lower_size_bytes},method="POST")
+    def upload_parts(bucket,key,size):
+        return [{"url":f"{SUPA}/storage/v1/object/{b}/{k}","size":n}
+                for b,k,n in storage_objects(bucket,key,size) if b==PART_BUCKET]
     lower_url=None
+    lower_parts=[]
     if data.lower_media_ext:
-        lower_url=f'{SUPA}/storage/v1/object/project-lower-media/{user["id"]}/{pid}/bottom.{data.lower_media_ext}'
+        lower_path=f'{user["id"]}/{pid}/bottom.{data.lower_media_ext}'
+        lower_url=f'{SUPA}/storage/v1/object/project-lower-media/{lower_path}'
+        lower_parts=upload_parts("project-lower-media",lower_path,data.lower_size_bytes)
     return {"id":pid,"status":"draft","source_path":path,**source_upload_limits(),
+            "source_parts":upload_parts("videos-originais",path,data.source_size_bytes),"lower_parts":lower_parts,
             "lower_storage_url":lower_url,
             "storage_url":SUPA+"/storage/v1/object/videos-originais/"+path}
 
@@ -84,25 +95,31 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
 def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=None),
                   data:UploadedSource|None=None):
     user,_=customer(authorization)
-    rows=service("/rest/v1/projects",{"select":"id,status,source_path,lower_media_ext","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
+    rows=service("/rest/v1/projects",{"select":"id,status,source_path,lower_media_ext,source_size_bytes,lower_size_bytes","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Projeto não encontrado")
     project=rows[0]
     if project["status"]=="uploaded":
         return {"status":"uploaded","project_id":str(project_id),"message":"Envio já confirmado"}
     if project["status"]!="draft":raise HTTPException(409,"Estado de projeto incompatível")
     source=project["source_path"]
-    obj=service("/storage/v1/object/info/videos-originais/"+quote(source,safe="/"),method="GET")
-    # The top-level object size comes from Storage, not the client's custom metadata.
-    size=obj.get("size") if isinstance(obj,dict) else None
-    if type(size) is not int:
-        raise HTTPException(502,"Não foi possível verificar o tamanho do vídeo no armazenamento")
+    def stored_size(bucket,key,declared):
+        total=0
+        for b,k,expected in storage_objects(bucket,key,declared):
+            info=service(f"/storage/v1/object/info/{b}/"+quote(k,safe="/"),method="GET")
+            actual=info.get("size") if isinstance(info,dict) else None
+            if type(actual) is not int:
+                raise HTTPException(502,"Não foi possível verificar o tamanho do arquivo no armazenamento")
+            if expected is not None and actual!=expected:
+                raise HTTPException(422,"Envio incompleto ou com tamanho incorreto")
+            total+=actual
+        return total
+    size=stored_size("videos-originais",source,project.get("source_size_bytes"))
     validate_source_size(size)
     if data is not None and data.source_size_bytes is not None and data.source_size_bytes!=size:
         raise HTTPException(422,"O vídeo recebido tem um tamanho diferente do arquivo selecionado")
     ext=project.get("lower_media_ext")
     if ext:
-        info=service(f'/storage/v1/object/info/project-lower-media/{user["id"]}/{project_id}/bottom.{ext}')
-        lower_size=info.get("size") if isinstance(info,dict) else None
+        lower_size=stored_size("project-lower-media",f'{user["id"]}/{project_id}/bottom.{ext}',project.get("lower_size_bytes"))
         if type(lower_size) is not int or not 0 < lower_size <= MAX_SOURCE_BYTES:
             raise HTTPException(422,"Não foi possível validar o arquivo da parte inferior")
         if data and data.lower_size_bytes is not None and data.lower_size_bytes!=lower_size:

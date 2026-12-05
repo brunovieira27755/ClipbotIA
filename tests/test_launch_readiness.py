@@ -35,6 +35,6 @@ class LaunchReadinessTests(unittest.TestCase):
 
     def test_preview_discloses_cap_and_does_not_name_old_checkout(self):
         response = self.web.get("/")
-        self.assertIn("50 MB por arquivo", response.text)
+        self.assertIn("200 MB por arquivo", response.text)
         self.assertIn("Vendas fechadas", response.text)
         self.assertNotIn("InfinitePay", response.text)
