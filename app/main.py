@@ -3,7 +3,7 @@ Checkout links are static and NEVER activate subscriptions by themselves.
 """
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -13,6 +13,8 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+from .admin_security import is_owner, require_owner
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SUPABASE_URL = os.getenv("SUPABASE_URL", "https://cyijeviwqusrgpoqbugx.supabase.co").rstrip("/")
@@ -135,7 +137,7 @@ def plans():
 def me(authorization: str | None = Header(default=None)):
     user, token = verified_user(authorization)
     subscription_rows = supabase_request("/rest/v1/subscriptions",token=token,query={
-       "select":"plan_code,status,period_end","user_id":"eq."+user["id"],"status":"eq.active",
+       "select":"plan_code,status,period_end,provider","user_id":"eq."+user["id"],"status":"eq.active",
        "period_end":"gt."+datetime.now(timezone.utc).isoformat()
     }) or []
     sub = active_subscription(subscription_rows)
@@ -144,14 +146,16 @@ def me(authorization: str | None = Header(default=None)):
     }) or []
     credits = float(balance[0]["available_minutes"]) if balance else 0
     from .projects import worker_available
+    is_preview = bool(sub and sub.get("provider") == "owner_preview")
     return {
       "id":user["id"],"email":user.get("email"),
+      "admin_access":is_owner(user),"owner_preview":is_preview,
       "subscription_active":bool(sub),
       "plan":sub["plan_code"] if sub else None,
       "period_end":sub["period_end"] if sub else None,
       "unlimited_minutes":bool(sub and sub["plan_code"]=="studio"),
       "available_minutes":None if sub and sub["plan_code"]=="studio" else credits if sub else 0,
-      "access_message":"Assinatura confirmada" if sub else "Sem assinatura ativa ou pagamento pendente",
+      "access_message":("Cortesia sem cobrança" if is_preview else "Assinatura confirmada") if sub else "Sem assinatura ativa ou pagamento pendente",
       "editing_engine_online":bool(sub) and worker_available()
     }
 
@@ -211,29 +215,40 @@ def studio_page():
 def admin_page():
     return (BASE_DIR/"static"/"admin.html").read_text(encoding="utf-8")
 
-def admin_read_pending():
-    """Only the server holds the privileged Supabase key; never pass it to client code."""
-    key=os.getenv("SUPABASE_SERVICE_ROLE_KEY","").strip()
+ADMIN_JOB_STATES = ("queued", "processing", "completed", "failed", "partial", "cancelled")
+
+
+def admin_job_counts():
+    """Count server-side without fetching any media, identities, or payment records."""
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not key:
-        raise HTTPException(status_code=503,detail="Painel administrativo ainda não configurado")
-    query=urlencode({"select":"id,user_id,plan_code,reference,status,created_at",
-                     "status":"eq.pending","order":"created_at.desc","limit":"50"})
-    url=SUPABASE_URL+"/rest/v1/payment_claims?"+query
-    request=Request(url,headers={"apikey":key,"Authorization":"Bearer "+key,"Accept":"application/json"})
+        raise HTTPException(503, "Resumo administrativo indisponível")
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    counts = {}
     try:
-        with urlopen(request,timeout=10) as res:
-            return json.loads(res.read())
-    except (HTTPError,URLError,ValueError,TimeoutError) as exc:
-        raise HTTPException(status_code=503,detail="Conferência administrativa temporariamente indisponível") from exc
+        for state in ADMIN_JOB_STATES:
+            query = urlencode({"select": "id", "created_at": "gte." + since, "status": "eq." + state})
+            req = Request(SUPABASE_URL + "/rest/v1/edit_jobs?" + query, method="HEAD", headers={
+                "apikey": key, "Authorization": "Bearer " + key, "Prefer": "count=exact",
+                "Range-Unit": "items", "Range": "0-0",
+            })
+            with urlopen(req, timeout=3) as res:
+                total = res.headers.get("Content-Range", "").rsplit("/", 1)[-1]
+                if not total.isascii() or not total.isdecimal() or len(total) > 13:
+                    raise ValueError("Invalid count")
+                counts[state] = int(total)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "Resumo administrativo indisponível") from exc
+    return counts
+
 
 @app.get("/api/admin/overview")
 def admin_overview(authorization: str | None = Header(default=None)):
-    user,_=verified_user(authorization)
-    approved={v.strip().lower() for v in os.getenv("RABBIT_ADMIN_USER_IDS","").split(",") if v.strip()}
-    if not approved or user["id"].lower() not in approved:
-        raise HTTPException(status_code=403,detail="Sua conta não possui acesso administrativo")
-    records=admin_read_pending()
-    return {"pending_claims":len(records),"claims":records}
+    user, _ = verified_user(authorization)
+    require_owner(user)
+    from .projects import worker_available
+    return {"worker_online": worker_available(), "sales_enabled": config()["sales_enabled"],
+            "jobs": admin_job_counts(), "jobs_window_hours": 24}
 
 
 class AdminRecurringApproval(BaseModel):
@@ -247,11 +262,11 @@ def admin_approve_recurring_payment(data:AdminRecurringApproval,authorization:st
     """Server-only billing grant. Admin must check the real payment independently."""
     import uuid
     user,_=verified_user(authorization)
-    admin_ids={v.strip().lower() for v in os.getenv("RABBIT_ADMIN_USER_IDS","").split(",") if v.strip()}
-    if user["id"].lower() not in admin_ids:
-        raise HTTPException(403,"Acesso administrativo negado")
+    require_owner(user)
     if os.getenv("RABBIT_MANUAL_BILLING_ENABLED")!="1":
         raise HTTPException(503,"Conferência com ativação financeira ainda não habilitada")
+    if os.getenv("RABBIT_BILLING_ADMIN_USER_ID") != user["id"]:
+        raise HTTPException(403,"Acesso a operações financeiras não habilitado")
     try:
         claim_id=str(uuid.UUID(data.claim_id))
     except ValueError as exc:

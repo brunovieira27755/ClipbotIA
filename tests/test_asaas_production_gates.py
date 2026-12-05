@@ -7,6 +7,7 @@ from unittest.mock import call, patch
 from fastapi.testclient import TestClient
 
 from app import abacatepay, asaas_qa_cycles, asaas_sandbox, commerce, main
+from tests.test_admin_owner import owner_user
 
 USER = "d694059e-abd0-4da3-bf32-4a4d430abf5c"
 OTHER = "ceebb6a0-c1db-4472-b913-bc870d63914a"
@@ -167,8 +168,8 @@ class AsaasProductionGates(unittest.TestCase):
                     })
 
     def test_manual_claim_receives_no_grant_when_manual_billing_unconfigured(self):
-        with patch.object(main, "verified_user", return_value=({"id": USER}, "test")), patch.dict(
-            os.environ, {"RABBIT_ADMIN_USER_IDS": USER}
+        with patch.object(main, "verified_user", return_value=(owner_user(id=USER, identities=[{"provider":"google","user_id":USER}]), "test")), patch.dict(
+            os.environ, {"RABBIT_ADMIN_OWNER_USER_ID": USER}
         ), patch.object(main, "supabase_request", return_value=[{}]) as db:
             claim = self.http.post("/api/payment-claims", headers=AUTH, json={
                 "reference": "local-offline-ref", "plan_code": "essencial",

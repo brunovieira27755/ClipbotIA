@@ -26,9 +26,26 @@ const Rabbit = (() => {
     if(file.size>uploadLimits.max_bytes)throw Error("Cada vídeo original pode ter até "+maxUploadLabel()+". Escolha um arquivo menor.");
   }
   let config=null, token=null,mode="login";
-  let authTrigger=null, authPending=false;
-  function getSaved(){try{return JSON.parse(sessionStorage.getItem("rabbit_session")||"null")}catch{return null}}
-  function save(x){token=x;x?sessionStorage.setItem("rabbit_session",JSON.stringify(x)):sessionStorage.removeItem("rabbit_session")}
+  let authTrigger=null, authPending=false, authEpoch=0;
+  function sessionFields(x){
+    if(typeof x?.access_token!=="string"||!x.access_token)return null;
+    const fields={access_token:x.access_token};
+    if(typeof x.refresh_token==="string"&&x.refresh_token)fields.refresh_token=x.refresh_token;
+    if(Number.isFinite(x.expires_at)&&x.expires_at>0)fields.expires_at=x.expires_at;
+    return fields;
+  }
+  function getSaved(){
+    try{
+      const raw=sessionStorage.getItem("rabbit_session");
+      if(!raw)return null;
+      const clean=sessionFields(JSON.parse(raw));
+      if(!clean){sessionStorage.removeItem("rabbit_session");return null}
+      const next=JSON.stringify(clean);
+      if(next!==raw)sessionStorage.setItem("rabbit_session",next);
+      return clean;
+    }catch{return null}
+  }
+  function save(x){token=sessionFields(x);token?sessionStorage.setItem("rabbit_session",JSON.stringify(token)):sessionStorage.removeItem("rabbit_session")}
   function feedback(id,msg,kind=""){const v=el(id);if(!v)return;v.hidden=false;v.className="feedback "+kind;v.textContent=msg}
   function clear(id){const v=el(id);if(v){v.hidden=true;v.textContent=""}}
   function showAuth(next, trigger){
@@ -77,17 +94,24 @@ const Rabbit = (() => {
   async function initConfig(){const response=await fetch("/api/config",{cache:"no-store"});if(!response.ok)throw Error("Configuração do login indisponível");config=await response.json();if(!config.supabase_url||!config.supabase_publishable_key)throw Error("Supabase não está configurado")}
   async function renew(){
     if(!token?.refresh_token||!config)throw Error("Faça login novamente.");
+    const epoch=authEpoch;
     const r=await fetch(config.supabase_url+"/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{apikey:config.supabase_publishable_key,"Content-Type":"application/json"},body:JSON.stringify({refresh_token:token.refresh_token})});
+    if(epoch!==authEpoch)throw Error("Sessão encerrada.");
     if(!r.ok){save(null);throw Error("Sua sessão expirou. Entre novamente.")}
     const refreshed=await r.json();if(!refreshed.expires_at && refreshed.expires_in)refreshed.expires_at=Math.floor(Date.now()/1000)+refreshed.expires_in;
+    if(epoch!==authEpoch)throw Error("Sessão encerrada.");
     save(refreshed);
   }
   async function request(path,opts={},retry=true){
     if(!token?.access_token)throw Error("Faça login para continuar");
+    const epoch=authEpoch;
     if(token.expires_at && token.expires_at-Date.now()/1000 < 45)await renew();
+    if(epoch!==authEpoch||!token?.access_token)throw Error("Sessão encerrada.");
     let res=await fetch(path,{...opts,headers:{...(opts.headers||{}),Authorization:"Bearer "+token.access_token}});
-    if(res.status===401&&retry&&token.refresh_token){await renew();return request(path,opts,false)}
+    if(epoch!==authEpoch)throw Error("Sessão encerrada.");
+    if(res.status===401&&retry&&token?.refresh_token){await renew();return request(path,opts,false)}
     const data=await res.json().catch(()=>({}));
+    if(epoch!==authEpoch)throw Error("Sessão encerrada.");
     if(!res.ok)throw Error(typeof data.detail==="string"?data.detail:"Falha na solicitação");
     return data
   }
@@ -146,10 +170,13 @@ const Rabbit = (() => {
     return false;
   }
   async function signOut(){
-    if(config&&token?.access_token){
-      try{await fetch(config.supabase_url+"/auth/v1/logout",{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+token.access_token}})}catch(_){}
+    const current=token?.access_token;
+    authEpoch++;
+    save(null);
+    if(config&&current){
+      try{await fetch(config.supabase_url+"/auth/v1/logout",{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+current}})}catch(_){}
     }
-    save(null);location.href="/";
+    location.href="/";
   }
   async function recover(email){
     if(!config)await initConfig();
@@ -346,12 +373,13 @@ const Rabbit = (() => {
     if(!token?.access_token){location.replace("/");return}
     try{await initConfig();await verifyReturnFromCheckout();const me=await request("/api/me");
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
-      if(el("account-plan"))el("account-plan").textContent=PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem assinatura";
+      if(el("account-plan"))el("account-plan").textContent=me.owner_preview===true?"Cortesia":PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem assinatura";
+      if(el("admin-navigation"))el("admin-navigation").hidden=me.admin_access!==true;
       if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":String(me.available_minutes||0);
       if(el("account-expiry"))el("account-expiry").textContent=dateStr(me.period_end);
       if(el("account-status")){
         el("account-status").className="status "+(me.subscription_active?"success":"danger");
-        el("account-status").textContent=me.subscription_active?"Assinatura confirmada.":"Assinatura não confirmada ou expirada. O editor permanece bloqueado.";
+        el("account-status").textContent=me.subscription_active?(me.owner_preview===true?"Acesso de cortesia. Sem cobrança ou renovação.":"Assinatura confirmada."):"Assinatura não confirmada ou expirada. O editor permanece bloqueado.";
       }
       const uploadState=el("upload-state");
       if(uploadState){
@@ -498,34 +526,69 @@ const Rabbit = (() => {
     }
   }
   async function initAdmin(){
-    token=getSaved();if(!token?.access_token){location.replace("/");return}
-    try{await initConfig();const r=await request("/api/admin/overview");
-      el("admin-status").className="status success";el("admin-status").textContent="Acesso administrativo autorizado.";
-      el("admin-count").textContent=String(r.pending_claims||0);
-      const container=el("admin-list");container.replaceChildren();for(const c of (r.claims||[])){const row=document.createElement("div");row.className="list-item";row.textContent=c.plan_code+" · "+c.user_id+" · "+c.reference+" · "+c.created_at;container.append(row)}
-    }catch(err){el("admin-status").textContent="Área administrativa indisponível: "+err.message}
-    const approveForm=el("admin-approval-form");
-    if(approveForm)approveForm.onsubmit=async(e)=>{
-      e.preventDefault();
-      const button=el("review-submit");button.disabled=true;
+    const status=el("admin-status"), overview=el("admin-overview"), login=el("admin-login");
+    const refresh=el("admin-refresh"), logout=el("logout");
+    const states=["queued","processing","completed","failed","partial","cancelled"];
+    let generation=0;
+    function clearOverview(){
+      overview.hidden=true;
+      for(const id of ["worker","sales",...states])el("admin-"+id).textContent="—";
+    }
+    function announce(text, kind=""){
+      status.className=kind?"status "+kind:"status";
+      status.textContent=text;
+    }
+    async function load(){
+      const turn=++generation;
+      clearOverview();
+      token=getSaved();
+      const hasSession=typeof token?.access_token==="string"&&token.access_token.length>0;
+      logout.hidden=!hasSession;
+      login.hidden=hasSession;
+      refresh.hidden=!hasSession;
+      if(!hasSession){
+        announce("Entre no Rabbit com a conta profissional autorizada e volte a este endereço.");
+        return;
+      }
+      refresh.disabled=true;
+      announce("Verificando o acesso administrativo...");
       try{
-        if(!el("review-confirm").checked)throw Error("Confirme a verificação independente do pagamento");
-        const result=await request("/api/admin/approve-recurring-payment",{
-          method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({
-            claim_id:el("review-claim").value.trim(),
-            provider_payment_id:el("review-transaction").value.trim(),
-            amount_cents:Number(el("review-amount").value),
-            confirmed_email:el("review-email").value.trim()
-          })
-        });
-        feedback("admin-feedback",result.minutes===null?"Mensalidade Pro registrada com minutos ilimitados.":"Mensalidade registrada e créditos liberados: "+result.minutes+" minutos.","good");
-        approveForm.reset();
-      }catch(err){feedback("admin-feedback","Não foi possível aprovar: "+err.message,"error")}
-      finally{button.disabled=false}
+        await initConfig();
+        if(turn!==generation)return;
+        const r=await request("/api/admin/overview",{cache:"no-store",credentials:"omit",redirect:"error"});
+        if(turn!==generation)return;
+        if(typeof r?.worker_online!=="boolean"||typeof r?.sales_enabled!=="boolean"||r?.jobs_window_hours!==24||
+          !states.every(key=>Number.isSafeInteger(r.jobs?.[key])&&r.jobs[key]>=0))throw Error("Invalid overview");
+        el("admin-worker").textContent=r.worker_online?"Disponível":"Indisponível";
+        el("admin-sales").textContent=r.sales_enabled?"Habilitadas":"Desativadas";
+        for(const key of states)el("admin-"+key).textContent=String(r.jobs[key]);
+        overview.hidden=false;
+        announce("Acesso administrativo confirmado.","success");
+      }catch{
+        if(turn!==generation)return;
+        clearOverview();
+        login.hidden=false;
+        announce("Não foi possível abrir este painel. Confira se está na conta profissional autorizada ou tente atualizar.","danger");
+      }finally{
+        if(turn===generation)refresh.disabled=false;
+      }
+    }
+    function scrub(){
+      generation++;
+      clearOverview();
+      announce("Verificando o acesso administrativo...");
+    }
+    refresh.onclick=load;
+    logout.onclick=()=>{
+      scrub();
+      refresh.disabled=true;
+      return signOut();
     };
-    if(el("logout"))el("logout").onclick=signOut;
+    window.addEventListener("pagehide",scrub);
+    window.addEventListener("pageshow",event=>{if(event.persisted)void load();});
+    await load();
   }
+
   return {initLanding,initDashboard,initStudio,initAdmin,finishGoogleOAuth,save,request,initConfig};
 })();
 document.addEventListener("DOMContentLoaded",()=>{
