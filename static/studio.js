@@ -1,13 +1,14 @@
 const ClipStudio = (() => {
   const el = id => document.getElementById(id);
-  const layouts = {solo:"Smart Face", split:"Tela dividida", gameplay:"Smart Gameplay", screen:"Tela inteira"};
+  const layouts = {solo:"Smart Face", split:"Tela dividida", gameplay:"Smart Gameplay", screen:"Tela inteira",broll:"Imagem de apoio"};
   const states = {draft:"Envio pendente",uploaded:"Pronto para editar",queued:"Na fila",claimed:"Preparando",
     processing:"Em edição",awaiting_review:"Aguardando sua aprovação",completed:"Concluído",partial:"Parcial",failed:"Falhou",cancelled:"Cancelado"};
   const ratings = {narrative:"Narrativa",framing:"Enquadramento",audio:"Áudio",captions:"Legendas",quality:"Qualidade técnica",creativity:"Criatividade"};
   const fallback = {layout:"solo",webcam:"auto",focus:"auto",profile:"Principal",caption:"adaptive",instruction:"",normalize_audio:true,
-    research:false,review_first:false,requested_clips:1,clip_duration_target:80};
+    research:false,review_first:false,keep_whole:false,opening_title:false,requested_clips:1,clip_duration_target:80};
   const controls = {layout:"project-layout",webcam:"webcam",focus:"focus",profile:"editor-profile",caption:"caption",instruction:"instruction",
-    research:"research",review_first:"review-first",normalize_audio:"normalize",requested_clips:"clip-count",clip_duration_target:"duration"};
+    research:"research",review_first:"review-first",keep_whole:"keep-whole",opening_title:"opening-title",
+    normalize_audio:"normalize",requested_clips:"clip-count",clip_duration_target:"duration"};
   function readSettings(){
     const values={};
     for(const [key,id] of Object.entries(controls)){
@@ -25,6 +26,7 @@ const ClipStudio = (() => {
       else el(id).value=value;
     }
     el("project-layout").dispatchEvent(new Event("change"));
+    el("keep-whole").dispatchEvent(new Event("change"));
     el("project-title").focus();
   }
   function button(text,action){
@@ -62,7 +64,11 @@ const ClipStudio = (() => {
       }
     }
     for(const id of ["project-file","lower-file","project-layout"])el(id).addEventListener("change",preview);
-    el("project-form").addEventListener("reset",()=>setTimeout(preview,0));
+    const whole=el("keep-whole");
+    const syncWhole=()=>{if(whole.checked)el("clip-count").value=1;
+      el("clip-count").disabled=el("duration").disabled=whole.checked};
+    whole.onchange=syncWhole;
+    el("project-form").addEventListener("reset",()=>setTimeout(()=>{preview();syncWhole()},0));
     window.addEventListener("pagehide",release);
   }
   let revision=0;

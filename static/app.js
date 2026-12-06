@@ -448,12 +448,15 @@ const Rabbit = (() => {
       }
     }
     function syncLayout(){
-      const split=layout.value==="split";
+      const split=["split","broll"].includes(layout.value);
+      const broll=layout.value==="broll";
       el("lower-field").hidden=!split;
       if(el("webcam-field"))el("webcam-field").hidden=layout.value!=="gameplay";
       lowerInput.required=split;
       lowerInput.disabled=!split;
-      el("layout-hint").textContent=split
+      const mediaLabel=document.querySelector('label[for="lower-file"]');
+      if(mediaLabel)mediaLabel.textContent=broll?"Vídeo ou imagem de apoio":"Vídeo ou imagem para a parte de baixo";
+      el("layout-hint").textContent=broll?"A mídia aparece em tela cheia por até quatro segundos durante o corte, mantendo o áudio original.":split
         ?"O vídeo principal ocupa os 45% superiores. A mídia escolhida preenche a parte de baixo."
         :layout.value==="gameplay"?"A webcam ocupa a parte superior e o jogo fica embaixo. Se a detecção automática for incerta, o editor preserva a tela inteira.": "O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.";
     }
@@ -464,9 +467,10 @@ const Rabbit = (() => {
       const file=el("project-file").files[0];
       try{
         checkSourceFile(file);
-        const lower=layout?.value==="split"?lowerInput.files[0]:null;
+        const needsMedia=["split","broll"].includes(layout?.value);
+        const lower=needsMedia?lowerInput.files[0]:null;
         const lowerTypes={"video/mp4":"mp4","image/jpeg":"jpg","image/png":"png","image/webp":"webp"};
-        if(layout?.value==="split" && (!lower || !lowerTypes[lower.type] || lower.size<1 || lower.size>uploadLimits.max_bytes)){
+        if(needsMedia && (!lower || !lowerTypes[lower.type] || lower.size<1 || lower.size>uploadLimits.max_bytes)){
           throw Error("Selecione uma imagem JPG, PNG ou WebP ou um vídeo MP4 de até "+maxUploadLabel()+".");
         }
         feedback("upload-message","Criando projeto protegido...");

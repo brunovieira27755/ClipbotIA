@@ -178,7 +178,12 @@ def process(job):
                 selected=saved_plan["approved"]
                 director=selected[0]["director"]
             else:
-                selected=select_contextual_clips(segments,length,count,target,brief=brief)
+                if settings.get("keep_whole"):
+                    if not 70<=length<=90:raise EditFailure("whole_duration")
+                    selected=studio.whole_clip(segments,length)
+                else:
+                    try:selected=select_contextual_clips(segments,length,count,target,brief=brief)
+                    except RuntimeError as err:raise EditFailure("dialogue") from err
                 selected,director=studio.direct(selected,segments,settings,feedback)
                 if settings.get("review_first"):
                     candidates=[{k:v for k,v in clip.items() if k in ("start","end","text","reason","gpt_editorial_note")}

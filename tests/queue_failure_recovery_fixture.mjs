@@ -168,6 +168,7 @@ assert.equal((await one("select count(*)::int n from studio_social_posts where s
 assert.equal((await one("select count(*)::int n from studio_social_posts where status='unconfirmed'")).n,1);
 console.log('PASS account-scoped publication, explicit destinations, deduplication, worker claim and disconnect.');
 await db.exec(readFileSync('sql/clipbot_plan_review.sql','utf8'));
+await db.exec(readFileSync('sql/clipbot_editor_messages.sql','utf8'));
 await add(60,'processing',2);
 const hold=i=>db.query("select studio_hold_for_review($1,$2,$3)",[jid(i),JSON.stringify([{start:0,end:80},{start:80,end:160}]),"[]"]);
 await hold(60);

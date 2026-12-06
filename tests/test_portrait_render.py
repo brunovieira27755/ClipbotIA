@@ -12,7 +12,6 @@ from worker.editorial import render_clip
 class PortraitRenderTests(unittest.TestCase):
     def test_paid_studio_exports_gameplay_music_captions_and_source_fps(self):
         from worker import studio
-        import json
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp)
             source,music,out=[folder/p for p in ("source.mp4","music.mp3","out.mp4")]
@@ -35,6 +34,16 @@ class PortraitRenderTests(unittest.TestCase):
                        "-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","-"])
             self.assertGreater(frame[0],frame[2])
             self.assertGreater(frame[5],frame[3])
+            still=folder/"blue.png"
+            ffmpeg("-f","lavfi","-i","color=lime:s=80x80","-frames:v","1",still)
+            settings.update(layout="broll",caption="clean",opening_title=True)
+            report=studio.render(source,still,None,out,{"start":0,"end":3,"reason":"Manual"},segments,settings,
+                                 studio.probe_source(source),"local",{})
+            self.assertTrue(any(a["type"]=="broll" for a in report["actions"]))
+            self.assertEqual(len(report["sha256"]),64)
+            sample=subprocess.check_output(["ffmpeg","-v","error","-ss","1.8","-i",str(out),"-vf","crop=50:50:500:950,scale=1:1",
+                       "-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","-"])
+            self.assertGreater(sample[1],sample[2])
 
     def test_solo_and_both_split_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -10,6 +10,15 @@ from . import clean_framing, gpt_editorial_director, webcam_detector
 from .editorial import face_positions, pane_filter, validate_rendered_clip, write_camera, write_srt
 from .quality import probe_source
 from .research import ResearchEngine
+from .titles import generate_title,make_title_ass
+from .professional_audit import audit_clip
+
+
+def whole_clip(segments,length):
+    if not 70<=length<=90:
+        raise ValueError("O modo de corte pronto aceita originais de 70 a 90 segundos.")
+    return [{"start":0,"end":round(length,3),"reason":"Intervalo integral escolhido no projeto",
+             "text":" ".join(s["text"] for s in segments)[:2200]}]
 
 
 def direct(clips, segments, settings, feedback):
@@ -80,12 +89,16 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
         except webcam_detector.WebcamReviewRequired:
             layout = "screen"
             warnings.append("Webcam incerta. A gravação inteira foi preservada. Para separá-la, indique o canto da webcam em um novo projeto.")
-    height = 864 if lower or webcam else 1920
+    broll = layout=="broll" and lower is not None
+    height = 864 if (lower and not broll) or webcam else 1920
     actions = []
     if settings["caption"] == "dynamic":
         actions = visual.validate_actions(visual.plan_visual_actions(clip,segments,meta["display_width"],
                                           meta["display_height"],settings["focus"]),length)
     graph = []
+    passage = [s["text"] for s in segments if s["end"]>start and s["start"]<end]
+    title = generate_title(" ".join(passage)) or "Corte"
+    audit=audit_clip({**clip,"ai_edit_actions":actions},segments)
     with TemporaryDirectory(prefix="rabbit_studio_") as tmp:
         folder = Path(tmp)
         cmd = ["ffmpeg","-v","error","-nostdin","-y","-ss",str(start),"-threads","2","-f","mov","-i",str(source.resolve())]
@@ -107,12 +120,21 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
                 codec = {".jpg":"mjpeg",".png":"png",".webp":"webp"}[lower.suffix]
                 cmd += ["-f","image2","-c:v",codec,"-pattern_type","none","-loop","1","-framerate",fps]
             cmd += ["-threads","2","-i",str(lower.resolve())]
-            lower_plan = clean_framing.pane_plan(lower,1080,1920-height,duration=length)
-            graph.append(clean_framing.pane_filter("[1:V:0]","bottom",1080,1920-height,fps,lower_plan))
+            pane_height=1920 if broll else 1920-height
+            lower_plan = clean_framing.pane_plan(lower,1080,pane_height,duration=length)
+            graph.append(clean_framing.pane_filter("[1:V:0]","bottom",1080,pane_height,fps,lower_plan))
         graph.append(top+"[framed]")
         effects, label = visual.camera_filter("[framed]",actions if layout=="solo" else [],1080,height)
         graph.extend(effects)
-        if lower or webcam:
+        if broll:
+            cue=next((s for s in segments if start+2<=s["start"]<end-2 and
+                      any(t in s["text"].casefold() for t in settings.get("instruction","").casefold().split() if len(t)>=4)),None)
+            when=min(max(0,length-2),cue["start"]-start if cue else min(5,length/3))
+            until=min(length,when+4)
+            graph.append(label+f"[bottom]overlay=enable='between(t,{when:.3f},{until:.3f})':shortest=1[composed]")
+            label="[composed]"
+            actions.append({"type":"broll","start":round(when,3),"end":round(until,3),"reason":"Mídia de apoio escolhida no projeto"})
+        elif lower or webcam:
             graph.append(label+"[bottom]vstack=shortest=1[composed]")
             label = "[composed]"
         srt = folder/"captions.srt"
@@ -122,6 +144,9 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             filters.append("subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=18,Outline=2,MarginV=28'")
         if visual.write_highlight_ass(actions,folder/"highlights.ass"):
             filters.append("ass=highlights.ass")
+        if settings.get("opening_title") and passage:
+            make_title_ass(title,min(length,3),folder/"title.ass")
+            filters.append("ass=title.ass")
         graph.append(label+",".join(filters)+"[video]")
         audio = "[0:a:0]asetpts=PTS-STARTPTS"
         if settings["normalize_audio"]:
@@ -140,10 +165,8 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
         validate_rendered_clip(dest,length)
         with dest.open("rb") as output:
             checksum=hashlib.file_digest(output,"sha256").hexdigest()
-        passage = [s["text"] for s in segments if s["end"]>start and s["start"]<end]
-        title = " ".join((passage or ["Corte"])[0].split()[:13])[:110]
         return {"title":title,"start":start,"end":end,"reason":clip["reason"],"focus":settings["focus"],
                 "profile":settings.get("profile","Principal"),"caption":settings["caption"],
                 "layout":layout,"fps":fps,"warnings":warnings,"director":director,"notes":clip.get("gpt_editorial_note",{}),
                 "transcript":" ".join(passage)[:14000],"subtitles":srt.read_text("utf-8")[:55000],
-                "actions":actions,"research":research,"sha256":checksum}
+                "actions":actions,"research":research,"sha256":checksum,"audit":audit}

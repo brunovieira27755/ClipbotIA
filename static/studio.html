@@ -10,11 +10,12 @@
 <section class="dashboard-card"><h2>Novo projeto</h2><form id="project-form">
 <div class="field"><label for="project-title">Nome do projeto</label><input id="project-title" maxlength="160" minlength="1" required placeholder="Ex.: Podcast de terror, episódio 1"></div>
 <div class="field"><label for="project-file">Vídeo original (MP4, máximo 200 MB por arquivo)</label><input id="project-file" type="file" accept=".mp4,video/mp4" required></div>
-<div class="field"><label for="project-layout">Enquadramento</label><select id="project-layout"><option value="solo">Tela cheia · Smart Face</option><option value="split">Tela dividida · mídia na parte de baixo</option><option value="gameplay">Smart Gameplay · webcam e jogo no mesmo vídeo</option></select></div>
+<div class="field"><label for="project-layout">Enquadramento</label><select id="project-layout"><option value="solo">Tela cheia · Smart Face</option><option value="split">Tela dividida · mídia na parte de baixo</option><option value="broll">Inserir imagem ou vídeo de apoio durante a fala</option><option value="gameplay">Smart Gameplay · webcam e jogo no mesmo vídeo</option></select></div>
 <p class="mini-caption" id="layout-hint">O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.</p>
 <div class="field" id="lower-field" hidden><label for="lower-file">Vídeo ou imagem para a parte de baixo</label><input id="lower-file" type="file" accept="video/mp4,image/jpeg,image/png,image/webp" disabled><p class="mini-caption">MP4, JPG, PNG ou WebP, até 200 MB. A imagem permanece durante o corte e o vídeo curto se repete. O áudio vem do vídeo principal.</p></div>
 <div class="field" id="webcam-field" hidden><label for="webcam">Posição da webcam na gravação</label><select id="webcam"><option value="auto">Detectar automaticamente</option><option value="tl">Superior esquerda</option><option value="tr">Superior direita</option><option value="bl">Inferior esquerda</option><option value="br">Inferior direita</option></select></div>
 <div id="studio-preview" aria-label="Prévia dos arquivos selecionados" hidden></div>
+<label class="studio-check"><input type="checkbox" id="keep-whole">Meu vídeo já é um corte de 70 a 90 segundos. Manter a duração inteira.</label>
 <div class="studio-fields"><div class="field"><label for="clip-count">Máximo de cortes</label><input id="clip-count" type="number" value="1" min="1" max="10" required></div>
 <div class="field"><label for="duration">Duração desejada</label><select id="duration"><option value="70">1 min 10 s</option><option value="80" selected>1 min 20 s</option><option value="90">1 min 30 s</option></select></div>
 <div class="field"><label for="focus">Tipo de conteúdo</label><select id="focus"><option value="auto">Automático</option><option value="podcast">Podcast ou entrevista</option><option value="gameplay">Gameplay</option><option value="humor">Humor</option><option value="suspense">Terror e suspense</option><option value="educativo">Educativo</option></select></div>
@@ -24,6 +25,7 @@
 <div class="field"><label for="editor-profile">Perfil editorial</label><input id="editor-profile" maxlength="64" value="Principal" required><small>Avaliações e preferências de legenda são aprendidas por perfil e tipo de conteúdo.</small></div>
 <div class="field"><label for="music">Trilha sonora opcional (MP3, até 32 MB)</label><input type="file" id="music" accept=".mp3,audio/mpeg"><small>Use uma faixa que você tenha direito de publicar.</small></div>
 <label class="studio-check"><input type="checkbox" id="normalize" checked>Equilibrar o volume da voz</label>
+<label class="studio-check"><input type="checkbox" id="opening-title">Abrir com um título retirado da fala</label>
 <label class="studio-check"><input type="checkbox" id="research">Pesquisar referências na Wikipédia e no Wikimedia Commons usando palavras do projeto</label></details>
 <label class="studio-check"><input id="review-first" type="checkbox">Revisar os trechos escolhidos antes de gerar os vídeos. Você terá 48 horas para aprovar ou cancelar e liberar os minutos reservados.</label>
 <label class="studio-check" id="auto-post-field" hidden><input id="auto-post" type="checkbox">Publicar automaticamente os cortes finalizados deste projeto em <span id="social-destination"></span></label>

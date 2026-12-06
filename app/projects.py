@@ -53,8 +53,10 @@ def customer(auth):
 
 class StudioSettings(BaseModel):
     review_first:bool=False
+    keep_whole:bool=False
+    opening_title:bool=False
     publication_connection:uuid.UUID|None=None
-    layout:Literal["solo","split","gameplay"]="solo"
+    layout:Literal["solo","split","gameplay","broll"]="solo"
     webcam:Literal["auto","tl","tr","bl","br"]="auto"
     focus:Literal["auto","podcast","humor","suspense","gameplay","educativo"]="auto"
     profile:str=Field(default="Principal",min_length=1,max_length=64)
@@ -91,7 +93,7 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/source.mp4'
     if data.lower_size_bytes is not None and not data.lower_media_ext:
         raise HTTPException(422,"Selecione o tipo da mídia inferior")
-    if data.studio_settings and (data.studio_settings.layout=="split") != bool(data.lower_media_ext):
+    if data.studio_settings and (data.studio_settings.layout in ("split","broll")) != bool(data.lower_media_ext):
         raise HTTPException(422,"O enquadramento e a mídia inferior precisam corresponder")
     if data.studio_settings and data.studio_settings.publication_connection:
         saved=service("/rest/v1/studio_social_connections",{"select":"id","user_id":"eq."+user["id"],
