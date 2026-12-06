@@ -10,6 +10,32 @@ from worker.editorial import render_clip
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe") and importlib.util.find_spec("cv2"),
                      "requires render worker dependencies")
 class PortraitRenderTests(unittest.TestCase):
+    def test_paid_studio_exports_gameplay_music_captions_and_source_fps(self):
+        from worker import studio
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            source,music,out=[folder/p for p in ("source.mp4","music.mp3","out.mp4")]
+            def ffmpeg(*args):
+                subprocess.run(["ffmpeg","-v","error","-y",*map(str,args)],check=True,timeout=40)
+            ffmpeg("-f","lavfi","-i","color=blue:s=640x360:r=24","-f","lavfi","-i","sine=frequency=520",
+                   "-vf","drawbox=x=0:y=0:w=204:h=126:color=red:t=fill","-t","4","-c:v","libx264","-c:a","aac",source)
+            ffmpeg("-f","lavfi","-i","sine=frequency=180","-t","1",music)
+            settings={"webcam":"tl","focus":"gameplay","layout":"gameplay","caption":"dynamic","normalize_audio":True}
+            words=[{"start":i/2,"end":(i+1)/2,"text":s} for i,s in enumerate("Como foi a grande final ?".split())]
+            segments=[{"start":0,"end":3,"text":"Como foi a grande final?","words":words}]
+            report=studio.render(source,None,music,out,{"start":0,"end":3,"reason":"Pergunta"},segments,settings,
+                                 studio.probe_source(source),"local",{})
+            self.assertEqual(report["layout"],"gameplay")
+            self.assertIn("00:00:02,000",report["subtitles"])
+            video=studio.probe_source(out)
+            self.assertEqual((video["display_width"],video["display_height"],video["fps_ratio"]),(1080,1920,"24/1"))
+            self.assertTrue(video["audio_present"])
+            frame=subprocess.check_output(["ffmpeg","-v","error","-ss","1","-i",str(out),"-vf","scale=1:2",
+                       "-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","-"])
+            self.assertGreater(frame[0],frame[2])
+            self.assertGreater(frame[5],frame[3])
+
     def test_solo_and_both_split_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

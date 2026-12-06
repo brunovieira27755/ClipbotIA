@@ -24,6 +24,7 @@ jobs:
         run: |
           node --check static/app.js
           node --check static/chat.js
+          node --check static/studio.js
           node --check static/recovery.js
           node --test tests/asaas_checkout_browser.test.cjs
           node --test tests/admin_browser.test.cjs

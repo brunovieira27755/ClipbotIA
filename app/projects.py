@@ -51,11 +51,26 @@ def customer(auth):
         raise HTTPException(403,"Assinatura ativa necessária")
     return user,account
 
+class StudioSettings(BaseModel):
+    publication_connection:uuid.UUID|None=None
+    layout:Literal["solo","split","gameplay"]="solo"
+    webcam:Literal["auto","tl","tr","bl","br"]="auto"
+    focus:Literal["auto","podcast","humor","suspense","gameplay","educativo"]="auto"
+    profile:str=Field(default="Principal",min_length=1,max_length=64)
+    caption:Literal["adaptive","classic","dynamic","clean"]="adaptive"
+    instruction:str=Field(default="",max_length=500)
+    research:bool=False
+    normalize_audio:bool=True
+    requested_clips:StrictInt=Field(default=1,ge=1,le=10)
+    clip_duration_target:StrictInt=Field(default=80,ge=70,le=90)
+
 class NewProject(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     source_size_bytes:StrictInt|None=None
     lower_media_ext:Literal["mp4","jpg","png","webp"]|None=None
     lower_size_bytes:StrictInt|None=Field(default=None,gt=0,le=MAX_SOURCE_BYTES)
+    studio_settings:StudioSettings|None=None
+    music_bytes:StrictInt|None=Field(default=None,gt=0,le=32000000)
 
 class UploadedSource(BaseModel):
     source_size_bytes:StrictInt|None=None
@@ -64,7 +79,7 @@ class UploadedSource(BaseModel):
 @router.get("/api/projects")
 def list_projects(authorization:str|None=Header(default=None)):
     user,account=customer(authorization)
-    rows=service("/rest/v1/projects",{"select":"id,title,status,created_at,updated_at,lower_media_ext","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
+    rows=service("/rest/v1/projects",{"select":"id,title,status,created_at,updated_at,lower_media_ext,studio_settings","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
     return {"projects":rows,"worker_online":worker_available(),"upload_limits":source_upload_limits()}
 
 @router.post("/api/projects",status_code=201)
@@ -75,7 +90,14 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/source.mp4'
     if data.lower_size_bytes is not None and not data.lower_media_ext:
         raise HTTPException(422,"Selecione o tipo da mídia inferior")
+    if data.studio_settings and (data.studio_settings.layout=="split") != bool(data.lower_media_ext):
+        raise HTTPException(422,"O enquadramento e a mídia inferior precisam corresponder")
+    if data.studio_settings and data.studio_settings.publication_connection:
+        saved=service("/rest/v1/studio_social_connections",{"select":"id","user_id":"eq."+user["id"],
+                      "id":"eq."+str(data.studio_settings.publication_connection)})
+        if not saved:raise HTTPException(409,"A conexão social mudou. Confira as redes antes de publicar.")
     service("/rest/v1/projects",payload={"id":pid,"title":data.title.strip(),"user_id":user["id"],"status":"draft","source_path":path,"lower_media_ext":data.lower_media_ext,
+            "studio_settings":data.studio_settings.model_dump(mode="json") if data.studio_settings else None,"music_bytes":data.music_bytes,
             "source_size_bytes":data.source_size_bytes,"lower_size_bytes":data.lower_size_bytes},method="POST")
     def upload_parts(bucket,key,size):
         return [{"url":f"{SUPA}/storage/v1/object/{b}/{k}","size":n}
@@ -88,14 +110,14 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
         lower_parts=upload_parts("project-lower-media",lower_path,data.lower_size_bytes)
     return {"id":pid,"status":"draft","source_path":path,**source_upload_limits(),
             "source_parts":upload_parts("videos-originais",path,data.source_size_bytes),"lower_parts":lower_parts,
-            "lower_storage_url":lower_url,
+            "lower_storage_url":lower_url,"music_url":f"{SUPA}/storage/v1/object/project-soundtracks/{user['id']}/{pid}/music.mp3" if data.music_bytes else None,
             "storage_url":SUPA+"/storage/v1/object/videos-originais/"+path}
 
 @router.post("/api/projects/{project_id}/upload-complete")
 def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=None),
                   data:UploadedSource|None=None):
     user,_=customer(authorization)
-    rows=service("/rest/v1/projects",{"select":"id,status,source_path,lower_media_ext,source_size_bytes,lower_size_bytes","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
+    rows=service("/rest/v1/projects",{"select":"id,status,source_path,lower_media_ext,source_size_bytes,lower_size_bytes,music_bytes","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Projeto não encontrado")
     project=rows[0]
     if project["status"]=="uploaded":
@@ -117,6 +139,8 @@ def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=Non
     validate_source_size(size)
     if data is not None and data.source_size_bytes is not None and data.source_size_bytes!=size:
         raise HTTPException(422,"O vídeo recebido tem um tamanho diferente do arquivo selecionado")
+    if project.get("music_bytes"):
+        stored_size("project-soundtracks",f'{user["id"]}/{project_id}/music.mp3',project["music_bytes"])
     ext=project.get("lower_media_ext")
     if ext:
         lower_size=stored_size("project-lower-media",f'{user["id"]}/{project_id}/bottom.{ext}',project.get("lower_size_bytes"))
@@ -147,7 +171,7 @@ def worker_available():
         return False
 
 class QueueJob(BaseModel):
-    requested_clips:int=Field(ge=1,le=3)
+    requested_clips:int=Field(ge=1,le=10)
     clip_duration_target:int=Field(ge=70,le=90)
 
 @router.post("/api/projects/{project_id}/queue")
@@ -169,7 +193,7 @@ def enqueue(project_id:uuid.UUID,data:QueueJob,authorization:str|None=Header(def
 @router.get("/api/jobs")
 def jobs(authorization:str|None=Header(default=None)):
     user,_=customer(authorization)
-    rows=service("/rest/v1/edit_jobs",{"select":"id,project_id,status,progress,error_message,created_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
+    rows=service("/rest/v1/edit_jobs",{"select":"id,project_id,status,progress,requested_clips,error_message,created_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
     return {"jobs":rows}
 
 @router.get("/api/outputs")
@@ -177,6 +201,32 @@ def outputs(authorization:str|None=Header(default=None)):
     user,_=customer(authorization)
     rows=service("/rest/v1/video_outputs",{"select":"id,project_id,job_id,duration_seconds,created_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
     return {"outputs":rows}
+
+@router.get("/api/outputs/{output_id}/review")
+def review(output_id:uuid.UUID,authorization:str|None=Header(default=None)):
+    user,_=customer(authorization)
+    rows=service("/rest/v1/video_outputs",{"select":"editorial_report,editorial_feedback",
+                 "id":"eq."+str(output_id),"user_id":"eq."+user["id"]})
+    if len(rows)!=1:raise HTTPException(404,"Corte não encontrado")
+    return rows[0]
+
+class Feedback(BaseModel):
+    narrative:StrictInt=Field(ge=1,le=5)
+    framing:StrictInt=Field(ge=1,le=5)
+    audio:StrictInt=Field(ge=1,le=5)
+    captions:StrictInt=Field(ge=1,le=5)
+    quality:StrictInt=Field(ge=1,le=5)
+    creativity:StrictInt=Field(ge=1,le=5)
+    correction:str=Field(default="",max_length=500)
+    next_caption:Literal["","classic","dynamic","clean"]=""
+
+@router.put("/api/outputs/{output_id}/feedback")
+def save_feedback(output_id:uuid.UUID,data:Feedback,authorization:str|None=Header(default=None)):
+    user,_=customer(authorization)
+    rows=service("/rest/v1/video_outputs",{"select":"id","id":"eq."+str(output_id),"user_id":"eq."+user["id"]},
+                 {"editorial_feedback":data.model_dump()},"PATCH")
+    if len(rows)!=1:raise HTTPException(404,"Corte não encontrado")
+    return {"saved":True}
 
 @router.get("/api/outputs/{output_id}/download")
 def download(output_id:uuid.UUID,authorization:str|None=Header(default=None)):

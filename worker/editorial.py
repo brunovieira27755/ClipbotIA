@@ -17,6 +17,7 @@ from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from .framing import face_positions, write_camera
+from .dialogue import norm, signals
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
@@ -43,7 +44,7 @@ def transcribe(source: Path, model_name: str = "base"):
     model = WhisperModel(model_name, device="cpu", compute_type="int8",
                          cpu_threads=max(1, min(os.cpu_count() or 2, 4)))
     segments, info = model.transcribe(str(source), beam_size=3,
-                                     vad_filter=True, language="pt")
+                                     vad_filter=True, word_timestamps=True, language="pt")
     output = []
     for seg in segments:
         if math.isfinite(seg.start) and math.isfinite(seg.end) and seg.end > seg.start:
@@ -51,7 +52,9 @@ def transcribe(source: Path, model_name: str = "base"):
             if clean:
                 output.append({"start":round(float(seg.start), 3),
                                "end":round(float(seg.end), 3),
-                               "text":clean[:900]})
+                               "text":clean[:900], "words":[
+                                   {"start":w.start,"end":w.end,"text":w.word.strip()}
+                                   for w in (getattr(seg,"words",None) or []) if w.end>w.start]})
         if len(output) >= 5000:
             break
     if not output:
@@ -59,7 +62,7 @@ def transcribe(source: Path, model_name: str = "base"):
     return output
 
 
-def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=False):
+def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=False, brief=""):
     """Select complete transcript-grounded windows of 70–90 seconds.
 
     No arbitrary padding to meet billing/user clip quotas, no fragments ending
@@ -67,7 +70,7 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
     heuristic selection unless optional GPT ranking is enabled. GPT only orders
     prevalidated windows; it cannot supply timestamps or alter the media.
     """
-    count = max(1, min(int(count), 3))
+    count = max(1, min(int(count), 10))
     target = max(MIN_SECONDS, min(int(target), MAX_SECONDS))
     valid = sorted((s for s in segments
                     if isinstance(s.get("start"), (int, float))
@@ -78,6 +81,8 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
                    key=lambda s: s["start"])
     if not valid:
         raise RuntimeError("Transcrição vazia ou inválida: não gerar corte aleatório")
+    cues = [signals(s["text"]) for s in valid]
+    terms = set(re.findall(r"\b\w{4,}\b",norm(brief))) - {"cortes","corte","video","sobre","parte","quero","fazer","falas","favor","para","mais","completo"}
     candidates = []
     for i, first in enumerate(valid):
         # Do not begin by cutting off a sentence mid-segment.
@@ -105,11 +110,17 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
             cue = sum(weight for word,weight in KEYWORDS.items()
                       if re.search(r"\b"+re.escape(word)+r"\b",full,re.I))
             length_penalty = abs(target-length)*0.15
-            score = round(min(100, 25 + cue*1.7 + coverage/length*35
-                                   -length_penalty),2)
+            opening, closing = cues[i], cues[j]
+            exchange = opening["question"] and any(c["answer"] for c in cues[i+1:j+1])
+            outcome = opening["setup"] and any(c["outcome"] for c in cues[i+1:j+1])
+            relevance = len(terms.intersection(norm(full).split())) if terms else 0
+            score = round(25 + cue*1.7 + coverage/length*35 - length_penalty
+                          + 8*exchange + 9*outcome + 4*closing["conclusion"]
+                          - 6*closing["question"] + min(18, 5*relevance), 2)
             candidates.append({
                 "start":round(start,3),"end":round(end,3),"score":score,
-                "reason":"Janela de diálogo com início/fim em fronteiras de fala",
+                "reason":("Pergunta seguida de resposta" if exchange else "Preparação e desfecho" if outcome
+                          else "Trecho contínuo com início e fim nas falas"),
                 "text":_excerpt(full, 2200),
                 "confidence":"heuristic_requires_review",
             })
