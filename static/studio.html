@@ -6,6 +6,7 @@
 
 
 <div id="studio-status" class="status" role="status">Verificando assinatura e disponibilidade...</div>
+<button class="btn ghost sm" id="revoke-expired" hidden>Remover minha conexão de publicação</button>
 <section class="dashboard-card"><h2>Novo projeto</h2><form id="project-form">
 <div class="field"><label for="project-title">Nome do projeto</label><input id="project-title" maxlength="160" minlength="1" required placeholder="Ex.: Podcast de terror, episódio 1"></div>
 <div class="field"><label for="project-file">Vídeo original (MP4, máximo 200 MB por arquivo)</label><input id="project-file" type="file" accept=".mp4,video/mp4" required></div>
@@ -24,7 +25,8 @@
 <div class="field"><label for="music">Trilha sonora opcional (MP3, até 32 MB)</label><input type="file" id="music" accept=".mp3,audio/mpeg"><small>Use uma faixa que você tenha direito de publicar.</small></div>
 <label class="studio-check"><input type="checkbox" id="normalize" checked>Equilibrar o volume da voz</label>
 <label class="studio-check"><input type="checkbox" id="research">Pesquisar referências na Wikipédia e no Wikimedia Commons usando palavras do projeto</label></details>
-<label class="studio-check" id="auto-post-field" hidden><input id="auto-post" type="checkbox">Publicar automaticamente todos os cortes deste projeto ao terminar em <span id="social-destination"></span></label>
+<label class="studio-check"><input id="review-first" type="checkbox">Revisar os trechos escolhidos antes de gerar os vídeos. Você terá 48 horas para aprovar ou cancelar e liberar os minutos reservados.</label>
+<label class="studio-check" id="auto-post-field" hidden><input id="auto-post" type="checkbox">Publicar automaticamente os cortes finalizados deste projeto em <span id="social-destination"></span></label>
 <button class="btn primary" type="submit" id="upload-btn">Enviar vídeo com segurança</button></form>
 <div class="feedback" id="upload-message" hidden role="status"></div>
 <p class="mini-caption">O envio não cobra minutos. A duração do vídeo será validada pelo worker antes de reservar créditos. Depois do envio, clique em Gerar cortes com IA. A quantidade entregue depende das falas completas que o editor encontrar.</p></section>

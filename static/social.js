@@ -6,7 +6,7 @@ const ClipSocial=(()=>{
   const data=(method,body)=>({method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const message=text=>{el("social-message").textContent=text};
   const send=(url,opts)=>Rabbit.request("/api/social/"+url,opts);
-  function namesFor(c){return c.networks.map(n=>names[n]+" · "+c.accounts[n]).join(", ")}
+  function namesFor(c){return c.networks.map(n=>names[n]+" · "+c.accounts[n].label).join(", ")}
   function picked(){return el("auto-post").checked && saved?saved.id:null}
   function configureChoices(){
     const choice=profiles.find(p=>p.profile===el("social-profile").value);
@@ -14,7 +14,7 @@ const ClipSocial=(()=>{
     for(const [network,account] of Object.entries(choice?.accounts||{})){
       const label=document.createElement("label"),input=document.createElement("input");
       input.type="checkbox";input.value=network;label.className="studio-check";
-      label.append(input, names[network]+" · "+account);list.append(label);
+      label.append(input, names[network]+" · "+(choice.labels?.[network]||account));list.append(label);
     }
   }
   async function refresh(){
@@ -72,6 +72,13 @@ const ClipSocial=(()=>{
     window.addEventListener("pagehide",()=>clearTimeout(timer),{once:true});
     try{await refresh();await queue()}catch(e){message(e.message)}
   }
+  function allowRevoke(){
+    const btn=el("revoke-expired");
+    btn.hidden=false;
+    btn.onclick=async()=>{btn.disabled=true;
+      try{await send("connection",{method:"DELETE"});btn.textContent="Conexão removida"}
+      catch(e){btn.textContent=e.message;btn.disabled=false}};
+  }
   function schedule(output,body){
     if(!saved)return;
     const form=document.createElement("form"),label=document.createElement("label"),input=document.createElement("input");
@@ -86,5 +93,5 @@ const ClipSocial=(()=>{
       catch(err){status.textContent=err.message;submit.disabled=false}
     };body.append(form);
   }
-  return {setup,picked,schedule};
+  return {setup,picked,schedule,allowRevoke};
 })();

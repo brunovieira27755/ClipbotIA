@@ -1,5 +1,6 @@
 """Cloud adapter for the ClipBot desktop editorial tools."""
 import re
+import hashlib
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -132,15 +133,17 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
         else:
             graph.append(audio+"[audio]")
         cmd += ["-filter_complex_threads","2","-filter_complex",";".join(graph),"-map","[video]","-map","[audio]",
-                "-t",str(length),"-c:v","libx264","-threads:v","2","-preset","veryfast","-crf","19",
+                "-t",str(length),"-r:v",fps,"-fps_mode:v","cfr","-c:v","libx264","-threads:v","2","-preset","veryfast","-crf","19",
                 "-maxrate","3800k","-bufsize","7600k","-pix_fmt","yuv420p","-c:a","aac","-ar","48000",
                 "-b:a","192k","-movflags","+faststart",str(dest.resolve())]
         subprocess.run(cmd,cwd=folder,capture_output=True,check=True,timeout=1800)
         validate_rendered_clip(dest,length)
+        with dest.open("rb") as output:
+            checksum=hashlib.file_digest(output,"sha256").hexdigest()
         passage = [s["text"] for s in segments if s["end"]>start and s["start"]<end]
         title = " ".join((passage or ["Corte"])[0].split()[:13])[:110]
         return {"title":title,"start":start,"end":end,"reason":clip["reason"],"focus":settings["focus"],
                 "profile":settings.get("profile","Principal"),"caption":settings["caption"],
                 "layout":layout,"fps":fps,"warnings":warnings,"director":director,"notes":clip.get("gpt_editorial_note",{}),
                 "transcript":" ".join(passage)[:14000],"subtitles":srt.read_text("utf-8")[:55000],
-                "actions":actions,"research":research}
+                "actions":actions,"research":research,"sha256":checksum}

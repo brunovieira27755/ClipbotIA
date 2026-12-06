@@ -38,7 +38,7 @@ def record_failure(job,err):
 
 
 def recover_jobs():
-    for name in ("fail_stale_edit_jobs","repair_editorial_job_refunds"):
+    for name in ("fail_stale_edit_jobs","repair_editorial_job_refunds","studio_expire_plans"):
         try:
             count=rpc(name,{})
             if count: print(name,count,flush=True)
@@ -136,9 +136,16 @@ def process(job):
             download_storage(f"{uid}/{job['project_id']}/music.mp3",music_file,"project-soundtracks",projects[0]["music_bytes"])
         length=duration(source_file)
         minutes=math.ceil(length/60*100)/100
-        # DB row lock and atomic reservation prevent negative wallet.
+        saved_plan=None
+        if settings and settings.get("review_first"):
+            rows=table("studio_edit_plans",{"select":"approved,transcript","user_id":"eq."+uid,"job_id":"eq."+jid})
+            saved_plan=rows[0] if rows else None
+        # On approval the original reservation pays for the same job.
         try:
-            rpc("reserve_job_minutes",{"p_job_id":jid,"p_minutes":minutes})
+            if saved_plan:
+                if not rpc("studio_resume_plan",{"p_job":jid}):raise EditFailure("credits")
+            else:
+                rpc("reserve_job_minutes",{"p_job_id":jid,"p_minutes":minutes})
         except HTTPError as err:
             if err.code==400:
                 try:
@@ -155,7 +162,7 @@ def process(job):
         count=max(1,min(int(job.get("requested_clips") or 1),10))
         target=max(70,min(int(job.get("clip_duration_target") or 80),90))
         update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":15})
-        segments=transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
+        segments=saved_plan["transcript"] if saved_plan else transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
         update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":35})
         if settings:
             from . import studio
@@ -167,8 +174,18 @@ def process(job):
             if settings["caption"]=="adaptive":
                 settings["caption"]=next((f["next_caption"] for f in feedback if f.get("next_caption")),"dynamic")
             brief=" ".join([settings["instruction"],settings["focus"]])
-            selected=select_contextual_clips(segments,length,count,target,brief=brief)
-            selected,director=studio.direct(selected,segments,settings,feedback)
+            if saved_plan:
+                selected=saved_plan["approved"]
+                director=selected[0]["director"]
+            else:
+                selected=select_contextual_clips(segments,length,count,target,brief=brief)
+                selected,director=studio.direct(selected,segments,settings,feedback)
+                if settings.get("review_first"):
+                    candidates=[{k:v for k,v in clip.items() if k in ("start","end","text","reason","gpt_editorial_note")}
+                                | {"director":director} for clip in selected]
+                    transcript=[s for s in segments if any(s["end"]>c["start"] and s["start"]<c["end"] for c in selected)]
+                    rpc("studio_hold_for_review",{"p_job":jid,"p_candidates":candidates,"p_segments":transcript})
+                    return
             research=studio.research_sources(settings,segments,Path(tmp)/"research")
             meta=studio.probe_source(source_file)
         else:

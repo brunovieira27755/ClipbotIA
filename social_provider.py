@@ -34,14 +34,16 @@ def profiles(key):
     result=[]
     for profile in data.get("profiles",[]):
         accounts={}
+        labels={}
         for network,account in (profile.get("social_accounts") or {}).items():
             if network not in NETWORKS or not account:continue
             if isinstance(account,dict):
-                account=account.get("username") or account.get("handle") or account.get("display_name")
+                labels[network]=str(account.get("handle") or account.get("display_name") or account.get("username") or "")[:140]
+                account=account.get("username") or account.get("handle")
             if isinstance(account,str) and account.strip():
                 accounts[network]=account.strip()[:140]
         if accounts and profile.get("username"):
-            result.append({"profile":profile["username"],"accounts":accounts})
+            result.append({"profile":profile["username"],"accounts":accounts,"labels":labels})
     return result
 
 

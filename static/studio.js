@@ -2,12 +2,12 @@ const ClipStudio = (() => {
   const el = id => document.getElementById(id);
   const layouts = {solo:"Smart Face", split:"Tela dividida", gameplay:"Smart Gameplay", screen:"Tela inteira"};
   const states = {draft:"Envio pendente",uploaded:"Pronto para editar",queued:"Na fila",claimed:"Preparando",
-    processing:"Em edição",completed:"Concluído",partial:"Parcial",failed:"Falhou",cancelled:"Cancelado"};
+    processing:"Em edição",awaiting_review:"Aguardando sua aprovação",completed:"Concluído",partial:"Parcial",failed:"Falhou",cancelled:"Cancelado"};
   const ratings = {narrative:"Narrativa",framing:"Enquadramento",audio:"Áudio",captions:"Legendas",quality:"Qualidade técnica",creativity:"Criatividade"};
   const fallback = {layout:"solo",webcam:"auto",focus:"auto",profile:"Principal",caption:"adaptive",instruction:"",normalize_audio:true,
-    research:false,requested_clips:1,clip_duration_target:80};
+    research:false,review_first:false,requested_clips:1,clip_duration_target:80};
   const controls = {layout:"project-layout",webcam:"webcam",focus:"focus",profile:"editor-profile",caption:"caption",instruction:"instruction",
-    research:"research",normalize_audio:"normalize",requested_clips:"clip-count",clip_duration_target:"duration"};
+    research:"research",review_first:"review-first",normalize_audio:"normalize",requested_clips:"clip-count",clip_duration_target:"duration"};
   function readSettings(){
     const values={};
     for(const [key,id] of Object.entries(controls)){
@@ -66,6 +66,29 @@ const ClipStudio = (() => {
     window.addEventListener("pagehide",release);
   }
   let revision=0;
+  async function openPlan(job,request,refresh){
+    const turn=++revision,section=el("review-panel"),body=el("review-body");
+    section.hidden=false;section.scrollIntoView({block:"start"});body.textContent="Carregando o plano…";
+    try{
+      const url="/api/jobs/"+job.id+"/plan",plan=await request(url);
+      if(turn!==revision)return;
+      body.replaceChildren(node("h3","Escolha os trechos para renderizar"));
+      const choices=[];
+      for(const clip of plan.candidates){
+        const label=node("label","");label.className="studio-check";const input=node("input","");
+        input.type="checkbox";input.checked=true;choices.push(input);
+        label.append(input,stamp(clip.start)+"–"+stamp(clip.end)+" · "+clip.reason);body.append(label,node("p",clip.text));
+      }
+      const status=node("p","");status.setAttribute("role","status");
+      const apply=async selected=>{ok.disabled=true;cancel.disabled=true;
+        try{await request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({choices:selected})});
+          body.replaceChildren(node("p",selected?"Trechos aprovados para renderização.":"Plano cancelado. Reserva liberada."));await refresh()}
+        catch(e){status.textContent=e.message;ok.disabled=false;cancel.disabled=false}};
+      const ok=button("Aprovar e gerar MP4",()=>{const picked=choices.flatMap((c,i)=>c.checked?[i]:[]);
+        if(picked.length)apply(picked);else status.textContent="Selecione pelo menos um trecho."});
+      const cancel=button("Descartar plano e liberar minutos",()=>apply(null));body.append(ok,cancel,status);
+    }catch(e){if(turn===revision)body.textContent=e.message}
+  }
   async function openOutput(item,request){
     const turn=++revision, section=el("review-panel"),body=el("review-body");
     section.hidden=false;section.scrollIntoView({block:"start"});body.textContent="Abrindo o corte…";
@@ -135,5 +158,5 @@ const ClipStudio = (() => {
       body.append(form);el("review-message").textContent="";
     }catch(e){if(turn===revision)body.textContent=e.message}
   }
-  return {readSettings,useSettings,setup,button,openOutput,states,layouts};
+  return {readSettings,useSettings,setup,button,openOutput,openPlan,states,layouts};
 })();

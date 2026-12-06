@@ -411,7 +411,7 @@ const Rabbit = (() => {
     try{
       await initConfig();
       const me=await request("/api/me");
-      if(!me.subscription_active){status.className="status danger";status.textContent="Sua assinatura não está ativa. Faça a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;return}
+      if(!me.subscription_active){status.className="status danger";status.textContent="Sua assinatura não está ativa. Faça a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;if(typeof ClipSocial!=="undefined")ClipSocial.allowRevoke();return}
       const data=await request("/api/projects");
       readUploadLimits(data.upload_limits);
       const fileLabel=document.querySelector('label[for="project-file"]');
@@ -543,7 +543,12 @@ const Rabbit = (() => {
     }
     const j=el("studio-jobs");j.replaceChildren();
     if(!jobs.jobs.length)j.textContent="Nenhum trabalho solicitado.";
-    for(const item of jobs.jobs){const line=document.createElement("div");line.className="list-item";line.textContent=(names.get(item.project_id)||"Projeto")+" · "+(ClipStudio.states[item.status]||item.status)+" · "+item.progress+"%"+(item.error_message?" · "+item.error_message:"");j.append(line)}
+    for(const item of jobs.jobs){
+      const line=document.createElement("div");line.className="list-item";
+      line.textContent=(names.get(item.project_id)||"Projeto")+" · "+(ClipStudio.states[item.status]||item.status)+" · "+item.progress+"%"+(item.error_message?" · "+item.error_message:"");
+      if(item.status==="awaiting_review")line.append(ClipStudio.button("Revisar trechos",()=>ClipStudio.openPlan(item,request,refreshStudio)));
+      j.append(line);
+    }
     const o=el("studio-outputs");o.replaceChildren();
     if(!outputs.outputs.length)o.textContent="Nenhum corte disponível.";
     for(const item of outputs.outputs){

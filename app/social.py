@@ -32,11 +32,13 @@ def profiles(data:Key,authorization:str|None=Header(default=None)):
 def connect(data:Connection,authorization:str|None=Header(default=None)):
     user,_=customer(authorization)
     profiles=available(data)
-    accounts=next((p["accounts"] for p in profiles if p["profile"]==data.profile),{})
+    match=next((p for p in profiles if p["profile"]==data.profile),{})
+    accounts=match.get("accounts",{})
     if not set(data.networks)<=accounts.keys():raise HTTPException(422,"Selecione redes conectadas a este perfil.")
     networks=list(dict.fromkeys(data.networks))
     service("/rest/v1/rpc/studio_connect_social",payload={"p_user":user["id"],"p_profile":data.profile,
-            "p_networks":networks,"p_accounts":{n:accounts[n] for n in networks},"p_key":data.key.get_secret_value().strip()},method="POST")
+            "p_networks":networks,"p_accounts":{n:{"id":accounts[n],"label":match.get("labels",{}).get(n) or accounts[n]} for n in networks},
+            "p_key":data.key.get_secret_value().strip()},method="POST")
     return {"saved":True}
 
 @router.get("/connection")

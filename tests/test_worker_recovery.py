@@ -33,7 +33,7 @@ class WorkerRecoveryTests(unittest.TestCase):
             runner.recover_jobs()
         self.assertEqual(
             [call.args for call in rpc.call_args_list],
-            [("fail_stale_edit_jobs", {}), ("repair_editorial_job_refunds", {})],
+            [("fail_stale_edit_jobs", {}), ("repair_editorial_job_refunds", {}), ("studio_expire_plans", {})],
         )
         self.assertNotIn("fixture private data", output.getvalue())
 

@@ -77,7 +77,7 @@ begin
   select decrypted_secret into strict secret_key from vault.decrypted_secrets where id=conn.vault_id;
   update public.studio_social_posts set status=case when job.status='submitted' then 'submitted' else 'sending' end,
     attempts=attempts+1,first_attempt=coalesce(first_attempt,now()),next_check=now()+interval '2 minutes' where id=job.id;
-  return jsonb_build_object('id',job.id,'status',job.status,'network',job.network,'profile',conn.profile,'key',secret_key,'account',conn.accounts->>job.network,
+  return jsonb_build_object('id',job.id,'status',job.status,'network',job.network,'profile',conn.profile,'key',secret_key,'account',conn.accounts->job.network->>'id',
     'attempt',job.attempts+1,'title',coalesce(artifact.editorial_report->>'title','Corte'),'path',artifact.storage_path);
 end $$;
 

@@ -52,6 +52,7 @@ def customer(auth):
     return user,account
 
 class StudioSettings(BaseModel):
+    review_first:bool=False
     publication_connection:uuid.UUID|None=None
     layout:Literal["solo","split","gameplay"]="solo"
     webcam:Literal["auto","tl","tr","bl","br"]="auto"
@@ -201,6 +202,25 @@ def outputs(authorization:str|None=Header(default=None)):
     user,_=customer(authorization)
     rows=service("/rest/v1/video_outputs",{"select":"id,project_id,job_id,duration_seconds,created_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
     return {"outputs":rows}
+
+class PlanDecision(BaseModel):
+    choices:list[StrictInt]|None=Field(default=None,min_length=1,max_length=10)
+
+@router.get("/api/jobs/{job_id}/plan")
+def plan(job_id:uuid.UUID,authorization:str|None=Header(default=None)):
+    user,_=customer(authorization)
+    rows=service("/rest/v1/studio_edit_plans",{"select":"candidates,expires_at",
+                 "job_id":"eq."+str(job_id),"user_id":"eq."+user["id"],"approved":"is.null"})
+    if not rows:raise HTTPException(404,"Plano indisponível")
+    return rows[0]
+
+@router.post("/api/jobs/{job_id}/plan")
+def decide(job_id:uuid.UUID,data:PlanDecision,authorization:str|None=Header(default=None)):
+    user,_=customer(authorization)
+    accepted=service("/rest/v1/rpc/studio_decide_plan",payload={"p_user":user["id"],"p_job":str(job_id),
+                     "p_choices":data.choices},method="POST")
+    if not accepted:raise HTTPException(409,"O plano expirou, mudou ou contém uma escolha inválida")
+    return {"saved":True}
 
 @router.get("/api/outputs/{output_id}/review")
 def review(output_id:uuid.UUID,authorization:str|None=Header(default=None)):
