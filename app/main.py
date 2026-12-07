@@ -283,6 +283,7 @@ def admin_approve_recurring_payment(data:AdminRecurringApproval,authorization:st
 # Routers load after verified_user() and me() are declared.
 from .abacatepay import router as abacatepay_router
 from .asaas_sandbox import router as asaas_sandbox_router
+from .asaas_live import router as asaas_live_router
 from .commerce import router as checkout_router
 from .projects import router as projects_router
 from .assistant import router as assistant_router
@@ -294,3 +295,4 @@ app.include_router(assistant_router)
 
 app.include_router(abacatepay_router)
 app.include_router(asaas_sandbox_router)
+app.include_router(asaas_live_router)
