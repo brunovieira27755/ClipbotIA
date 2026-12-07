@@ -3,26 +3,31 @@ Workers are disabled by default until a dedicated worker is configured.
 """
 import json,os,uuid
 from typing import Literal
+from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
 from urllib.parse import urlencode,quote
 from fastapi import APIRouter,Header,HTTPException
 from pydantic import BaseModel,Field,StrictInt
-from media_uploads import MAX_FILE_BYTES, PART_BUCKET, storage_objects
+from media_uploads import DEFAULT_SOURCE_BYTES, MAX_SOURCE_BYTES, MAX_LOWER_BYTES, PART_BUCKET, storage_objects
 router=APIRouter()
 MIN_SOURCE_BYTES=1024
-MAX_SOURCE_BYTES=MAX_FILE_BYTES
+PART_CHECKS=ThreadPoolExecutor(max_workers=8)
 
-def validate_source_size(size:int):
+def enabled_source_bytes():
+    return MAX_SOURCE_BYTES if os.getenv("RABBIT_LARGE_SOURCE_UPLOADS")=="1" else DEFAULT_SOURCE_BYTES
+
+def validate_source_size(size:int, maximum:int):
     if size < MIN_SOURCE_BYTES:
         raise HTTPException(422,"O arquivo MP4 precisa ter pelo menos 1.024 bytes")
-    if size > MAX_SOURCE_BYTES:
-        raise HTTPException(413,"Cada vídeo original pode ter até 200 MB")
+    if size > maximum:
+        label="2 GB" if maximum==MAX_SOURCE_BYTES else "200 MB"
+        raise HTTPException(413,f"Cada vídeo original pode ter até {label}")
 
 @router.get("/api/projects/upload-limits")
 def source_upload_limits():
     """Public preview limits so a visitor can see them before registering."""
-    return {"min_bytes":MIN_SOURCE_BYTES,"max_bytes":MAX_SOURCE_BYTES}
+    return {"min_bytes":MIN_SOURCE_BYTES,"max_bytes":enabled_source_bytes()}
 
 SUPA=os.getenv("SUPABASE_URL","https://cyijeviwqusrgpoqbugx.supabase.co").rstrip("/")
 def admin_headers():
@@ -71,13 +76,13 @@ class NewProject(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     source_size_bytes:StrictInt|None=None
     lower_media_ext:Literal["mp4","jpg","png","webp"]|None=None
-    lower_size_bytes:StrictInt|None=Field(default=None,gt=0,le=MAX_SOURCE_BYTES)
+    lower_size_bytes:StrictInt|None=Field(default=None,gt=0,le=MAX_LOWER_BYTES)
     studio_settings:StudioSettings|None=None
     music_bytes:StrictInt|None=Field(default=None,gt=0,le=32000000)
 
 class UploadedSource(BaseModel):
     source_size_bytes:StrictInt|None=None
-    lower_size_bytes:StrictInt|None=Field(default=None,gt=0,le=MAX_SOURCE_BYTES)
+    lower_size_bytes:StrictInt|None=Field(default=None,gt=0,le=MAX_LOWER_BYTES)
 
 @router.get("/api/projects")
 def list_projects(authorization:str|None=Header(default=None)):
@@ -89,7 +94,7 @@ def list_projects(authorization:str|None=Header(default=None)):
 def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     user,account=customer(authorization)
     if data.source_size_bytes is not None:
-        validate_source_size(data.source_size_bytes)
+        validate_source_size(data.source_size_bytes,enabled_source_bytes())
     pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/source.mp4'
     if data.lower_size_bytes is not None and not data.lower_media_ext:
         raise HTTPException(422,"Selecione o tipo da mídia inferior")
@@ -128,18 +133,28 @@ def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=Non
     if project["status"]!="draft":raise HTTPException(409,"Estado de projeto incompatível")
     source=project["source_path"]
     def stored_size(bucket,key,declared):
-        total=0
-        for b,k,expected in storage_objects(bucket,key,declared):
+        try:
+            parts=storage_objects(bucket,key,declared)
+        except ValueError as e:
+            raise HTTPException(422,"Tamanho declarado inválido") from e
+        def checked_part(part):
+            b,k,expected=part
             info=service(f"/storage/v1/object/info/{b}/"+quote(k,safe="/"),method="GET")
             actual=info.get("size") if isinstance(info,dict) else None
             if type(actual) is not int:
                 raise HTTPException(502,"Não foi possível verificar o tamanho do arquivo no armazenamento")
             if expected is not None and actual!=expected:
                 raise HTTPException(422,"Envio incompleto ou com tamanho incorreto")
-            total+=actual
-        return total
-    size=stored_size("videos-originais",source,project.get("source_size_bytes"))
-    validate_source_size(size)
+            return actual
+        if len(parts)<=7:
+            return sum(map(checked_part,parts))
+        # A 2 GB source has 63 metadata checks; cap concurrency and keep the
+        # ownership check and every per-part verification identical.
+        return sum(PART_CHECKS.map(checked_part,parts))
+    declared_source=project.get("source_size_bytes")
+    size=stored_size("videos-originais",source,declared_source)
+    # Disabling new large uploads does not strand previously accepted drafts.
+    validate_source_size(size,MAX_SOURCE_BYTES if declared_source is not None else DEFAULT_SOURCE_BYTES)
     if data is not None and data.source_size_bytes is not None and data.source_size_bytes!=size:
         raise HTTPException(422,"O vídeo recebido tem um tamanho diferente do arquivo selecionado")
     if project.get("music_bytes"):
@@ -147,7 +162,7 @@ def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=Non
     ext=project.get("lower_media_ext")
     if ext:
         lower_size=stored_size("project-lower-media",f'{user["id"]}/{project_id}/bottom.{ext}',project.get("lower_size_bytes"))
-        if type(lower_size) is not int or not 0 < lower_size <= MAX_SOURCE_BYTES:
+        if type(lower_size) is not int or not 0 < lower_size <= MAX_LOWER_BYTES:
             raise HTTPException(422,"Não foi possível validar o arquivo da parte inferior")
         if data and data.lower_size_bytes is not None and data.lower_size_bytes!=lower_size:
             raise HTTPException(422,"O tamanho da mídia inferior difere do arquivo selecionado")

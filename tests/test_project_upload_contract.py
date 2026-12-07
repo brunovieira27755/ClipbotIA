@@ -123,12 +123,16 @@ const nodes={};
 for(const id of ["plan-grid","upload-note","project-form","project-file","project-title","studio-status","studio-projects","studio-jobs","studio-outputs","upload-btn","upload-message"])nodes[id]=el(id);
 nodes["project-title"].value="Vídeo";
 const label=el("label"), requests=[];
-const limits={min_bytes:1024,max_bytes:200000000};
+const cap=Number(process.argv[1]), large=cap===2000000000;
+const labelPattern=large?/2 GB/:/200 MB/;
+const limits={min_bytes:1024,max_bytes:cap};
+const parts=large?Array.from({length:63},(_,i)=>({url:"https://example.invalid/part-"+i,size:i===62?16000000:32000000})):[];
+let renewals=0, rejected=false;
 const response=(data)=>({ok:true,status:200,json:async()=>data});
 const context=vm.createContext({
   URLSearchParams, location:{search:""},
   document:{addEventListener(){},getElementById:id=>nodes[id],createElement:el,querySelector:()=>label},
-  sessionStorage:{getItem:key=>key==="rabbit_session"?'{"access_token":"unit-test"}':null},
+  sessionStorage:{getItem:key=>key==="rabbit_session"?'{"access_token":"unit-test","refresh_token":"refresh-test"}':null,setItem(){}},
   fetch:async(url,opt={})=>{
     if(url==="/api/config")return response({supabase_url:"https://example.invalid",supabase_publishable_key:"unit-test"});
     if(url==="/api/plans")return response({});
@@ -139,7 +143,16 @@ const context=vm.createContext({
     if(url==="/api/projects"&&!opt.method)return response({projects:[],upload_limits:limits,worker_online:true});
     if(url==="/api/projects"&&opt.method==="POST"){
       const data=JSON.parse(opt.body);requests.push(["draft",data.source_size_bytes]);
-      return response({...limits,id:"test",storage_url:"https://example.invalid/upload"});
+      return response({...limits,id:"test",storage_url:"https://example.invalid/upload",source_parts:parts});
+    }
+    if(url.includes("grant_type=refresh_token")){
+      renewals++;return response({access_token:"new-token",refresh_token:"new-refresh"});
+    }
+    if(url.startsWith("https://example.invalid/part-")){
+      const n=Number(url.split("-").at(-1));
+      if(n===47&&!rejected){rejected=true;return {status:401,ok:false};}
+      assert.equal(opt.headers.Authorization,n>=47?"Bearer new-token":"Bearer unit-test");
+      requests.push([n,opt.body.offset,opt.body.size]);return response({});
     }
     if(url==="https://example.invalid/upload"){
       requests.push(["storage",opt.body.size]);return response({});
@@ -153,22 +166,25 @@ const context=vm.createContext({
 (async()=>{
   const js=fs.readFileSync("static/app.js","utf8");
   await vm.runInContext(js+"\nRabbit.initLanding();",context);
-  assert.match(nodes["upload-note"].textContent,/200 MB por arquivo/);
+  assert.match(nodes["upload-note"].textContent,labelPattern);
   await vm.runInContext("Rabbit.initStudio();",context);
-  assert.match(label.textContent,/200 MB por arquivo/);
+  assert.match(label.textContent,labelPattern);
   const submit=()=>nodes["project-form"].onsubmit({preventDefault(){}});
-  nodes["project-file"].files=[{name:"grande.mp4",type:"video/mp4",size:200000001}];
+  nodes["project-file"].files=[{name:"grande.mp4",type:"video/mp4",size:cap+1}];
   await submit();
   assert.equal(requests.length,0);
-  assert.match(nodes["upload-message"].textContent,/200 MB/);
+  assert.match(nodes["upload-message"].textContent,labelPattern);
   nodes["project-file"].files=[{name:"vazio.mp4",type:"video/mp4",size:0}];
   await submit();
   assert.equal(requests.length,0);
   assert.match(nodes["upload-message"].textContent,/vazio/);
-  nodes["project-file"].files=[{name:"aceito.mp4",type:"video/mp4",size:200000000}];
+  nodes["project-file"].files=[{name:"aceito.mp4",type:"video/mp4",size:cap,slice(offset,end,type){return {offset,size:end-offset,type}}}];
   await submit();
-  assert.deepEqual(requests,[["draft",200000000],["storage",200000000],["finalize",200000000]]);
+  assert.deepEqual(requests,[["draft",cap],...(large?parts.map((p,i)=>[i,i*32000000,p.size]):[["storage",cap]]),["finalize",cap]]);
+  assert.equal(renewals,large?1:0);
 })().catch(err=>{console.error(err);process.exitCode=1;});
 """
-        result = subprocess.run(["node", "-e", script], cwd=root, capture_output=True, text=True, check=False, timeout=15)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for cap in (200_000_000,2_000_000_000):
+            with self.subTest(cap=cap):
+                result = subprocess.run(["node", "-e", script, str(cap)], cwd=root, capture_output=True, text=True, check=False, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

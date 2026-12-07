@@ -1,0 +1,7 @@
+# Upload de originais de até 2 GB
+Apenas o MP4 original passa a aceitar até 2.000.000.000 bytes. A mídia complementar continua em 200 MB e o MP3 em 32 MB. Cada parte fica dentro dos 32 MB atuais; não altere o limite global de objetos nem a visibilidade dos buckets.
+
+1. Confirme capacidade de disco temporário no worker (pelo menos 2,5 GB disponíveis para o job, incluindo mídia complementar e folga) e as franquias de armazenamento/egress. O Railway Free/Trial sem volume suficiente não é adequado. No fluxo de revisão o worker pode baixar o original duas vezes, até 4 GB antes de mídia complementar ou novas tentativas. Não instale plano pago sem autorização.
+2. Aplique `sql/studio_original_2gb.sql` e publique a mesma revisão da API e do worker com `RABBIT_LARGE_SOURCE_UPLOADS` ausente. Não altere variáveis de cobrança. Verifique que o contrato público ainda retorna 200 MB.
+3. Em ambiente de testes com capacidade confirmada, ative `RABBIT_LARGE_SOURCE_UPLOADS=1` apenas na API. Em uma conta de teste, valide um arquivo pequeno e um MP4 perto do limite, interrupção/reenvio com a aba aberta, tamanho verificado de todas as partes, crédito e criação de saída. Meça tráfego e remova a mídia de teste por API de Storage após validar.
+4. Só ative a variável em produção depois da validação da capacidade e da prova de ponta a ponta. Para voltar ao limite de 200 MB, desative a variável na API. Não reverta o banco nem o worker enquanto houver rascunhos grandes aceitos.
