@@ -83,3 +83,37 @@ class AsaasLiveTests(unittest.TestCase):
         with patch.object(m,"asaas",return_value=p),patch.object(m,"db",side_effect=[[],[order],{"review":True}]) as db:
             self.assertTrue(m.handle_event({"event":"PAYMENT_RECEIVED","payment":{"id":PID}})["review"])
             self.assertEqual(db.call_args.args[0],"rpc/asaas_live_hold")
+
+    def test_missing_inline_checkout_is_verified_through_asaas_list(self):
+        p={"id":PID,"subscription":SID,"customer":USER,"billingType":"CREDIT_CARD",
+           "status":"CONFIRMED","value":100,"dueDate":"2026-12-07"}
+        sub={"id":SID,"customer":USER,"value":100,"billingType":"CREDIT_CARD","cycle":"MONTHLY","status":"ACTIVE"}
+        order={"id":ORDER,"checkout_id":CID,"amount_cents":10000,"customer_id":None}
+        event={"event":"PAYMENT_CONFIRMED","payment":{"id":PID,"checkoutSession":"untrusted"}}
+        for rows, expected in [([p],"granted"),([dict(p,customer="cus_other1")],"queued"),
+                               ([dict(p,checkoutSession="wrong_ref")],"queued"),([],"queued")]:
+            with self.subTest(expected=expected,rows=rows):
+                result={"granted":True} if expected=="granted" else {"queued":True}
+                with patch.object(m,"asaas",side_effect=[p,{"data":rows,"hasMore":False},sub]) as api, \
+                     patch.object(m,"db",side_effect=[[],[order],result]) as db:
+                    self.assertTrue(m.handle_event(event)[expected])
+                    self.assertEqual(api.call_args_list[1].kwargs["filters"]["checkoutSession"],CID)
+                    self.assertEqual(api.call_count,3 if expected=="granted" else 2)
+                    self.assertEqual(db.call_args.args[0],"rpc/asaas_live_apply_payment" if expected=="granted"
+                                     else "rpc/asaas_live_queue_review")
+
+    def test_held_paid_event_requires_persistent_review(self):
+        p={"id":PID,"subscription":SID,"customer":USER,"checkoutSession":CID,"billingType":"CREDIT_CARD",
+           "status":"CONFIRMED","value":100,"dueDate":"2026-12-07"}
+        sub={"id":SID,"customer":USER,"value":100,"billingType":"CREDIT_CARD","cycle":"MONTHLY","status":"ACTIVE"}
+        order={"id":ORDER,"checkout_id":CID,"amount_cents":10000,"customer_id":None}
+        event={"event":"PAYMENT_CONFIRMED","payment":{"id":PID}}
+        for queued in (True,False):
+            with patch.object(m,"asaas",side_effect=[p,sub]), \
+                 patch.object(m,"db",side_effect=[[],[order],{"review":True},{"queued":queued}]) as db:
+                if queued:
+                    self.assertTrue(m.handle_event(event)["queued"])
+                else:
+                    with self.assertRaises(HTTPException) as ex: m.handle_event(event)
+                    self.assertEqual(ex.exception.status_code,503)
+                self.assertEqual(db.call_args.kwargs["body"]["p_reason"],"grant_held")

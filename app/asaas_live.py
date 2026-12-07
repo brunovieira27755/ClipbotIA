@@ -6,6 +6,7 @@ import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from urllib.error import URLError
+from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request as URLRequest, build_opener
 from zoneinfo import ZoneInfo
 
@@ -48,9 +49,19 @@ def webhook_token():
     return key
 
 
-def asaas(path, payload=None):
-    if not re.fullmatch(r"(?:myAccount/status|checkouts|payments/pay_[A-Za-z0-9_]{4,90}|subscriptions/sub_[A-Za-z0-9_]{4,90})",path):
+def asaas(path, payload=None, *, filters=None):
+    if not re.fullmatch(r"(?:myAccount/status|checkouts|payments|payments/pay_[A-Za-z0-9_-]{4,90}|subscriptions/sub_[A-Za-z0-9_-]{4,90})",path):
         raise ValueError("Rota Asaas não autorizada")
+    if path=="payments":
+        if payload is not None or not isinstance(filters,dict) or set(filters)!={"checkoutSession","subscription","customer","billingType","limit"}:
+            raise ValueError("Consulta de conciliação inválida")
+        for name,prefix in (("checkoutSession",""),("subscription","sub_"),("customer","cus_")):
+            safe_id(filters[name],prefix)
+        if filters["billingType"]!="CREDIT_CARD" or filters["limit"]!=100:
+            raise ValueError("Consulta de conciliação inválida")
+        path+="?"+urlencode(filters)
+    elif filters is not None:
+        raise ValueError("Filtros não autorizados")
     body=json.dumps(payload).encode() if payload is not None else None
     request=URLRequest(ORIGIN+"/"+path,data=body,headers={"access_token":production_key(),
         "Accept":"application/json","Content-Type":"application/json","User-Agent":"RabbitDesignProduction/1.0"},
@@ -154,6 +165,39 @@ def create_live_checkout(data:CheckoutPlan,authorization:str|None=Header(default
     return {"checkout_url":hosted_link(cid),"pilot":True,"reused":False}
 
 
+ORDER_FIELDS="id,checkout_id,amount_cents,customer_id"
+
+def reconcile_candidates(pay_id,sid,customer,amount,reference):
+    # One short private pilot, not a broad scan over merchant payments or public orders.
+    params={"state":"eq.pending","subscription_id":"is.null","checkout_id":"not.is.null",
+            "amount_cents":"eq."+str(amount),"select":ORDER_FIELDS,"limit":"2"}
+    if reference:
+        params["external_ref"]="eq."+reference
+    candidates=db("asaas_live_orders",params)
+    if not isinstance(candidates,list):
+        raise HTTPException(502,"Não foi possível consultar pedidos pendentes")
+    if len(candidates)!=1:
+        return []
+    order=candidates[0]
+    cid=safe_id(order["checkout_id"])
+    page=asaas("payments",filters={"checkoutSession":cid,"subscription":sid,"customer":customer,
+                                    "billingType":"CREDIT_CARD","limit":100})
+    rows=page.get("data")
+    if not isinstance(rows,list) or not isinstance(page.get("hasMore"),bool):
+        raise HTTPException(502,"Lista de cobranças do Asaas inválida")
+    matched=[r for r in rows if isinstance(r,dict) and r.get("id")==pay_id
+             and r.get("subscription")==sid and r.get("customer")==customer
+             and r.get("billingType")=="CREDIT_CARD" and cents(r.get("value"))==amount
+             and r.get("checkoutSession") in (None,cid)]
+    return [order] if len(matched)==1 else []
+
+def needs_review(pay_id,kind,reason,order=None):
+    result=db("rpc/asaas_live_queue_review",body={"p_payment":pay_id,"p_event":kind,
+              "p_reason":reason,"p_order":order},method="POST")
+    if not isinstance(result,dict) or result.get("queued") is not True:
+        raise HTTPException(503,"Não foi possível registrar a cobrança para conciliação")
+    return {"review":True,"queued":True}
+
 def handle_event(event):
     kind=event.get("event")
     if not isinstance(kind,str) or kind not in EVENTS:
@@ -167,30 +211,35 @@ def handle_event(event):
         return {"ignored":True}
     sid=safe_id(p["subscription"],"sub_")
     customer=safe_id(p.get("customer"),"cus_")
+    state=p.get("status")
+    if not isinstance(state,str):
+        raise HTTPException(422,"Estado da cobrança inválido")
+    held=state in REVIEW_STATES or bool(p.get("refunds")) or p.get("deleted") is True
+    paid=state in PAID_STATES and kind in {"PAYMENT_CONFIRMED","PAYMENT_RECEIVED"}
+    if not held and not paid:
+        return {"ignored":True}
+    amount=cents(p.get("value"))
+    if amount is None:
+        raise HTTPException(422,"Valor da cobrança inválido")
+    reference=p.get("externalReference")
+    reference=reference if isinstance(reference,str) and re.fullmatch(r"rabbit-asaas-live-[a-f0-9]{32}",reference) else None
     checkout=p.get("checkoutSession")
-    links=db("asaas_live_orders",{"subscription_id":"eq."+sid,"select":"id,checkout_id,amount_cents,customer_id","limit":"1"})
+    links=db("asaas_live_orders",{"subscription_id":"eq."+sid,"select":ORDER_FIELDS,"limit":"1"})
     if checkout:
         checkout=safe_id(checkout)
         if links and links[0]["checkout_id"]!=checkout:
             raise HTTPException(409,"Checkout e assinatura divergentes")
-        orders=db("asaas_live_orders",{"checkout_id":"eq."+checkout,"select":"id,checkout_id,amount_cents,customer_id","limit":"1"})
+        orders=db("asaas_live_orders",{"checkout_id":"eq."+checkout,"select":ORDER_FIELDS,"limit":"1"})
     else:
-        orders=links
+        orders=links or reconcile_candidates(pay_id,sid,customer,amount,reference)
     if not orders:
-        if str(p.get("externalReference") or "").startswith("rabbit-asaas-live-"):
-            raise HTTPException(503,"Pedido ainda não vinculado; tente novamente")
-        return {"ignored":True}
+        return needs_review(pay_id,kind,"unlinked")
     order=orders[0]
-    if cents(p.get("value"))!=order["amount_cents"] or order.get("customer_id") not in (None,customer):
+    if amount!=order["amount_cents"] or order.get("customer_id") not in (None,customer):
         raise HTTPException(409,"Cobrança incompatível com o pedido")
-    state=p.get("status")
-    if not isinstance(state,str):
-        raise HTTPException(422,"Estado da cobrança inválido")
-    if (state in REVIEW_STATES or p.get("refunds") or p.get("deleted") is True):
+    if held:
         return db("rpc/asaas_live_hold",body={"p_order":order["id"],"p_subscription":sid,
                    "p_payment":pay_id,"p_state":"refunded" if state=="REFUNDED" else "review"},method="POST")
-    if state not in PAID_STATES or kind not in {"PAYMENT_CONFIRMED","PAYMENT_RECEIVED"}:
-        return {"ignored":True}
     sub=asaas("subscriptions/"+sid)
     if (sub.get("id")!=sid or sub.get("status")!="ACTIVE" or sub.get("cycle")!="MONTHLY"
         or sub.get("billingType")!="CREDIT_CARD" or sub.get("customer")!=customer
@@ -200,10 +249,15 @@ def handle_event(event):
         due=date.fromisoformat(p.get("originalDueDate") or p.get("dueDate"))
     except (TypeError,ValueError):
         raise HTTPException(422,"Ciclo da cobrança inválido") from None
-    return db("rpc/asaas_live_apply_payment",body={
+    result=db("rpc/asaas_live_apply_payment",body={
         "p_order":order["id"],"p_checkout":order["checkout_id"],"p_subscription":sid,
         "p_customer":customer,"p_payment":pay_id,"p_amount":order["amount_cents"],"p_due":due.isoformat(),
     },method="POST")
+    if not isinstance(result,dict):
+        raise HTTPException(503,"Resultado da conciliação indisponível")
+    if result.get("review") is True:
+        return needs_review(pay_id,kind,"grant_held",order["id"])
+    return result
 
 
 @router.post("/webhook")

@@ -27,3 +27,24 @@ Usamos PGlite e FastAPI offline com contas, eventos e cobranças inventadas: sel
 - Em rollback, feche o piloto sem parar as notificações válidas de cobranças que já existirem. Não apagar pedidos, não ligar vendas para testar e não reaproveitar o link depois de expirado.
 
 [Asaas: conta](https://docs.asaas.com/reference/consultar-situacao-cadastral-da-conta) · [Assinatura no checkout](https://docs.asaas.com/docs/checkout-com-assinatura-recorrente) · [Chaves da API](https://docs.asaas.com/docs/chaves-de-api) · [Webhooks](https://docs.asaas.com/docs/receba-eventos-do-asaas-no-seu-endpoint-de-webhook)
+
+### Pagamento sem vínculo ou com revisão
+
+O piloto pode verificar o primeiro pagamento sem checkout no retorno individual
+com a [listagem oficial filtrada](https://docs.asaas.com/reference/listar-cobrancas).
+É exigido um único pedido pendente candidato e correspondência de ID, assinatura,
+cliente, cartão e valor; nunca atribua por valor/e-mail, callback ou retorno do navegador.
+Sem vínculo verificável ou com concessão bloqueada, o webhook só confirma depois de
+gravar a fila privada `asaas_live_review_queue` (sem payload ou dados de cartão).
+Falhas no registro retornam erro para repetição pelo provedor.
+
+Antes do piloto, designar um operador para acompanhar a fila e as retenções
+`asaas_live_holds`. Em caso de pendência, verificar a cobrança e sessão no painel
+Asaas e reprocessar o evento original pelo Asaas, sem reconstruir dados ou conceder
+créditos à mão. A fila indica resolução quando a cobrança é conciliada ou retida
+com registro específico; a retenção permanece auditável. Se a associação não
+puder ser comprovada, manter sem acesso e tratar com o pagador/Asaas por canal
+aprovado. Não liberar disputa parcial/ativa por evento genérico: exigir resolução
+comprovada no Asaas e decisão operacional explícita antes de qualquer ajuste.
+Um reembolso integral de cobrança antiga não invalida período posterior pago nem
+impede a próxima renovação legítima, salvo outra retenção aberta.
