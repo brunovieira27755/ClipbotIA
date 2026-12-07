@@ -124,9 +124,10 @@ const ClipStudio = (() => {
         video.dataset.renewed="1";
         try{video.src=(await request(base+"/download")).url}catch(e){el("review-message").textContent=e.message}
       });
-      if(report.subtitles)tools.append(button("Baixar legendas SRT",()=>downloadText(report.subtitles,"legendas.srt","application/x-subrip")));
-      if(report.transcript)tools.append(button("Baixar texto",()=>downloadText(title+"\n\n"+report.transcript,"corte.txt","text/plain")));
-      if(data.editorial_report)tools.append(button("Relatório de edição",()=>downloadText(JSON.stringify(report,null,2),"edicao.json","application/json")));
+      const clipName="corte-"+item.id;
+      if(report.subtitles)tools.append(button("Baixar legendas SRT",()=>downloadText(report.subtitles,clipName+".srt","application/x-subrip")));
+      if(report.transcript)tools.append(button("Baixar texto",()=>downloadText(title+"\n\n"+report.transcript,clipName+".txt","text/plain")));
+      if(data.editorial_report)tools.append(button("Relatório de edição",()=>downloadText(JSON.stringify(report,null,2),clipName+"-edicao.json","application/json")));
       body.append(tools);
       if(typeof ClipSocial!=="undefined")ClipSocial.schedule(item,body);
       if(report.reason)body.append(node("p",stamp(report.start)+"–"+stamp(report.end)+" no original · "+report.reason+"."));

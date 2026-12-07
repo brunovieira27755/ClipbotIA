@@ -36,3 +36,43 @@ test("Rabbit checkout opens only the exact provider sandbox URL", async () => {
     assert.equal(alerts.length,shouldOpen?0:1);
   }
 });
+
+test("closed, unknown and legacy routes do not route customers to payments", async()=>{
+ const app=readFileSync("static/app.js","utf8");
+ assert.doesNotMatch(app,/invoice\.infinitepay\.io|window\.open\(CHECKOUTS/);
+ const url="https://app.abacatepay.com/pay/bill_fixture01";
+ for(const [status,search,mode,testFlag,opened] of [
+  [false,"","abacatepay_subscription",false,false],
+  [true,"","infinitepay_recurring_manual_reconciliation",false,false],
+  [true,"?asaas_test=1","abacatepay_subscription",false,false],
+  [true,"","abacatepay_subscription",true,false],
+  [true,"","abacatepay_subscription",false,true],
+  [false,"?abacate_test=1","abacatepay_sandbox",true,true],
+  [false,"?abacate_test=1","abacatepay_sandbox",false,false],
+  [false,"","abacatepay_sandbox",true,false],
+ ]){
+  const element=tag=>({tag,dataset:{},children:[],append(...v){this.children.push(...v)},replaceChildren(){this.children=[]}});
+  const grid=element("grid"), routes=[], nav=[];
+  const ok=data=>({ok:true,status:200,json:async()=>data});
+  await vmRun();
+  async function vmRun(){
+   await runInNewContext(app+"\nRabbit.initLanding();",{
+    URL,URLSearchParams,alert(){},document:{addEventListener(){},getElementById:id=>id==="plan-grid"?grid:undefined,createElement:element},
+    sessionStorage:{getItem:()=>JSON.stringify({access_token:"fixture"})},
+    location:{search,assign:u=>nav.push(u)},
+    fetch:async(p)=>{
+     if(p==="/api/plans"||p==="/api/projects/upload-limits")return ok({});
+     if(p==="/api/config")return ok({sales_enabled:status,billing_mode:mode,supabase_url:"https://example.invalid",supabase_publishable_key:"test"});
+     routes.push(p);
+     return ok({checkout_url:url,sandbox:testFlag});
+    }
+   });
+   const button=grid.children[0].children.find(child=>child.tag==="button");
+   const expectedRoute=mode==="abacatepay_subscription"&&status&&!search||mode==="abacatepay_sandbox"&&search;
+   assert.equal(button.disabled,!expectedRoute);
+   await button.onclick(); // Verify the handler also fails closed.
+   assert.deepEqual(routes,expectedRoute?["/api/abacatepay/checkout"]:[]);
+   assert.deepEqual(nav,opened?[url]:[]);
+  }
+ }
+});

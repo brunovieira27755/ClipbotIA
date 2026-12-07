@@ -5,6 +5,7 @@ Requires a dedicated Railway service with RAM/CPU, ffmpeg, private Supabase key.
 Deploy ONE instance until a production-safe distributed queue is implemented.
 """
 import json,os,subprocess,tempfile,time,math,threading
+from contextlib import contextmanager
 from datetime import datetime,timezone
 from pathlib import Path
 from urllib.error import HTTPError
@@ -45,6 +46,15 @@ def recover_jobs():
         except Exception as err:
             # Recovery errors must not stop new jobs from being claimed.
             print("queue_recovery_failed",name,type(err).__name__,flush=True)
+
+
+@contextmanager
+def timed_stage(stage):
+    started=time.monotonic()
+    try:
+        yield
+    finally:
+        print(f"editor_stage {stage} {time.monotonic()-started:.3f}s",flush=True)
 
 
 def request(path,payload=None,method="GET",content_type="application/json"):
@@ -122,7 +132,8 @@ def process(job):
         raise RuntimeError("Origem fora da pasta autorizada")
     with tempfile.TemporaryDirectory(prefix="rabbit_") as tmp:
         source_file=Path(tmp)/"source.mp4"
-        download_storage(source,source_file,BUCKET_IN,projects[0].get("source_size_bytes"))
+        with timed_stage("download_original"):
+            download_storage(source,source_file,BUCKET_IN,projects[0].get("source_size_bytes"))
         lower_file=None
         ext=projects[0].get("lower_media_ext")
         if ext is not None:
@@ -162,7 +173,11 @@ def process(job):
         count=max(1,min(int(job.get("requested_clips") or 1),10))
         target=max(70,min(int(job.get("clip_duration_target") or 80),90))
         update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":15})
-        segments=saved_plan["transcript"] if saved_plan else transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
+        if saved_plan:
+            segments=saved_plan["transcript"]
+        else:
+            with timed_stage("transcription"):
+                segments=transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
         update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":35})
         if settings:
             from . import studio
@@ -200,11 +215,12 @@ def process(job):
             out=Path(tmp)/f"cut_{i+1}.mp4"
             srt=Path(tmp)/f"cut_{i+1}.srt"
             report={}
-            if settings:
-                report["report"]=studio.render(source_file,lower_file,music_file,out,clip,segments,settings,meta,director,research)
-            else:
-                write_srt(segments,clip["start"],clip["end"],srt)
-                render_clip(source_file,out,clip,srt,lower_file)
+            with timed_stage("render_clip"):
+                if settings:
+                    report["report"]=studio.render(source_file,lower_file,music_file,out,clip,segments,settings,meta,director,research)
+                else:
+                    write_srt(segments,clip["start"],clip["end"],srt)
+                    render_clip(source_file,out,clip,srt,lower_file)
             path=f"{uid}/{job['project_id']}/{jid}/cut_{i+1}.mp4"
             if out.stat().st_size > MAX_OUTPUT_BYTES:
                 raise EditFailure("limit")

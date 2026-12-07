@@ -1,0 +1,78 @@
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {readFileSync}=require("node:fs");
+const {runInNewContext}=require("node:vm");
+const source=readFileSync("static/app.js","utf8");
+const cfg={billing_mode:"abacatepay_subscription",supabase_url:"https://example.invalid",supabase_publishable_key:"fixture"};
+const auth='{"access_token":"fixture"}';
+const keep="rabbit_subscription_return";
+const route="/dashboard";
+const store=(entries={})=>new Map(Object.entries(entries));
+async function run(fn,params={}){
+ const {saved=store(),search="",pathname=route,active=false,mode=cfg.billing_mode,code=200}=params;
+ const calls=[],nav=[],replaced=[];
+ const make=()=>({hidden:true,textContent:"",value:"",dataset:{},firstChild:{},classList:{toggle(){}},setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},reset(){},showModal(){this.open=true;},replaceChildren(){},append(){}});
+ const dom={};
+ const get=id=>dom[id]??=make();
+ const ok=(data,status=200)=>({ok:status<300,status,json:async()=>data});
+ const query={search,pathname,origin:"https://rabbit.example",replace:x=>nav.push(x),assign:x=>nav.push(x)};
+ const context={URL,URLSearchParams,location:query,
+  history:{replaceState:(_s,_t,url)=>replaced.push(url)},
+  sessionStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},
+  document:{getElementById:get,createElement:make,addEventListener(){}},
+  fetch:async(p,opts)=>{
+   calls.push([p,opts?.method||"GET"]);
+   if(p==="/api/config")return ok({...cfg,billing_mode:mode});
+   if(p==="/api/plans"||p==="/api/projects/upload-limits")return ok({});
+   if(p.startsWith(cfg.supabase_url+"/auth/v1/token?"))return ok({access_token:"new",refresh_token:"new-refresh"});
+   if(p==="/api/payment-claims")return ok({claims:[]});
+   if(p==="/api/me")return ok({subscription_active:active,editing_engine_online:active},code);
+   throw Error("unexpected endpoint "+p);
+  }
+ };
+ await runInNewContext(source+"\nRabbit."+fn+"();",context);
+ return {dom,calls,nav,replaced,saved};
+}
+test("fresh payment return opens the login prompt with an allowlisted tab-local intent",async()=>{
+ const s=store();
+ const page=await run("initDashboard",{saved:s,search:"?abacate_return=1&next=https://example.invalid"});
+ assert.deepEqual(page.nav,["/?auth=login"]);
+ assert.deepEqual(page.replaced,["/dashboard"]);
+ assert.deepEqual(page.calls,[]);
+ assert.ok(Number(s.get(keep))>0);
+ const landing=await run("initLanding",{saved:s,pathname:"/",search:"?auth=login"});
+ assert.equal(landing.dom["login-card"].open,true);
+ await landing.dom["auth-form"].onsubmit({preventDefault(){}});
+ assert.deepEqual(landing.nav,["/dashboard"]);
+ const after=await run("initDashboard",{saved:s});
+ assert.equal(after.dom["payment-return"].hidden,false);
+ assert.equal(after.dom["studio-entry"].hidden,true);
+ assert.match(after.dom["payment-return"].textContent,/não confirma/);
+ assert.deepEqual(after.calls,[["/api/config","GET"],["/api/me","GET"]]);
+});
+test("Google callback and the server entitlement stay separate from the return marker",async()=>{
+ const s=store({[keep]:String(Date.now()),rabbit_oauth_verifier:"fixture",rabbit_oauth_started:String(Date.now())});
+ const google=await run("finishGoogleOAuth",{saved:s,search:"?code=fixture",pathname:"/auth/callback"});
+ assert.deepEqual(google.nav,["/dashboard"]);
+ const first=await run("initDashboard",{saved:s,active:false});
+ assert.equal(first.dom["studio-entry"].hidden,true);
+ const refresh=await run("initDashboard",{saved:s,active:true});
+ assert.equal(refresh.dom["studio-entry"].hidden,false);
+ assert.match(refresh.dom["payment-return"].textContent,/não é um comprovante/);
+ assert.equal(refresh.dom["solicitacoes"].hidden,true);
+ assert.ok(!refresh.calls.some(([url])=>url.includes("payment-claims")));
+});
+test("existing, expired, ordinary and stale sessions have safe distinct outcomes",async()=>{
+ const s=store({rabbit_session:auth});
+ const checkout=await run("initDashboard",{saved:s,search:"?abacate_return=1",code:401});
+ assert.deepEqual(checkout.nav,["/?auth=login"]);
+ assert.equal(s.has("rabbit_session"),false);
+ const stale=await run("initDashboard",{saved:store({[keep]:String(Date.now()-1000000),rabbit_session:auth})});
+ assert.equal(stale.dom["payment-return"].hidden,true);
+ const normal=await run("initDashboard",{saved:store({rabbit_session:auth}),search:"?next=https://example.invalid"});
+ assert.deepEqual(normal.nav,[]);
+ assert.equal(normal.dom["payment-return"].hidden,true);
+ const legacy=await run("initDashboard",{saved:store({rabbit_session:auth}),mode:"infinitepay_recurring_manual_reconciliation"});
+ assert.equal(legacy.dom["solicitacoes"].hidden,false);
+ assert.ok(legacy.calls.some(([url])=>url==="/api/payment-claims"));
+});
