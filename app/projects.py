@@ -56,7 +56,7 @@ class StudioSettings(BaseModel):
     keep_whole:bool=False
     opening_title:bool=False
     publication_connection:uuid.UUID|None=None
-    layout:Literal["solo","split","gameplay","broll"]="solo"
+    layout:Literal["solo","split","gameplay","broll","screen"]="solo"
     webcam:Literal["auto","tl","tr","bl","br"]="auto"
     focus:Literal["auto","podcast","humor","suspense","gameplay","educativo"]="auto"
     profile:str=Field(default="Principal",min_length=1,max_length=64)

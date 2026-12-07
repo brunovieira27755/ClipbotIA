@@ -490,7 +490,7 @@ const Rabbit = (() => {
       if(mediaLabel)mediaLabel.textContent=broll?"Vídeo ou imagem de apoio":"Vídeo ou imagem para a parte de baixo";
       el("layout-hint").textContent=broll?"A mídia aparece na fala indicada por até quatro segundos, mantendo a voz original.":split
         ?"O vídeo principal ocupa os 45% superiores. A mídia escolhida preenche a parte de baixo."
-        :layout.value==="gameplay"?"A webcam ocupa a parte superior e o jogo fica embaixo. Se a detecção automática for incerta, o editor preserva a tela inteira.": "O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.";
+        :layout.value==="screen"?"Preserva o quadro completo em 9:16, com margens neutras. Indicado para reportagens, letreiros e créditos.":layout.value==="gameplay"?"A webcam ocupa a parte superior e o jogo fica embaixo. Se a detecção automática for incerta, o editor preserva a tela inteira.": "O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.";
     }
     if(layout){layout.onchange=syncLayout;syncLayout();}
     form.onsubmit=async(e)=>{

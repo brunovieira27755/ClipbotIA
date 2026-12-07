@@ -131,7 +131,7 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             graph.append("[game]"+crop(webcam["gameplay"])+"[play]")
             graph.append(clean_framing.pane_filter("[play]","bottom",1080,1920-height,fps,lower_plan))
         elif layout == "screen":
-            top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+",scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1"
+            top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+",scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=0x111827,setsar=1"
         else:
             camera = smart_face_filter(face_positions(source,start,length,folder), height, fps)
             top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+","+camera

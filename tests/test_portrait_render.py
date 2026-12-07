@@ -60,6 +60,28 @@ class PortraitRenderTests(unittest.TestCase):
             fallback=ffmpeg_frame(out,1.8)
             self.assertGreater(fallback[2],fallback[1])
 
+    def test_full_frame_keeps_both_edge_markers_in_vertical_export(self):
+        from worker import studio
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp); source=folder/"source.mp4"; out=folder/"portrait.mp4"
+            subprocess.run(["ffmpeg","-v","error","-y","-f","lavfi","-i","color=blue:s=640x360:r=24",
+                            "-f","lavfi","-i","sine=frequency=520","-t","2",
+                            "-vf","drawbox=x=0:y=0:w=100:h=360:color=red:t=fill,drawbox=x=540:y=0:w=100:h=360:color=lime:t=fill",
+                            "-c:v","libx264","-c:a","aac",str(source)], check=True,timeout=30)
+            settings={"layout":"screen","focus":"auto","caption":"clean","normalize_audio":False}
+            clip={"start":0,"end":2,"reason":"preservar laterais"}
+            report=studio.render(source,None,None,out,clip,[],settings,studio.probe_source(source),"local",{})
+            self.assertEqual(report["layout"],"screen")
+            meta=studio.probe_source(out)
+            self.assertEqual((meta["display_width"],meta["display_height"],meta["fps_ratio"]),(1080,1920,"24/1"))
+            frame=subprocess.check_output(["ffmpeg","-v","error","-ss","0.6","-i",str(out),
+                                           "-vf","scale=4:8","-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","-"],
+                                          timeout=10)
+            left,right=3*(4*4),3*(4*4+3)
+            self.assertGreater(frame[left],frame[left+1])
+            self.assertGreater(frame[right+1],frame[right])
+            self.assertLess(frame[0],90)  # Neutral border, not a blurred extension.
+
     def test_solo_and_both_split_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
