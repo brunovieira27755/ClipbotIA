@@ -1,11 +1,6 @@
 
 "use strict";
 const Rabbit = (() => {
-  const CHECKOUTS = Object.freeze({
-    essencial:"https://invoice.infinitepay.io/plans/bruno-vieira-wma/ImWzD0Zmd7",
-    creator:"https://invoice.infinitepay.io/plans/bruno-vieira-wma/aLO26pbmzy",
-    studio:"https://invoice.infinitepay.io/plans/bruno-vieira-wma/61imJVYbL2"
-  });
   const PLANS = [
     {code:"essencial",display_name:"Essencial",price_brl:100,included_minutes:320},
     {code:"creator",display_name:"Creator",price_brl:150,included_minutes:430},
@@ -24,6 +19,22 @@ const Rabbit = (() => {
     if(!file||file.type!=="video/mp4"||!file.name.toLowerCase().endsWith(".mp4"))throw Error("Selecione um arquivo MP4.");
     if(file.size<uploadLimits.min_bytes)throw Error("O arquivo MP4 está vazio ou é pequeno demais.");
     if(file.size>uploadLimits.max_bytes)throw Error("Cada vídeo original pode ter até "+maxUploadLabel()+". Escolha um arquivo menor.");
+  }
+  const PAYMENT_RETURN_KEY="rabbit_subscription_return";
+  const PAYMENT_RETURN_TTL_MS=15*60*1000;
+  function paymentReturnPending(){
+    try{
+      const started=Number(sessionStorage.getItem(PAYMENT_RETURN_KEY));
+      const age=Date.now()-started;
+      if(started>0&&Number.isSafeInteger(started)&&age>=0&&age<=PAYMENT_RETURN_TTL_MS)return true;
+      sessionStorage.removeItem(PAYMENT_RETURN_KEY);
+    }catch(_){}
+    return false;
+  }
+  function rememberPaymentReturn(){
+    if(new URLSearchParams(location.search).get("abacate_return")!=="1")return;
+    try{sessionStorage.setItem(PAYMENT_RETURN_KEY,String(Date.now()));}catch(_){}
+    history.replaceState({},"","/dashboard");
   }
   let config=null, token=null,mode="login";
   let authTrigger=null, authPending=false, authEpoch=0;
@@ -56,12 +67,18 @@ const Rabbit = (() => {
     dialog.showModal();
     el("auth-email").focus();
   }
+  function checkoutFlow(){
+    if(!config)return null;
+    const query=new URLSearchParams(location.search);
+    if(query.get("asaas_test")==="1")return config.asaas_sandbox_enabled===true?"asaas-test":null;
+    if(query.get("abacate_test")==="1")return config.billing_mode==="abacatepay_sandbox"?"abacate-test":null;
+    return config.sales_enabled===true&&config.billing_mode==="abacatepay_subscription"?"abacate-live":null;
+  }
   async function gotoCheckout(code, trigger){
-    if(!CHECKOUTS[code])return;
+    if(!PLANS.some(p=>p.code===code))return;
     if(!config){try{await initConfig()}catch(err){alert(err.message);return}}
-    const sandbox=config.billing_mode==="abacatepay_sandbox" && new URLSearchParams(location.search).get("abacate_test")==="1";
-    const asaasSandbox=config.asaas_sandbox_enabled===true && new URLSearchParams(location.search).get("asaas_test")==="1";
-    if(!config.sales_enabled && !sandbox && !asaasSandbox){alert("As assinaturas ainda não estão disponíveis: o editor online está em validação. Nenhuma cobrança foi iniciada.");return}
+    const flow=checkoutFlow();
+    if(!flow){alert("As assinaturas ainda não estão disponíveis. Nenhuma cobrança foi iniciada.");return}
     if(!token?.access_token){
       showAuth("login",trigger);
       const hint=el("plan-hint");
@@ -69,7 +86,7 @@ const Rabbit = (() => {
       hint.hidden=false;
       return;
     }
-    if(asaasSandbox){
+    if(flow==="asaas-test"){
       try{
         const result=await request("/api/asaas/sandbox/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:code})});
         const target=new URL(result.checkout_url);
@@ -78,18 +95,15 @@ const Rabbit = (() => {
       }catch(err){alert(err.message)}
       return;
     }
-    if(config.billing_mode==="abacatepay_subscription"||sandbox){
+    if(flow==="abacate-live"||flow==="abacate-test"){
       try{
         const result=await request("/api/abacatepay/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:code})});
         const target=new URL(result.checkout_url);
-        if(target.origin!=="https://app.abacatepay.com"||!target.pathname.startsWith("/pay/bill_"))throw Error("Destino de checkout inválido");
+        if(result.sandbox!==(flow==="abacate-test")||target.origin!=="https://app.abacatepay.com"||!/^\/pay\/bill_[A-Za-z0-9_-]{6,140}$/.test(target.pathname)||target.search||target.hash||target.username||target.password)throw Error("Destino de checkout inválido");
         location.assign(target.href);
       }catch(err){alert(err.message)}
       return;
     }
-    // These are InfinitePay Recorrência links, NOT Checkout Integrado orders.
-    // They do not provide a verified customer payment event to this application.
-    window.open(CHECKOUTS[code],"_blank","noopener,noreferrer");
   }
   async function initConfig(){const response=await fetch("/api/config",{cache:"no-store"});if(!response.ok)throw Error("Configuração do login indisponível");config=await response.json();if(!config.supabase_url||!config.supabase_publishable_key)throw Error("Supabase não está configurado")}
   async function renew(){
@@ -112,7 +126,7 @@ const Rabbit = (() => {
     if(res.status===401&&retry&&token?.refresh_token){await renew();return request(path,opts,false)}
     const data=await res.json().catch(()=>({}));
     if(epoch!==authEpoch)throw Error("Sessão encerrada.");
-    if(!res.ok)throw Error(typeof data.detail==="string"?data.detail:"Falha na solicitação");
+    if(!res.ok){const err=Error(typeof data.detail==="string"?data.detail:"Falha na solicitação");err.status=res.status;throw err;}
     return data
   }
   // Google OAuth: authorization code + PKCE, verifier scoped to this browser tab.
@@ -173,6 +187,7 @@ const Rabbit = (() => {
     const current=token?.access_token;
     authEpoch++;
     save(null);
+    try{sessionStorage.removeItem(PAYMENT_RETURN_KEY);}catch(_){}
     if(config&&current){
       try{await fetch(config.supabase_url+"/auth/v1/logout",{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+current}})}catch(_){}
     }
@@ -302,7 +317,7 @@ const Rabbit = (() => {
     target.replaceChildren();
     const list=Array.isArray(plans)?plans:PLANS;
     for(const p of list){
-      if(!CHECKOUTS[p.code])continue;
+      if(!PLANS.some(plan=>plan.code===p.code))continue;
       const card=document.createElement("article");
       card.className="card"+(p.code==="creator"?" featured":"");
       if(p.code==="creator"){const ribbon=document.createElement("span");ribbon.className="ribbon";ribbon.textContent="MAIS ESCOLHIDO";card.append(ribbon)}
@@ -315,7 +330,9 @@ const Rabbit = (() => {
       const cta=document.createElement("button");
       cta.type="button";
       cta.className="btn "+(p.code==="creator"?"primary":"ghost")+" full";
-      cta.textContent=(["abacate_test","asaas_test"].some(k=>new URLSearchParams(location.search).get(k)==="1")?"Testar ":"Assinar ")+p.display_name;
+      const flow=checkoutFlow();
+      cta.disabled=!flow;
+      cta.textContent=flow?(flow.endsWith("-test")?"Testar ":"Assinar ")+p.display_name:"Abertura em preparação";
       cta.dataset.planCode=p.code;
       cta.onclick=()=>gotoCheckout(p.code,cta);
       card.append(heading,price,minutes,listEl,cta);target.append(card);
@@ -343,7 +360,7 @@ const Rabbit = (() => {
     await Promise.all([
       (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
       (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)readUploadLimits(await r.json())}catch(_){}})(),
-      initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=config.sales_enabled===true;}).catch(()=>{}),
+      initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="abacate-live";}).catch(()=>{}),
     ]);
     const uploadNote=el("upload-note");
     if(uploadNote)uploadNote.textContent="Prévia do editor com vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
@@ -354,12 +371,6 @@ const Rabbit = (() => {
   const dateStr=x=>{if(!x)return"—";const d=new Date(x);return Number.isNaN(d.valueOf())?"—":d.toLocaleDateString("pt-BR")};
   async function verifyReturnFromCheckout(){
     const q=new URLSearchParams(location.search);
-    if(q.get("abacate_return")==="1"){
-      history.replaceState({},"",location.pathname);
-      const notice=el("payment-return");
-      if(notice){notice.hidden=false;notice.textContent="O checkout foi encerrado. Os minutos aparecem após a confirmação do pagamento pela AbacatePay. Atualize seu painel para conferir."}
-      return;
-    }
     const order_nsu=q.get("order_nsu"),transaction_nsu=q.get("transaction_nsu"),slug=q.get("slug");
     if(!order_nsu||!transaction_nsu||!slug)return;
     history.replaceState({},"",location.pathname);
@@ -369,9 +380,25 @@ const Rabbit = (() => {
     }catch(err){if(el("payment-return")){el("payment-return").hidden=false;el("payment-return").textContent="Pagamento não confirmado: "+err.message}}
   }
   async function initDashboard(){
+    rememberPaymentReturn();
+    const returned=paymentReturnPending();
+    const login=()=>location.replace(returned?"/?auth=login":"/");
     token=getSaved();
-    if(!token?.access_token){location.replace("/");return}
-    try{await initConfig();await verifyReturnFromCheckout();const me=await request("/api/me");
+    if(!token?.access_token){login();return}
+    let showLegacy=false;
+    try{
+      await initConfig();
+      showLegacy=config.billing_mode==="infinitepay_recurring_manual_reconciliation";
+      if(!returned)await verifyReturnFromCheckout();
+      const me=await request("/api/me",{cache:"no-store"});
+      const notice=el("payment-return");
+      if(returned&&notice){
+        notice.hidden=false;
+        notice.textContent=me.subscription_active===true
+          ?"Sua conta tem acesso ao Studio. Esta tela não é um comprovante de uma nova compra."
+          :"O retorno do checkout não confirma o pagamento. Assim que a assinatura estiver ativa nesta conta, o Studio será liberado. Se acabou de pagar, aguarde e atualize o painel, sem pagar novamente.";
+      }
+      for(const id of ["legacy-claim-nav","solicitacoes","legacy-claim-history"])if(el(id))el(id).hidden=!showLegacy;
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
       if(el("account-plan"))el("account-plan").textContent=me.owner_preview===true?"Cortesia":PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem assinatura";
       if(el("admin-navigation"))el("admin-navigation").hidden=me.admin_access!==true;
@@ -390,11 +417,11 @@ const Rabbit = (() => {
           ?"O editor está disponível. Abra o estúdio para enviar um MP4 e gerar cortes."
           :"Seu plano está ativo, mas o editor está temporariamente indisponível. Tente novamente mais tarde.";
       }
-      const claims=await request("/api/payment-claims");
-      const root=el("claim-list");if(root){root.replaceChildren();if(!claims.claims?.length)root.textContent="Nenhuma solicitação enviada.";else for(const c of claims.claims){const line=document.createElement("div");line.className="list-item";line.textContent=(c.plan_code==="studio"?"PRO":c.plan_code.toUpperCase())+" · "+(c.status==="pending"?"Em conferência":c.status==="approved"?"Aprovado":"Rejeitado")+" · "+dateStr(c.created_at);root.append(line)}}
-    }catch(err){if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}}
+      const claims=showLegacy?await request("/api/payment-claims").catch(()=>null):null;
+      const root=el("claim-list");if(root&&showLegacy){root.replaceChildren();if(!claims)root.textContent="Não foi possível consultar o histórico.";else if(!claims.claims?.length)root.textContent="Nenhuma solicitação enviada.";else for(const c of claims.claims){const line=document.createElement("div");line.className="list-item";line.textContent=(c.plan_code==="studio"?"PRO":c.plan_code.toUpperCase())+" · "+(c.status==="pending"?"Em conferência":c.status==="approved"?"Aprovado":"Rejeitado")+" · "+dateStr(c.created_at);root.append(line)}}
+    }catch(err){if(returned&&(err.status===401||!token?.access_token)){save(null);login();return}if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}}
     const form=el("claim-form");
-    if(form)form.onsubmit=async(e)=>{
+    if(form&&showLegacy)form.onsubmit=async(e)=>{
       e.preventDefault();const b=el("claim-submit");b.disabled=true;
       try{
         const result=await request("/api/payment-claims",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:el("claim-plan").value,reference:el("claim-ref").value.trim()})});

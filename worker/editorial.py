@@ -13,6 +13,7 @@ import math
 import os
 import re
 import subprocess
+from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -35,14 +36,20 @@ _SENTENCE_END = re.compile(r"[.!?…]\s*$")
 _TOPIC_SWITCH = re.compile(r"\b(mudando de assunto|outro assunto|novo assunto)\b", re.I)
 
 
-def transcribe(source: Path, model_name: str = "base"):
-    """Optional CPU Whisper; missing model is an explicit failure, not empty text."""
+@lru_cache(maxsize=1)
+def _whisper_model(model_name: str):
+    """Reuse the loaded weights in this single-job worker; never cache client data."""
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
         raise RuntimeError("Dependência faster-whisper não instalada no worker") from exc
-    model = WhisperModel(model_name, device="cpu", compute_type="int8",
-                         cpu_threads=max(1, min(os.cpu_count() or 2, 4)))
+    return WhisperModel(model_name, device="cpu", compute_type="int8",
+                        cpu_threads=max(1, min(os.cpu_count() or 2, 4)))
+
+
+def transcribe(source: Path, model_name: str = "base"):
+    """Keep transcription options identical between cold and warm jobs."""
+    model = _whisper_model(model_name)
     segments, info = model.transcribe(str(source), beam_size=3,
                                      vad_filter=True, word_timestamps=True, language="pt")
     output = []
