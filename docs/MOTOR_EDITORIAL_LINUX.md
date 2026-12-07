@@ -24,4 +24,4 @@ A integração depende das contas, autorizações e limites do Upload-Post de ca
 
 ## Publicação da versão
 
-Após as migrações das franquias e dos uploads grandes, aplicar, em ordem, `sql/clipbot_studio.sql`, `sql/clipbot_social.sql`, `sql/clipbot_plan_review.sql` e `sql/clipbot_editor_messages.sql`. O banco precisa do Supabase Vault. A API e o worker devem executar a mesma revisão. As imagens de produção, a reserva e o estorno, a fila de publicação e a renderização de mídia são verificados pelo fluxo de validação do GitHub.
+Após as migrações das franquias e dos uploads grandes, aplicar, em ordem, `sql/clipbot_studio.sql`, `sql/clipbot_social.sql`, `sql/clipbot_plan_review.sql`, `sql/clipbot_editor_messages.sql` e `sql/clipbot_review_expiry_fix.sql`. O banco precisa do Supabase Vault. A API e o worker devem executar a mesma revisão. As imagens de produção, a reserva e o estorno, a fila de publicação e a renderização de mídia são verificados pelo fluxo de validação do GitHub.
