@@ -4,10 +4,10 @@ const ClipStudio = (() => {
   const states = {draft:"Envio pendente",uploaded:"Pronto para editar",queued:"Na fila",claimed:"Preparando",
     processing:"Em edição",awaiting_review:"Aguardando sua aprovação",completed:"Concluído",partial:"Parcial",failed:"Falhou",cancelled:"Cancelado"};
   const ratings = {narrative:"Narrativa",framing:"Enquadramento",audio:"Áudio",captions:"Legendas",quality:"Qualidade técnica",creativity:"Criatividade"};
-  const fallback = {layout:"solo",webcam:"auto",focus:"auto",profile:"Principal",caption:"adaptive",instruction:"",normalize_audio:true,
-    research:false,review_first:false,keep_whole:false,opening_title:false,requested_clips:1,clip_duration_target:80};
-  const controls = {layout:"project-layout",webcam:"webcam",focus:"focus",profile:"editor-profile",caption:"caption",instruction:"instruction",
-    research:"research",review_first:"review-first",keep_whole:"keep-whole",opening_title:"opening-title",
+  const fallback = {layout:"solo",webcam:"auto",focus:"auto",profile:"Principal",caption:"adaptive",caption_glossary:"",instruction:"",normalize_audio:true,
+    research:false,research_topic:"",broll_cue:"",broll_rights_confirmed:false,broll_source_url:"",broll_credit:"",broll_license:"",review_first:false,keep_whole:false,opening_title:false,requested_clips:1,clip_duration_target:80};
+  const controls = {layout:"project-layout",webcam:"webcam",focus:"focus",profile:"editor-profile",caption:"caption",caption_glossary:"caption-glossary",instruction:"instruction",
+    research:"research",research_topic:"research-topic",broll_cue:"broll-cue",broll_rights_confirmed:"broll-rights",broll_source_url:"broll-source",broll_credit:"broll-credit",broll_license:"broll-license",review_first:"review-first",keep_whole:"keep-whole",opening_title:"opening-title",
     normalize_audio:"normalize",requested_clips:"clip-count",clip_duration_target:"duration"};
   function readSettings(){
     const values={};
@@ -84,6 +84,7 @@ const ClipStudio = (() => {
         const label=node("label","");label.className="studio-check";const input=node("input","");
         input.type="checkbox";input.checked=true;choices.push(input);
         label.append(input,stamp(clip.start)+"–"+stamp(clip.end)+" · "+clip.reason);body.append(label,node("p",clip.text));
+        for(const mention of clip.local_topics||[])body.append(node("p",stamp(mention.start)+" no original · Sugestão local: "+mention.topic));
       }
       const status=node("p","");status.setAttribute("role","status");
       const apply=async selected=>{ok.disabled=true;cancel.disabled=true;
@@ -134,13 +135,15 @@ const ClipStudio = (() => {
       if(report.director)body.append(node("p",(report.director==="applied"?"Direção com GPT":"Direção local")+" · "+layouts[report.layout]+"."));
       for(const note of Object.values(report.notes||{}).filter(Boolean))body.append(node("p",note));
       for(const warning of report.warnings||[])body.append(node("p",warning));
-      if(report.research?.queries){
-        body.append(node("h4","Referências da pesquisa"));
+      if(report.research?.links){
+        body.append(node("h4","Referências da pesquisa (para revisão)"));
+        for(const mention of report.research.local_topics||[])body.append(node("p",stamp(mention.start)+" no original · Sugestão local: "+mention.topic));
+        for(const warning of report.research.warnings||[])body.append(node("p",warning));
         if(!report.research.links.length)body.append(node("p","Nenhuma referência disponível para esta pesquisa."));
         for(const entry of report.research.links){
           let u;try{u=new URL(entry.url)}catch{continue}
           if(u.protocol!=="https:"||!/(^|\.)(wikipedia|wikimedia)\.org$/.test(u.hostname))continue;
-          const a=node("a",entry.title+" · "+entry.source);a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";body.append(a);
+          const a=node("a",entry.title+" · "+entry.source+(entry.license?" · "+entry.license:""));a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";body.append(a);
         }
       }
       if(report.transcript){const d=node("details","");d.append(node("summary","Ler transcrição"),node("p",report.transcript));body.append(d)}

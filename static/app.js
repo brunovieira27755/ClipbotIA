@@ -479,11 +479,16 @@ const Rabbit = (() => {
       const broll=layout.value==="broll";
       el("lower-field").hidden=!split;
       if(el("webcam-field"))el("webcam-field").hidden=layout.value!=="gameplay";
+      if(el("broll-cue-field")){
+        el("broll-cue-field").hidden=!broll;
+        for(const id of ["broll-cue","broll-rights","broll-source","broll-license","broll-credit"])el(id).disabled=!broll;
+        el("broll-cue").required=el("broll-rights").required=broll;
+      }
       lowerInput.required=split;
       lowerInput.disabled=!split;
       const mediaLabel=document.querySelector('label[for="lower-file"]');
       if(mediaLabel)mediaLabel.textContent=broll?"Vídeo ou imagem de apoio":"Vídeo ou imagem para a parte de baixo";
-      el("layout-hint").textContent=broll?"A mídia aparece em tela cheia por até quatro segundos durante o corte, mantendo o áudio original.":split
+      el("layout-hint").textContent=broll?"A mídia aparece na fala indicada por até quatro segundos, mantendo a voz original.":split
         ?"O vídeo principal ocupa os 45% superiores. A mídia escolhida preenche a parte de baixo."
         :layout.value==="gameplay"?"A webcam ocupa a parte superior e o jogo fica embaixo. Se a detecção automática for incerta, o editor preserva a tela inteira.": "O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.";
     }
