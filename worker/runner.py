@@ -38,7 +38,7 @@ def record_failure(job,err):
 
 
 def recover_jobs():
-    for name in ("fail_stale_edit_jobs","repair_editorial_job_refunds"):
+    for name in ("fail_stale_edit_jobs","repair_editorial_job_refunds","studio_expire_plans"):
         try:
             count=rpc(name,{})
             if count: print(name,count,flush=True)
@@ -115,7 +115,7 @@ def update(name,filters,fields):
 
 def process(job):
     uid=job["user_id"];jid=job["id"]
-    projects=table("projects",{"select":"id,source_path,lower_media_ext,source_size_bytes,lower_size_bytes","id":"eq."+job["project_id"],"user_id":"eq."+uid})
+    projects=table("projects",{"select":"id,source_path,lower_media_ext,source_size_bytes,lower_size_bytes,studio_settings,music_bytes","id":"eq."+job["project_id"],"user_id":"eq."+uid})
     if len(projects)!=1:raise RuntimeError("Projeto inválido")
     source=projects[0]["source_path"]
     if not source.startswith(uid+"/"+job["project_id"]+"/"):
@@ -129,11 +129,23 @@ def process(job):
             if ext not in ("mp4","jpg","png","webp"):raise EditFailure("media")
             lower_file=Path(tmp)/f"bottom.{ext}"
             download_storage(f"{uid}/{job['project_id']}/{lower_file.name}",lower_file,"project-lower-media",projects[0].get("lower_size_bytes"))
+        settings=projects[0].get("studio_settings")
+        music_file=None
+        if projects[0].get("music_bytes"):
+            music_file=Path(tmp)/"music.mp3"
+            download_storage(f"{uid}/{job['project_id']}/music.mp3",music_file,"project-soundtracks",projects[0]["music_bytes"])
         length=duration(source_file)
         minutes=math.ceil(length/60*100)/100
-        # DB row lock and atomic reservation prevent negative wallet.
+        saved_plan=None
+        if settings and settings.get("review_first"):
+            rows=table("studio_edit_plans",{"select":"approved,transcript","user_id":"eq."+uid,"job_id":"eq."+jid})
+            saved_plan=rows[0] if rows else None
+        # On approval the original reservation pays for the same job.
         try:
-            rpc("reserve_job_minutes",{"p_job_id":jid,"p_minutes":minutes})
+            if saved_plan:
+                if not rpc("studio_resume_plan",{"p_job":jid}):raise EditFailure("credits")
+            else:
+                rpc("reserve_job_minutes",{"p_job_id":jid,"p_minutes":minutes})
         except HTTPError as err:
             if err.code==400:
                 try:
@@ -147,23 +159,57 @@ def process(job):
         if not isinstance(changed,list) or len(changed)!=1:
             raise EditFailure("processing")
         from .editorial import transcribe, select_contextual_clips, write_srt, render_clip
-        count=max(1,min(int(job.get("requested_clips") or 1),3))
+        count=max(1,min(int(job.get("requested_clips") or 1),10))
         target=max(70,min(int(job.get("clip_duration_target") or 80),90))
         update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":15})
-        segments=transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
+        segments=saved_plan["transcript"] if saved_plan else transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
         update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":35})
-        selected=select_contextual_clips(segments,length,count,target,use_gpt=True)
+        if settings:
+            from . import studio
+            reviews=table("video_outputs",{"select":"editorial_feedback","user_id":"eq."+uid,
+                          "editorial_report->>focus":"eq."+settings["focus"],
+                          "editorial_report->>profile":"eq."+settings.get("profile","Principal"),"editorial_feedback":"not.is.null",
+                          "order":"created_at.desc","limit":"3"})
+            feedback=[r["editorial_feedback"] for r in reviews]
+            if settings["caption"]=="adaptive":
+                settings["caption"]=next((f["next_caption"] for f in feedback if f.get("next_caption")),"dynamic")
+            brief=" ".join([settings["instruction"],settings["focus"]])
+            if saved_plan:
+                selected=saved_plan["approved"]
+                director=selected[0]["director"]
+            else:
+                if settings.get("keep_whole"):
+                    if not 70<=length<=90:raise EditFailure("whole_duration")
+                    selected=studio.whole_clip(segments,length)
+                else:
+                    try:selected=select_contextual_clips(segments,length,count,target,brief=brief)
+                    except RuntimeError as err:raise EditFailure("dialogue") from err
+                selected,director=studio.direct(selected,segments,settings,feedback)
+                if settings.get("review_first"):
+                    candidates=[{k:v for k,v in clip.items() if k in ("start","end","text","reason","gpt_editorial_note")}
+                                | {"director":director} for clip in selected]
+                    transcript=[s for s in segments if any(s["end"]>c["start"] and s["start"]<c["end"] for c in selected)]
+                    rpc("studio_hold_for_review",{"p_job":jid,"p_candidates":candidates,"p_segments":transcript})
+                    return
+            research=studio.research_sources(settings,segments,Path(tmp)/"research")
+            meta=studio.probe_source(source_file)
+        else:
+            selected=select_contextual_clips(segments,length,count,target,use_gpt=True)
         outputs=[]
         for i,clip in enumerate(selected):
             out=Path(tmp)/f"cut_{i+1}.mp4"
             srt=Path(tmp)/f"cut_{i+1}.srt"
-            write_srt(segments,clip["start"],clip["end"],srt)
-            render_clip(source_file,out,clip,srt,lower_file)
+            report={}
+            if settings:
+                report["report"]=studio.render(source_file,lower_file,music_file,out,clip,segments,settings,meta,director,research)
+            else:
+                write_srt(segments,clip["start"],clip["end"],srt)
+                render_clip(source_file,out,clip,srt,lower_file)
             path=f"{uid}/{job['project_id']}/{jid}/cut_{i+1}.mp4"
             if out.stat().st_size > MAX_OUTPUT_BYTES:
                 raise EditFailure("limit")
             request("/storage/v1/object/"+BUCKET_OUT+"/"+quote(path,safe="/"),out.read_bytes(),"POST","video/mp4")
-            outputs.append({"storage_path":path,"duration_seconds":round(clip["end"]-clip["start"],3)})
+            outputs.append({"storage_path":path,"duration_seconds":round(clip["end"]-clip["start"],3),**report})
             update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":int(40+55*(i+1)/len(selected))})
         result=rpc("complete_editorial_job",{"p_job_id":jid,"p_outputs":outputs})
         if not isinstance(result,dict) or result.get("status")!="completed":
@@ -171,6 +217,8 @@ def process(job):
         print("completed",jid,flush=True)
 
 def loop():
+    from .publication import poll
+    threading.Thread(target=poll,args=(rpc,request,update,SUPA),daemon=True).start()
     print("Rabbit beta worker: Whisper/context and optional GPT, single-instance",flush=True)
     threading.Thread(target=_heartbeat_loop,daemon=True).start()
     last_recovery=0

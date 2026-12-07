@@ -288,6 +288,8 @@ from .projects import router as projects_router
 from .assistant import router as assistant_router
 app.include_router(checkout_router)
 app.include_router(projects_router)
+from app.social import router as social_router
+app.include_router(social_router)
 app.include_router(assistant_router)
 
 app.include_router(abacatepay_router)

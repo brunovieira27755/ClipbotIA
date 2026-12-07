@@ -1,0 +1,168 @@
+const ClipStudio = (() => {
+  const el = id => document.getElementById(id);
+  const layouts = {solo:"Smart Face", split:"Tela dividida", gameplay:"Smart Gameplay", screen:"Tela inteira",broll:"Imagem de apoio"};
+  const states = {draft:"Envio pendente",uploaded:"Pronto para editar",queued:"Na fila",claimed:"Preparando",
+    processing:"Em edição",awaiting_review:"Aguardando sua aprovação",completed:"Concluído",partial:"Parcial",failed:"Falhou",cancelled:"Cancelado"};
+  const ratings = {narrative:"Narrativa",framing:"Enquadramento",audio:"Áudio",captions:"Legendas",quality:"Qualidade técnica",creativity:"Criatividade"};
+  const fallback = {layout:"solo",webcam:"auto",focus:"auto",profile:"Principal",caption:"adaptive",instruction:"",normalize_audio:true,
+    research:false,review_first:false,keep_whole:false,opening_title:false,requested_clips:1,clip_duration_target:80};
+  const controls = {layout:"project-layout",webcam:"webcam",focus:"focus",profile:"editor-profile",caption:"caption",instruction:"instruction",
+    research:"research",review_first:"review-first",keep_whole:"keep-whole",opening_title:"opening-title",
+    normalize_audio:"normalize",requested_clips:"clip-count",clip_duration_target:"duration"};
+  function readSettings(){
+    const values={};
+    for(const [key,id] of Object.entries(controls)){
+      const input=el(id), type=typeof fallback[key];
+      values[key]=type==="boolean"?input.checked:type==="number"?Number(input.value):input.value.trim();
+    }
+    if(typeof ClipSocial!=="undefined")values.publication_connection=ClipSocial.picked();
+    return values;
+  }
+  function useSettings(saved){
+    if(el("auto-post"))el("auto-post").checked=false;
+    for(const [key,id] of Object.entries(controls)){
+      const value=saved?.[key]??fallback[key];
+      if(typeof value==="boolean")el(id).checked=value;
+      else el(id).value=value;
+    }
+    el("project-layout").dispatchEvent(new Event("change"));
+    el("keep-whole").dispatchEvent(new Event("change"));
+    el("project-title").focus();
+  }
+  function button(text,action){
+    const b=document.createElement("button");b.type="button";b.className="btn ghost sm";b.textContent=text;b.onclick=action;
+    return b;
+  }
+  function node(tag,text){
+    const n=document.createElement(tag);n.textContent=text;return n;
+  }
+  function downloadText(text,filename,type){
+    const url=URL.createObjectURL(new Blob([text],{type}));
+    const a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function stamp(s){return Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0")}
+  function setup(){
+    const previews=[];
+    function release(){for(const url of previews)URL.revokeObjectURL(url);previews.length=0}
+    function preview(){
+      release();
+      const frame=el("studio-preview"),main=el("project-file").files[0];
+      frame.replaceChildren();frame.hidden=!main;
+      if(!main)return;
+      const layout=el("project-layout").value;
+      frame.dataset.layout=layout;
+      const items=[[main,"video"]];
+      if(layout==="split"){
+        const lower=el("lower-file").files[0];
+        if(lower)items.push([lower,lower.type.startsWith("image/")?"img":"video"]);
+      }
+      for(const [file,tag] of items){
+        const media=document.createElement(tag),url=URL.createObjectURL(file);previews.push(url);
+        if(tag==="video"){media.controls=true;media.preload="metadata";media.playsInline=true;media.muted=frame.childElementCount>0}
+        else media.alt="Imagem inferior selecionada";
+        media.src=url;frame.append(media);
+      }
+    }
+    for(const id of ["project-file","lower-file","project-layout"])el(id).addEventListener("change",preview);
+    const whole=el("keep-whole");
+    const syncWhole=()=>{if(whole.checked)el("clip-count").value=1;
+      el("clip-count").disabled=el("duration").disabled=whole.checked};
+    whole.onchange=syncWhole;
+    el("project-form").addEventListener("reset",()=>setTimeout(()=>{preview();syncWhole()},0));
+    window.addEventListener("pagehide",release);
+  }
+  let revision=0;
+  async function openPlan(job,request,refresh){
+    const turn=++revision,section=el("review-panel"),body=el("review-body");
+    section.hidden=false;section.scrollIntoView({block:"start"});body.textContent="Carregando o plano…";
+    try{
+      const url="/api/jobs/"+job.id+"/plan",plan=await request(url);
+      if(turn!==revision)return;
+      body.replaceChildren(node("h3","Escolha os trechos para renderizar"));
+      const choices=[];
+      for(const clip of plan.candidates){
+        const label=node("label","");label.className="studio-check";const input=node("input","");
+        input.type="checkbox";input.checked=true;choices.push(input);
+        label.append(input,stamp(clip.start)+"–"+stamp(clip.end)+" · "+clip.reason);body.append(label,node("p",clip.text));
+      }
+      const status=node("p","");status.setAttribute("role","status");
+      const apply=async selected=>{ok.disabled=true;cancel.disabled=true;
+        try{await request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({choices:selected})});
+          body.replaceChildren(node("p",selected?"Trechos aprovados para renderização.":"Plano cancelado. Reserva liberada."));await refresh()}
+        catch(e){status.textContent=e.message;ok.disabled=false;cancel.disabled=false}};
+      const ok=button("Aprovar e gerar MP4",()=>{const picked=choices.flatMap((c,i)=>c.checked?[i]:[]);
+        if(picked.length)apply(picked);else status.textContent="Selecione pelo menos um trecho."});
+      const cancel=button("Descartar plano e liberar minutos",()=>apply(null));body.append(ok,cancel,status);
+    }catch(e){if(turn===revision)body.textContent=e.message}
+  }
+  async function openOutput(item,request){
+    const turn=++revision, section=el("review-panel"),body=el("review-body");
+    section.hidden=false;section.scrollIntoView({block:"start"});body.textContent="Abrindo o corte…";
+    try{
+      const base="/api/outputs/"+item.id;
+      const [data,media]=await Promise.all([request(base+"/review"),request(base+"/download")]);
+      if(turn!==revision)return;
+      const report=data.editorial_report||{},title=report.title||"Corte";
+      body.replaceChildren(node("h3",title));
+      const video=document.createElement("video");video.src=media.url;video.controls=true;video.playsInline=true;
+      video.preload="metadata";video.className="clip-player";body.append(video);
+      const tools=node("div","");tools.className="studio-actions";
+      const link=node("a","Baixar MP4");link.className="btn primary sm";link.href=media.url;
+      const target=new URL(media.url);target.searchParams.set("download","corte-"+item.id+".mp4");
+      link.href=target.href;link.target="_blank";link.rel="noopener noreferrer";tools.append(link);
+      // Signed playback URLs expire. Refresh on a later download or video replay.
+      link.onclick=async event=>{
+        if(Date.now()<Number(link.dataset.expires))return;
+        event.preventDefault();
+        try{const fresh=await request(base+"/download");const u=new URL(fresh.url);
+          u.searchParams.set("download","corte-"+item.id+".mp4");link.href=u.href;
+          link.dataset.expires=Date.now()+120000;link.click()}catch(e){el("review-message").textContent=e.message}
+      };
+      link.dataset.expires=Date.now()+120000;
+      video.addEventListener("error",async()=>{
+        if(turn!==revision||video.dataset.renewed)return;
+        video.dataset.renewed="1";
+        try{video.src=(await request(base+"/download")).url}catch(e){el("review-message").textContent=e.message}
+      });
+      if(report.subtitles)tools.append(button("Baixar legendas SRT",()=>downloadText(report.subtitles,"legendas.srt","application/x-subrip")));
+      if(report.transcript)tools.append(button("Baixar texto",()=>downloadText(title+"\n\n"+report.transcript,"corte.txt","text/plain")));
+      if(data.editorial_report)tools.append(button("Relatório de edição",()=>downloadText(JSON.stringify(report,null,2),"edicao.json","application/json")));
+      body.append(tools);
+      if(typeof ClipSocial!=="undefined")ClipSocial.schedule(item,body);
+      if(report.reason)body.append(node("p",stamp(report.start)+"–"+stamp(report.end)+" no original · "+report.reason+"."));
+      if(report.director)body.append(node("p",(report.director==="applied"?"Direção com GPT":"Direção local")+" · "+layouts[report.layout]+"."));
+      for(const note of Object.values(report.notes||{}).filter(Boolean))body.append(node("p",note));
+      for(const warning of report.warnings||[])body.append(node("p",warning));
+      if(report.research?.queries){
+        body.append(node("h4","Referências da pesquisa"));
+        if(!report.research.links.length)body.append(node("p","Nenhuma referência disponível para esta pesquisa."));
+        for(const entry of report.research.links){
+          let u;try{u=new URL(entry.url)}catch{continue}
+          if(u.protocol!=="https:"||!/(^|\.)(wikipedia|wikimedia)\.org$/.test(u.hostname))continue;
+          const a=node("a",entry.title+" · "+entry.source);a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";body.append(a);
+        }
+      }
+      if(report.transcript){const d=node("details","");d.append(node("summary","Ler transcrição"),node("p",report.transcript));body.append(d)}
+      const form=node("form","");form.className="clip-feedback";form.append(node("h4","Avaliar este corte"));
+      const values=data.editorial_feedback||{};
+      for(const [key,title] of Object.entries(ratings)){
+        const label=node("label",title),select=node("select","");
+        select.name=key;select.required=true;
+        for(const n of ["",1,2,3,4,5])select.add(new Option(n||"Escolha",n));
+        select.value=values[key]||"";label.append(select);form.append(label);
+      }
+      const correction=node("textarea","");correction.maxLength=500;correction.value=values.correction||"";
+      const label=node("label","O que você mudaria?");label.append(correction);form.append(label);
+      const next=node("select","");for(const [v,t] of [["","Sem preferência"],["dynamic","Dinâmicas"],["classic","Clássicas"],["clean","Sem legendas gravadas"]])next.add(new Option(t,v));
+      next.value=values.next_caption||"";const preference=node("label","Legendas para o próximo corte");preference.append(next);form.append(preference);
+      const save=node("button","Salvar avaliação");save.type="submit";save.className="btn ghost sm";form.append(save);
+      form.onsubmit=async event=>{event.preventDefault();save.disabled=true;
+        try{const fields={correction:correction.value,next_caption:next.value};for(const key of Object.keys(ratings))fields[key]=Number(form.elements[key].value);
+          await request(base+"/feedback",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(fields)});
+          el("review-message").textContent="Avaliação salva no seu histórico editorial."}
+        catch(e){el("review-message").textContent=e.message}finally{save.disabled=false}};
+      body.append(form);el("review-message").textContent="";
+    }catch(e){if(turn===revision)body.textContent=e.message}
+  }
+  return {readSettings,useSettings,setup,button,openOutput,openPlan,states,layouts};
+})();

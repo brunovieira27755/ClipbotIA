@@ -28,12 +28,12 @@ class WorkerRecoveryTests(unittest.TestCase):
     def test_sweep_continues_when_stale_job_sweep_fails_without_logging_error_payload(self):
         output = io.StringIO()
         with redirect_stdout(output), patch.object(
-            runner, "rpc", side_effect=[RuntimeError("fixture private data"), 2]
+            runner, "rpc", side_effect=[RuntimeError("fixture private data"), 2, None]
         ) as rpc:
             runner.recover_jobs()
         self.assertEqual(
             [call.args for call in rpc.call_args_list],
-            [("fail_stale_edit_jobs", {}), ("repair_editorial_job_refunds", {})],
+            [("fail_stale_edit_jobs", {}), ("repair_editorial_job_refunds", {}), ("studio_expire_plans", {})],
         )
         self.assertNotIn("fixture private data", output.getvalue())
 

@@ -1,55 +1,27 @@
-# Rabbit Design — motor editorial Linux (beta fechado)
+# ClipBot no estúdio Rabbit Design
 
-Atualização implementada em 03/12/2026 utilizando como base funcional os módulos de transcrição/contexto e o GPT Editorial Director do ClipBot Windows fornecidos pelo proprietário.
+O assinante entra em `/dashboard` e abre `/studio`. A API confere a assinatura e o dono do recurso em cada operação. O navegador envia os arquivos diretamente ao armazenamento privado. As franquias e o checkout continuam sob responsabilidade dos módulos de cobrança.
 
-## O que o worker faz
-1. Busca o MP4 do projeto no Storage privado.
-2. Valida duração com FFprobe e reserva os minutos de entrada na carteira em transação atômica.
-3. Transcreve com Faster-Whisper em CPU (modelo base, PT-BR).
-4. Procura candidatos contextuais com duração de 22 a 90 segundos, sem sobreposição.
-5. Opcionalmente usa OpenAI Responses para ordenar candidatos a partir das falas. O MP4 não é enviado à OpenAI e o GPT não pode inventar novos timestamps.
-6. Cria legendas SRT e queima legendas simples na saída vertical 1080×1920.
-7. Rende MP4 H.264/AAC com FFmpeg e registra o arquivo no Supabase.
-8. Registra falhas e tenta devolver minutos reservados caso o job falhe.
+## Edição
 
-## O que ainda NÃO faz
-- O diretor GPT não cria uma timeline complexa; ele somente reorganiza candidatos.
-- Smart Face, Smart Gameplay, B-roll, trilhas, tracking de falante ativo e editor de timeline ainda não estão portados.
-- Este worker não usa o SQLite local, e não importa perfis ou arquivos de usuários do PC.
-- A seleção usa transcrição heurística, não comprova eventos visualmente.
-- Não há checkpoint/retry para jobs interrompidos por queda, nem fila distribuída; somente UMA instância.
-- O processamento não foi testado com credenciais de produção e MP4 real neste servidor.
+O formulário aceita o MP4 original e uma mídia complementar de até 200 MB cada. A trilha MP3 opcional aceita até 32 MB. O projeto guarda o perfil editorial, a quantidade solicitada, a duração e os ajustes usados na renderização.
 
-## Como configurar
-Serviço Railway separado usando Dockerfile.worker:
-```env
-SUPABASE_URL=https://cyijeviwqusrgpoqbugx.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=<variável privada da Railway>
-RABBIT_WHISPER_MODEL=base
-RABBIT_GPT_ENABLED=0
-```
+O worker Linux usa Faster-Whisper para transcrever em português com tempos de palavras. O seletor procura até dez trechos distintos de 70 a 90 segundos e prioriza o contexto da fala e as instruções do projeto. Um usuário que já tem um corte nessa faixa pode escolher manter o vídeo inteiro. Smart Face acompanha o rosto visível. Smart Gameplay estima a região da webcam ou usa o canto informado. Se a detecção automática for incerta, a gravação completa é preservada e o relatório registra essa decisão.
 
-Para habilitar análise editorial GPT (opcional, com cobrança de tokens), adicione as variáveis SOMENTE na Railway worker:
-```env
-OPENAI_API_KEY=<variável privada>
-RABBIT_GPT_ENABLED=1
-RABBIT_GPT_MODEL=gpt-4.1-mini
-```
+A composição pode usar mídia inferior contínua ou uma inserção curta de imagem de apoio. O renderizador oferece título de abertura, legendas clássicas ou dinâmicas, exportação limpa, áudio equilibrado e música própria. O MP4 usa H.264, AAC e composição vertical Full HD. O relatório inclui os tempos, as ações aplicadas, a auditoria de fala e o SHA-256 do MP4. O estúdio permite assistir ao resultado e baixar o vídeo, as legendas, a transcrição e o relatório.
 
-Nota: `gpt-4.1-mini` é valor inicial e precisa estar disponível na conta/projeto de API. O motor dá fallback para seleção local quando a API não está disponível. O Faster-Whisper pode baixar pesos do modelo na primeira execução; planeje recursos de memória, cache e disponibilidade de rede.
+A revisão opcional suspende o trabalho após a seleção. O dono tem 48 horas para escolher os trechos. A aprovação aproveita a transcrição e a reserva originais. Cancelamento ou expiração libera os minutos. O modo adaptativo consulta as preferências de legenda registradas pelo mesmo cliente, perfil e tipo de conteúdo.
 
-### Ordem segura de teste
-- Manter `RABBIT_WORKER_ENABLED=0` na API e `RABBIT_SALES_ENABLED=0`.
-- Garantir que o serviço worker tenha pelo menos a capacidade necessária para processamento em CPU (um plano trial de 512MB é provavelmente insuficiente).
-- Criar uma conta de teste e um crédito administrativo válido, sem assinatura paga.
-- Enviar vídeo próprio, 30–90s, com falas em PT-BR, até 50 MB; testar renderização, legibilidade das legendas, RLS e consumo.
-- Só depois ativar fila na API. Nunca abrir vendas antes de QA visual, política de reembolso, tempos de execução, LGPD e pagamento verificado.
+A pesquisa opcional consulta Wikipédia e Wikimedia Commons com palavras-chave. As referências aparecem na revisão do corte. O diretor GPT depende das variáveis privadas `RABBIT_GPT_ENABLED=1` e `OPENAI_API_KEY` no worker e pode receber amostras de fala e avaliações. Sem a integração, a edição local continua disponível. O chat textual do estúdio usa uma configuração independente na API.
 
-### Limites conhecidos
-- Os buckets de origem e saída têm limites de 50MB por arquivo, insuficientes para vídeos longos e alguns vídeos 1080p. Configurar Storage/projeto compatível antes do lançamento.
-- 1080×1920 pode cortar laterais de imagens horizontais. Crop atual central e estático (sem active-speaker tracking); revisar cenas importantes.
-- Uma queda durante a codificação pode deixar job em `processing`; recuperação automática e deduplicação precisam ser concluídas.
-- A seleção pode encontrar menos cortes do que o solicitado em material pobre em diálogo, por design. Não inventa cortes para cumprir a quantidade.
+## Publicação
 
-## Segurança
-NUNCA colocar `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`, bancos SQLite, arquivos MP4 pessoais nem credenciais em GitHub público. Não habilitar acesso público aos buckets.
+Em **Minhas redes**, o assinante conecta as contas pelo Upload-Post, informa a própria chave, busca o perfil e escolhe os destinos. A chave vai para o Supabase Vault. A API retorna apenas os dados da conexão necessários para o estúdio. Ao remover a conexão, o banco exclui o segredo e cancela os envios pendentes.
+
+Cada projeto começa com a publicação desmarcada, inclusive quando os ajustes são reutilizados. A autorização vale para a versão específica da conexão e para os cortes desse projeto. Um corte pronto também pode ser autorizado ou agendado na revisão. O worker verifica a assinatura e o destino antes do envio, usa uma chave de idempotência por rede e confirma o resultado com o provedor. Depois que o envio chega à rede, o cliente pode gerenciá-lo na própria plataforma.
+
+A integração depende das contas, autorizações e limites do Upload-Post de cada assinante. As condições atuais estão nos [planos do provedor](https://www.upload-post.com/pricing/). Os contratos técnicos estão na [API de vídeo](https://docs.upload-post.com/api/upload-video) e na [API de perfis](https://docs.upload-post.com/api/user-profiles).
+
+## Publicação da versão
+
+Após as migrações das franquias e dos uploads grandes, aplicar, em ordem, `sql/clipbot_studio.sql`, `sql/clipbot_social.sql`, `sql/clipbot_plan_review.sql` e `sql/clipbot_editor_messages.sql`. O banco precisa do Supabase Vault. A API e o worker devem executar a mesma revisão. As imagens de produção, a reserva e o estorno, a fila de publicação e a renderização de mídia são verificados pelo fluxo de validação do GitHub.

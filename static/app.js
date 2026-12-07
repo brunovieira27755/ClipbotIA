@@ -381,6 +381,7 @@ const Rabbit = (() => {
         el("account-status").className="status "+(me.subscription_active?"success":"danger");
         el("account-status").textContent=me.subscription_active?(me.owner_preview===true?"Acesso de cortesia. Sem cobrança ou renovação.":"Assinatura confirmada."):"Assinatura não confirmada ou expirada. O editor permanece bloqueado.";
       }
+      if(el("studio-entry"))el("studio-entry").hidden=!me.subscription_active;
       const uploadState=el("upload-state");
       if(uploadState){
         uploadState.textContent=!me.subscription_active
@@ -410,15 +411,17 @@ const Rabbit = (() => {
     try{
       await initConfig();
       const me=await request("/api/me");
-      if(!me.subscription_active){status.className="status danger";status.textContent="Sua assinatura não está ativa. Faça a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;return}
+      if(!me.subscription_active){status.className="status danger";status.textContent="Sua assinatura não está ativa. Faça a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;if(typeof ClipSocial!=="undefined")ClipSocial.allowRevoke();return}
       const data=await request("/api/projects");
       readUploadLimits(data.upload_limits);
       const fileLabel=document.querySelector('label[for="project-file"]');
       if(fileLabel)fileLabel.textContent="Vídeo original (MP4, até "+maxUploadLabel()+" por arquivo)";
       status.className="status "+(data.worker_online?"success":"");
-      status.textContent=data.worker_online?"Seu armazenamento está ativo e um worker está configurado.":"Armazenamento privado disponível. O worker de edição ainda não está habilitado.";
+      status.textContent=data.worker_online?"Estúdio disponível para gerar cortes.":"Armazenamento privado disponível. A edição está temporariamente indisponível.";
       await refreshStudio();
     }catch(err){status.className="status danger";status.textContent=err.message;el("upload-btn").disabled=true}
+    if(typeof ClipStudio!=="undefined")ClipStudio.setup();
+    if(typeof ClipSocial!=="undefined")ClipSocial.setup();
     const form=el("project-form");
     const layout=el("project-layout");
     const lowerInput=el("lower-file");
@@ -445,13 +448,17 @@ const Rabbit = (() => {
       }
     }
     function syncLayout(){
-      const split=layout.value==="split";
+      const split=["split","broll"].includes(layout.value);
+      const broll=layout.value==="broll";
       el("lower-field").hidden=!split;
+      if(el("webcam-field"))el("webcam-field").hidden=layout.value!=="gameplay";
       lowerInput.required=split;
       lowerInput.disabled=!split;
-      el("layout-hint").textContent=split
+      const mediaLabel=document.querySelector('label[for="lower-file"]');
+      if(mediaLabel)mediaLabel.textContent=broll?"Vídeo ou imagem de apoio":"Vídeo ou imagem para a parte de baixo";
+      el("layout-hint").textContent=broll?"A mídia aparece em tela cheia por até quatro segundos durante o corte, mantendo o áudio original.":split
         ?"O vídeo principal ocupa os 45% superiores. A mídia escolhida preenche a parte de baixo."
-        :"O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.";
+        :layout.value==="gameplay"?"A webcam ocupa a parte superior e o jogo fica embaixo. Se a detecção automática for incerta, o editor preserva a tela inteira.": "O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.";
     }
     if(layout){layout.onchange=syncLayout;syncLayout();}
     form.onsubmit=async(e)=>{
@@ -460,16 +467,21 @@ const Rabbit = (() => {
       const file=el("project-file").files[0];
       try{
         checkSourceFile(file);
-        const lower=layout?.value==="split"?lowerInput.files[0]:null;
+        const needsMedia=["split","broll"].includes(layout?.value);
+        const lower=needsMedia?lowerInput.files[0]:null;
         const lowerTypes={"video/mp4":"mp4","image/jpeg":"jpg","image/png":"png","image/webp":"webp"};
-        if(layout?.value==="split" && (!lower || !lowerTypes[lower.type] || lower.size<1 || lower.size>uploadLimits.max_bytes)){
+        if(needsMedia && (!lower || !lowerTypes[lower.type] || lower.size<1 || lower.size>uploadLimits.max_bytes)){
           throw Error("Selecione uma imagem JPG, PNG ou WebP ou um vídeo MP4 de até "+maxUploadLabel()+".");
         }
         feedback("upload-message","Criando projeto protegido...");
         const title=el("project-title").value.trim();
-        if(!draft || draft.source!==file || draft.lower!==lower || draft.title!==title){
-          const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,source_size_bytes:file.size,lower_media_ext:lower?lowerTypes[lower.type]:null,lower_size_bytes:lower?.size})});
-          draft={project,source:file,lower,title,sourceUploaded:false,lowerUploaded:false,sourceProgress:{index:0,offset:0},lowerProgress:{index:0,offset:0}};
+        const settings=typeof ClipStudio==="undefined"?null:ClipStudio.readSettings();
+        const music=el("music")?.files[0];
+        if(music && (!/\.mp3$/i.test(music.name)||music.size<1||music.size>32000000))throw Error("Escolha uma trilha MP3 de até 32 MB.");
+        const settingsKey=JSON.stringify(settings);
+        if(!draft || draft.source!==file || draft.lower!==lower || draft.title!==title || draft.music!==music || draft.settingsKey!==settingsKey){
+          const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,studio_settings:settings,music_bytes:music?.size,source_size_bytes:file.size,lower_media_ext:lower?lowerTypes[lower.type]:null,lower_size_bytes:lower?.size})});
+          draft={project,source:file,lower,title,music,settingsKey,sourceUploaded:false,lowerUploaded:false,sourceProgress:{index:0,offset:0},lowerProgress:{index:0,offset:0}};
         }
         const project=draft.project;
         readUploadLimits(project);
@@ -485,44 +497,68 @@ const Rabbit = (() => {
           await uploadFile(project.lower_storage_url,project.lower_parts,lower,"A mídia inferior",draft.lowerProgress);
           draft.lowerUploaded=true;
         }
+        if(music && !draft.musicUploaded){
+          feedback("upload-message","Enviando a trilha sonora…");
+          await uploadPart(project.music_url,music.slice(0,music.size,"audio/mpeg"),"A trilha");
+          draft.musicUploaded=true;
+        }
         await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size,lower_size_bytes:lower?.size})});
-        feedback("upload-message","MP4 armazenado. O processamento ainda depende da disponibilidade do worker.","good");
+        feedback("upload-message","Projeto salvo. Use Gerar cortes com IA na lista de projetos.","good");
         draft=null;
         form.reset();if(layout)syncLayout();await refreshStudio();
       }catch(err){feedback("upload-message",err.message,"error")}finally{button.disabled=false}
     };
-    if(el("refresh-studio"))el("refresh-studio").onclick=refreshStudio;
+    if(el("refresh-studio"))el("refresh-studio").onclick=()=>refreshStudio().catch(err=>feedback("upload-message",err.message,"error"));
+    if(typeof window!=="undefined" && typeof window.setInterval==="function"){
+      const timer=window.setInterval(()=>{if(!document.hidden && studioBusy)refreshStudio().catch(()=>{});},12000);
+      window.addEventListener("pagehide",()=>clearInterval(timer),{once:true});
+    }
     if(el("logout"))el("logout").onclick=signOut;
   }
+  let studioBusy=false, studioRefresh=0;
   async function refreshStudio(){
+    const turn=++studioRefresh;
     const p=await request("/api/projects");
+    const jobs=await request("/api/jobs");
+    const outputs=await request("/api/outputs");
+    if(turn!==studioRefresh)return;
+    const names=new Map(p.projects.map(project=>[project.id,project.title]));
+    studioBusy=jobs.jobs.some(j=>["queued","processing","claimed"].includes(j.status));
     const root=el("studio-projects");root.replaceChildren();
     if(!p.projects.length)root.textContent="Nenhum projeto criado.";
     for(const project of p.projects){
       const line=document.createElement("div");line.className="list-item";
-      const label=document.createElement("strong");label.textContent=project.title+" · "+(project.lower_media_ext?"Tela dividida":"Smart Face")+" · "+project.status;
+      const label=document.createElement("strong");const cfg=project.studio_settings;
+      label.textContent=project.title+" · "+(cfg?ClipStudio.layouts[cfg.layout]:project.lower_media_ext?"Tela dividida":"Smart Face")+" · "+(typeof ClipStudio==="undefined"?project.status:ClipStudio.states[project.status]||project.status);
+      if(cfg)label.append(" · até "+cfg.requested_clips+" corte(s)");
       line.append(label);
       if(project.status==="uploaded"&&p.worker_online){
         const button=document.createElement("button");button.className="btn ghost sm";button.textContent="Gerar cortes com IA";
         button.onclick=async()=>{
           button.disabled=true;
           try{
-            const result=await request("/api/projects/"+project.id+"/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requested_clips:Number(el("clip-count").value),clip_duration_target:80})});
+            const result=await request("/api/projects/"+project.id+"/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requested_clips:cfg?.requested_clips||Number(el("clip-count").value),clip_duration_target:cfg?.clip_duration_target||80})});
             feedback("upload-message","Trabalho criado: "+result.job_id,"good");await refreshStudio();
           }catch(err){feedback("upload-message",err.message,"error")}finally{button.disabled=false}
         };line.append(button);
       }
+      if(cfg)line.append(ClipStudio.button("Reutilizar ajustes",()=>ClipStudio.useSettings(cfg)));
       root.append(line)
     }
-    const jobs=await request("/api/jobs");const j=el("studio-jobs");j.replaceChildren();
+    const j=el("studio-jobs");j.replaceChildren();
     if(!jobs.jobs.length)j.textContent="Nenhum trabalho solicitado.";
-    for(const item of jobs.jobs){const line=document.createElement("div");line.className="list-item";line.textContent=item.id.slice(0,8)+" · "+item.status+" · "+item.progress+"%"+(item.error_message?" · "+item.error_message:"");j.append(line)}
-    const outputs=await request("/api/outputs");const o=el("studio-outputs");o.replaceChildren();
+    for(const item of jobs.jobs){
+      const line=document.createElement("div");line.className="list-item";
+      line.textContent=(names.get(item.project_id)||"Projeto")+" · "+(ClipStudio.states[item.status]||item.status)+" · "+item.progress+"%"+(item.error_message?" · "+item.error_message:"");
+      if(item.status==="awaiting_review")line.append(ClipStudio.button("Revisar trechos",()=>ClipStudio.openPlan(item,request,refreshStudio)));
+      j.append(line);
+    }
+    const o=el("studio-outputs");o.replaceChildren();
     if(!outputs.outputs.length)o.textContent="Nenhum corte disponível.";
     for(const item of outputs.outputs){
-      const button=document.createElement("button");button.className="btn ghost sm";button.textContent="Baixar MP4";
-      button.onclick=async()=>{try{const result=await request("/api/outputs/"+item.id+"/download");window.open(result.url,"_blank","noopener,noreferrer")}catch(err){feedback("upload-message",err.message,"error")}};
-      const line=document.createElement("div");line.className="list-item";line.append("Corte "+item.id.slice(0,8)+" · ",button);o.append(line)
+      const line=document.createElement("div");line.className="list-item";
+      const label=document.createElement("strong");label.textContent=(names.get(item.project_id)||"Corte")+" · "+Math.round(item.duration_seconds)+" s";
+      line.append(label, ClipStudio.button("Revisar e baixar",()=>ClipStudio.openOutput(item,request)));o.append(line);
     }
   }
   async function initAdmin(){
