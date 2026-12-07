@@ -15,6 +15,11 @@ const ClipStudio = (() => {
       const input=el(id), type=typeof fallback[key];
       values[key]=type==="boolean"?input.checked:type==="number"?Number(input.value):input.value.trim();
     }
+    if(el("music")?.files.length){
+      const rawEnd=el("music-end").value;
+      values.music_mix={start_s:el("music-start").valueAsNumber,end_s:rawEnd===""?null:el("music-end").valueAsNumber,
+                        volume_pct:el("music-volume").valueAsNumber};
+    }
     if(typeof ClipSocial!=="undefined")values.publication_connection=ClipSocial.picked();
     return values;
   }
@@ -25,6 +30,11 @@ const ClipStudio = (() => {
       if(typeof value==="boolean")el(id).checked=value;
       else el(id).value=value;
     }
+    const mix=saved?.music_mix;
+    el("music-start").value=mix?.start_s??0;
+    el("music-end").value=mix?.end_s??"";
+    el("music-volume").value=mix?.volume_pct??12;
+    el("music").dispatchEvent(new Event("change"));
     el("project-layout").dispatchEvent(new Event("change"));
     el("keep-whole").dispatchEvent(new Event("change"));
     el("project-title").focus();
@@ -68,7 +78,32 @@ const ClipStudio = (() => {
     const syncWhole=()=>{if(whole.checked)el("clip-count").value=1;
       el("clip-count").disabled=el("duration").disabled=whole.checked};
     whole.onchange=syncWhole;
-    el("project-form").addEventListener("reset",()=>setTimeout(()=>{preview();syncWhole()},0));
+    const music=el("music"), mixer=el("music-window");
+    const mixFields=["music-start","music-end","music-volume"].map(el);
+    const describeMix=()=>{
+      const [start,end,volume]=mixFields;
+      const enabled=!!music.files.length;
+      mixer.hidden=!enabled;
+      for(const f of mixFields)f.disabled=!enabled;
+      end.setCustomValidity(enabled&&end.value!==""&&end.valueAsNumber<=start.valueAsNumber
+        ?"O fim da música precisa ser depois do início.":"");
+      const valid=enabled&&mixFields.every(f=>f.validity.valid);
+      el("music-summary").textContent=valid
+        ?"Trilha de "+(start.value||"0")+" s "+(end.value?"a "+end.value+" s":"até o fim")+
+         ", a "+volume.value+"%."
+        :"";
+    };
+    // Validate before submitting, even if an autofill skipped the input event.
+    music.addEventListener("change",describeMix);
+    for(const f of mixFields){f.addEventListener("input",describeMix);f.addEventListener("change",describeMix)}
+    el("project-form").addEventListener("submit",event=>{
+      describeMix();
+      if(!event.currentTarget.checkValidity()){
+        event.preventDefault();event.stopImmediatePropagation();event.currentTarget.reportValidity();
+      }
+    },true);
+    el("project-form").addEventListener("reset",()=>setTimeout(()=>{preview();syncWhole();describeMix()},0));
+    describeMix();
     window.addEventListener("pagehide",release);
   }
   let revision=0;
@@ -131,6 +166,8 @@ const ClipStudio = (() => {
       body.append(tools);
       if(typeof ClipSocial!=="undefined")ClipSocial.schedule(item,body);
       if(report.reason)body.append(node("p",stamp(report.start)+"–"+stamp(report.end)+" no original · "+report.reason+"."));
+      if(report.soundtrack)body.append(node("p","Trilha: "+report.soundtrack.start_s+"–"+report.soundtrack.end_s+
+        " s neste corte, a "+report.soundtrack.volume_pct+"%, com voz priorizada."));
       if(report.director)body.append(node("p",(report.director==="applied"?"Direção com GPT":"Direção local")+" · "+layouts[report.layout]+"."));
       for(const note of Object.values(report.notes||{}).filter(Boolean))body.append(node("p",note));
       for(const warning of report.warnings||[])body.append(node("p",warning));
