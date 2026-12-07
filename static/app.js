@@ -19,7 +19,10 @@ const Rabbit = (() => {
     if(!Number.isSafeInteger(minimum)||!Number.isSafeInteger(maximum)||minimum<1||maximum<minimum)return;
     uploadLimits={min_bytes:minimum,max_bytes:maximum};
   }
-  const maxUploadLabel=()=>(uploadLimits.max_bytes/1000000).toLocaleString("pt-BR")+" MB";
+  const LOWER_UPLOAD_BYTES=200000000;
+  const maxUploadLabel=()=>uploadLimits.max_bytes>=1000000000
+    ? (uploadLimits.max_bytes/1000000000).toLocaleString("pt-BR")+" GB"
+    : (uploadLimits.max_bytes/1000000).toLocaleString("pt-BR")+" MB";
   function checkSourceFile(file){
     if(!file||file.type!=="video/mp4"||!file.name.toLowerCase().endsWith(".mp4"))throw Error("Selecione um arquivo MP4.");
     if(file.size<uploadLimits.min_bytes)throw Error("O arquivo MP4 está vazio ou é pequeno demais.");
@@ -426,23 +429,29 @@ const Rabbit = (() => {
     const layout=el("project-layout");
     const lowerInput=el("lower-file");
     let draft=null;
-    async function uploadPart(url,file,label){
+    async function uploadPart(url,file,label,limit,retry=true){
+      if(!token)throw Error("Faça login novamente.");
+      const epoch=authEpoch;
+      if(token.expires_at && token.expires_at-Date.now()/1000 < 45)await renew();
+      if(epoch!==authEpoch||!token?.access_token)throw Error("Sessão encerrada.");
       const response=await fetch(url,{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+token.access_token,"Content-Type":file.type,"x-upsert":"false"},body:file});
+      if(epoch!==authEpoch)throw Error("Sessão encerrada.");
       if(response.ok)return;
+      if(response.status===401&&retry&&token?.refresh_token){await renew();return uploadPart(url,file,label,limit,false);}
       const failure=await response.json().catch(()=>({}));
       // A lost response can leave this exact file in our existing draft.
       // Finalization checks its server-side size before allowing the job to queue.
       if(failure.error==="Duplicate" || failure.code==="ResourceAlreadyExists")return;
-      if(response.status===413 || Number(failure.statusCode)===413)throw Error(label+" excede o limite de "+maxUploadLabel()+".");
+      if(response.status===413 || Number(failure.statusCode)===413)throw Error(label+" excede o limite de "+limit+".");
       throw Error("Falha no envio. Confira a conexão e tente novamente.");
     }
-    async function uploadFile(url,parts,file,label,progress){
-      if(!parts?.length){await uploadPart(url,file,label);return;}
+    async function uploadFile(url,parts,file,label,progress,limit){
+      if(!parts?.length){await uploadPart(url,file,label,limit);return;}
       while(progress.index<parts.length){
         const part=parts[progress.index];
         feedback("upload-message",label+" · parte "+(progress.index+1)+" de "+parts.length);
         const end=progress.offset+part.size;
-        await uploadPart(part.url,file.slice(progress.offset,end,"application/octet-stream"),label);
+        await uploadPart(part.url,file.slice(progress.offset,end,"application/octet-stream"),label,limit);
         progress.offset=end;
         progress.index++;
       }
@@ -470,8 +479,8 @@ const Rabbit = (() => {
         const needsMedia=["split","broll"].includes(layout?.value);
         const lower=needsMedia?lowerInput.files[0]:null;
         const lowerTypes={"video/mp4":"mp4","image/jpeg":"jpg","image/png":"png","image/webp":"webp"};
-        if(needsMedia && (!lower || !lowerTypes[lower.type] || lower.size<1 || lower.size>uploadLimits.max_bytes)){
-          throw Error("Selecione uma imagem JPG, PNG ou WebP ou um vídeo MP4 de até "+maxUploadLabel()+".");
+        if(needsMedia && (!lower || !lowerTypes[lower.type] || lower.size<1 || lower.size>LOWER_UPLOAD_BYTES)){
+          throw Error("Selecione uma imagem JPG, PNG ou WebP ou um vídeo MP4 de até 200 MB.");
         }
         feedback("upload-message","Criando projeto protegido...");
         const title=el("project-title").value.trim();
@@ -488,18 +497,18 @@ const Rabbit = (() => {
         checkSourceFile(file);
         if(!draft.sourceUploaded){
           feedback("upload-message","Enviando arquivo para a pasta privada...");
-          await uploadFile(project.storage_url,project.source_parts,file,"O vídeo original",draft.sourceProgress);
+          await uploadFile(project.storage_url,project.source_parts,file,"O vídeo original",draft.sourceProgress,maxUploadLabel());
           draft.sourceUploaded=true;
         }
         if(lower && !draft.lowerUploaded){
           feedback("upload-message","Enviando a mídia da parte de baixo...");
           if(!project.lower_storage_url)throw Error("O servidor não disponibilizou o envio da mídia inferior.");
-          await uploadFile(project.lower_storage_url,project.lower_parts,lower,"A mídia inferior",draft.lowerProgress);
+          await uploadFile(project.lower_storage_url,project.lower_parts,lower,"A mídia inferior",draft.lowerProgress,"200 MB");
           draft.lowerUploaded=true;
         }
         if(music && !draft.musicUploaded){
           feedback("upload-message","Enviando a trilha sonora…");
-          await uploadPart(project.music_url,music.slice(0,music.size,"audio/mpeg"),"A trilha");
+          await uploadPart(project.music_url,music.slice(0,music.size,"audio/mpeg"),"A trilha","32 MB");
           draft.musicUploaded=true;
         }
         await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size,lower_size_bytes:lower?.size})});

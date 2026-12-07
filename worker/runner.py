@@ -4,13 +4,13 @@ Contextual transcript selection, optional GPT ranking and portrait FFmpeg export
 Requires a dedicated Railway service with RAM/CPU, ffmpeg, private Supabase key.
 Deploy ONE instance until a production-safe distributed queue is implemented.
 """
-import json,os,subprocess,tempfile,time,math,threading
+import json,os,subprocess,tempfile,time,math,threading,shutil
 from datetime import datetime,timezone
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode,quote
 from urllib.request import Request,urlopen
-from media_uploads import MAX_FILE_BYTES, storage_objects
+from media_uploads import DEFAULT_SOURCE_BYTES, max_file_bytes, storage_objects
 
 SUPA=os.environ["SUPABASE_URL"].rstrip("/")
 KEY=os.environ["SUPABASE_SERVICE_ROLE_KEY"]
@@ -84,8 +84,13 @@ def _heartbeat_loop():
 
 def download_storage(object_path,dest,bucket=BUCKET_IN,declared_size=None):
     count=0
+    try:
+        objects=storage_objects(bucket,object_path,declared_size)
+    except ValueError as err:
+        raise EditFailure("media") from err
+    limit=max_file_bytes(bucket)
     with open(dest,"wb") as fp:
-        for b,key,expected in storage_objects(bucket,object_path,declared_size):
+        for b,key,expected in objects:
             req=Request(SUPA+"/storage/v1/object/"+b+"/"+quote(key,safe="/"),
                         headers={"apikey":KEY,"Authorization":"Bearer "+KEY})
             part_size=0
@@ -93,7 +98,7 @@ def download_storage(object_path,dest,bucket=BUCKET_IN,declared_size=None):
                 while chunk:=response.read(1024*1024):
                     part_size+=len(chunk)
                     count+=len(chunk)
-                    if count>MAX_FILE_BYTES or (expected is not None and part_size>expected):
+                    if count>limit or (expected is not None and part_size>expected):
                         raise EditFailure("media")
                     fp.write(chunk)
             if expected is not None and part_size!=expected:raise EditFailure("media")
@@ -122,6 +127,11 @@ def process(job):
         raise RuntimeError("Origem fora da pasta autorizada")
     with tempfile.TemporaryDirectory(prefix="rabbit_") as tmp:
         source_file=Path(tmp)/"source.mp4"
+        declared_source=projects[0].get("source_size_bytes") or 0
+        if declared_source>DEFAULT_SOURCE_BYTES:
+            required=declared_source+(projects[0].get("lower_size_bytes") or 0)+(projects[0].get("music_bytes") or 0)+256_000_000
+            if shutil.disk_usage(tmp).free<required:
+                raise EditFailure("processing")
         download_storage(source,source_file,BUCKET_IN,projects[0].get("source_size_bytes"))
         lower_file=None
         ext=projects[0].get("lower_media_ext")
