@@ -265,6 +265,14 @@ def admin_overview(authorization: str | None = Header(default=None)):
             "jobs": admin_job_counts(), "jobs_window_hours": 24}
 
 
+@app.post("/api/admin/asaas-sandbox-contract")
+def admin_asaas_sandbox_contract(authorization: str | None = Header(default=None)):
+    user,_=verified_user(authorization)
+    require_owner(user)
+    from .asaas_contract_probe import probe
+    return probe()
+
+
 class AdminRecurringApproval(BaseModel):
     claim_id: str = Field(min_length=36,max_length=36)
     provider_payment_id: str = Field(min_length=8,max_length=160)
