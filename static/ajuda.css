@@ -1,0 +1,17 @@
+.rabbit-help{min-height:100vh;display:flex;flex-direction:column}
+.rabbit-help .help-header,.rabbit-help .help-main{width:min(100% - 2rem,58rem);margin-inline:auto}
+.rabbit-help .help-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem 1rem;padding:1.25rem 0;border-bottom:1px solid #55466a}
+.rabbit-help .help-header a,.rabbit-help .help-card a{color:#e7d6ff;text-decoration:underline;text-underline-offset:.22em;line-height:1.4;padding:.65rem 0;display:inline-block}
+.rabbit-help .help-brand{font-weight:800}
+.rabbit-help .help-main{padding:clamp(2rem,7vw,4.5rem) 0;flex:1}
+.rabbit-help .help-kicker{font-size:.8rem;font-weight:800;letter-spacing:.14em;color:#dfc6ff;margin:0 0 .6rem}
+.rabbit-help h1{font-size:clamp(2.15rem,7vw,3.7rem);line-height:1.08;margin:.2rem 0 .8rem}
+.rabbit-help .help-lede{max-width:37rem;color:#e1d9ed}
+.rabbit-help a.help-email{display:inline-block;padding:.75rem 1rem;border-radius:.7rem;background:#dfc6ff;color:#20152e;font-weight:800;overflow-wrap:anywhere;max-width:100%}
+.rabbit-help .help-options{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));margin:1.7rem 0 1.15rem}
+.rabbit-help .help-card,.rabbit-help .help-note{padding:1.15rem;border:1px solid #55466a;border-radius:.85rem;background:#201728}
+.rabbit-help .help-card h2{font-size:1.2rem;line-height:1.4;margin:0;color:#fbf6ff}
+.rabbit-help .help-card p,.rabbit-help .help-note p{color:#e1d9ed;margin:.55rem 0 0}
+.rabbit-help .help-note p{margin:0}
+.rabbit-help .help-footer{border-top:1px solid #55466a;border-bottom:0}
+@media(max-width:640px){.rabbit-help .help-options{grid-template-columns:minmax(0,1fr)}}

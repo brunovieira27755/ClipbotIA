@@ -213,6 +213,10 @@ def reset_password_page():
 def oauth_callback_page():
     return (BASE_DIR/"static"/"auth-callback.html").read_text(encoding="utf-8")
 
+@app.get("/ajuda",response_class=HTMLResponse)
+def help_page():
+    return (BASE_DIR/"static"/"ajuda.html").read_text(encoding="utf-8")
+
 @app.get("/dashboard",response_class=HTMLResponse)
 def dashboard_page():
     return (BASE_DIR/"static"/"dashboard.html").read_text(encoding="utf-8")
