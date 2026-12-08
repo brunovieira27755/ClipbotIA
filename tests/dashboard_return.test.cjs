@@ -9,9 +9,9 @@ const keep="rabbit_subscription_return";
 const route="/dashboard";
 const store=(entries={})=>new Map(Object.entries(entries));
 async function run(fn,params={}){
- const {saved=store(),search="",pathname=route,active=false,mode=cfg.billing_mode,code=200}=params;
+ const {saved=store(),search="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200}=params;
  const calls=[],nav=[],replaced=[];
- const make=()=>({hidden:true,textContent:"",value:"",dataset:{},firstChild:{},classList:{toggle(){}},setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},reset(){},showModal(){this.open=true;},replaceChildren(){},append(){}});
+ const make=()=>({hidden:true,textContent:"",value:"",dataset:{},firstChild:{},classList:{toggle(){}},children:[],setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},reset(){},showModal(){this.open=true;},replaceChildren(...children){this.children=children},append(...children){this.children.push(...children)}});
  const dom={};
  const get=id=>dom[id]??=make();
  const ok=(data,status=200)=>({ok:status<300,status,json:async()=>data});
@@ -26,11 +26,13 @@ async function run(fn,params={}){
    if(p==="/api/plans"||p==="/api/projects/upload-limits")return ok({});
    if(p.startsWith(cfg.supabase_url+"/auth/v1/token?"))return ok({access_token:"new",refresh_token:"new-refresh"});
    if(p==="/api/payment-claims")return ok({claims:[]});
+   if(p==="/api/projects")return ok({projects},projectsCode);
    if(p==="/api/me")return ok({subscription_active:active,editing_engine_online:active},code);
    throw Error("unexpected endpoint "+p);
   }
  };
  await runInNewContext(source+"\nRabbit."+fn+"();",context);
+ await new Promise(setImmediate);
  return {dom,calls,nav,replaced,saved};
 }
 test("fresh payment return opens the login prompt with an allowlisted tab-local intent",async()=>{
@@ -75,4 +77,25 @@ test("existing, expired, ordinary and stale sessions have safe distinct outcomes
  const legacy=await run("initDashboard",{saved:store({rabbit_session:auth}),mode:"infinitepay_recurring_manual_reconciliation"});
  assert.equal(legacy.dom["solicitacoes"].hidden,false);
  assert.ok(legacy.calls.some(([url])=>url==="/api/payment-claims"));
+});
+
+
+test("workspace projects only fetch after server grants Studio access",async()=>{
+ const results=Array.from({length:5},(_,i)=>({title:i===0?"<img src=x>":("Projeto "+i),status:i===0?"completed":i===1?"processing":"draft",created_at:"2026-12-08T12:00:00Z"}));
+ const anon=await run("initDashboard");
+ assert.ok(!anon.calls.some(([path])=>path==="/api/projects"));
+ const inactive=await run("initDashboard",{saved:store({rabbit_session:auth}),projects:results});
+ assert.ok(!inactive.calls.some(([path])=>path==="/api/projects"));
+ assert.match(inactive.dom["dashboard-projects"].children[0].textContent,/estiver ativo/);
+ const active=await run("initDashboard",{saved:store({rabbit_session:auth}),active:true,projects:results});
+ assert.ok(active.calls.some(([path,verb])=>path==="/api/projects"&&verb==="GET"));
+ assert.equal(active.dom["studio-entry"].hidden,false);
+ const rows=active.dom["dashboard-projects"].children[0].children;
+ assert.equal(rows.length,4);
+ assert.equal(rows[0].children[1].children[0].textContent,"<img src=x>");
+ assert.equal(rows[0].children[2].textContent,"Concluído");
+ assert.equal(rows[1].children[2].textContent,"Em edição");
+ const failed=await run("initDashboard",{saved:store({rabbit_session:auth}),active:true,projectsCode:502});
+ assert.equal(failed.dom["studio-entry"].hidden,false);
+ assert.match(failed.dom["dashboard-projects"].children[0].textContent,/Não foi possível/);
 });

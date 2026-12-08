@@ -1,0 +1,80 @@
+/* Workspace styles are intentionally isolated from Studio, Admin and the landing page. */
+.workspace{--work-bg:#11101a;--work-surface:#1b1925;--work-rail:#16141f;--work-line:#393346;--work-ink:#fbf8ff;--work-muted:#c1b9cd;--work-accent:#dfccff;min-height:100vh;margin:0;background:var(--work-bg);color:var(--work-ink);font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark}
+.workspace [hidden]{display:none!important}
+.workspace a{color:inherit}
+.workspace :focus-visible{outline:2px solid #e0caff;outline-offset:4px}
+.work-skip{position:fixed;left:12px;top:12px;z-index:4;padding:12px 18px;background:#2c2540;border-radius:8px;transform:translateY(-160%)}
+.work-skip:focus{transform:none}
+.work-shell{display:grid;grid-template-columns:224px minmax(0,1fr);max-width:1600px;margin-inline:auto;min-height:100vh}
+.work-rail{position:sticky;top:0;align-self:start;display:flex;flex-direction:column;gap:34px;min-height:100vh;padding:28px 17px;border-right:1px solid var(--work-line);background:var(--work-rail)}
+.work-brand{display:flex;align-items:center;gap:10px;padding:0 4px;line-height:1.2}
+.work-brand strong{display:block;font-size:1rem;white-space:nowrap}
+.work-brand small{display:block;margin-top:4px;color:var(--work-muted);font-size:.62rem;letter-spacing:.12em}
+.work-logo{display:grid;place-items:center;flex:0 0 38px;height:38px;border-radius:11px;background:var(--work-accent);color:#26163c}
+.work-logo svg{width:23px;height:23px}
+.work-nav,.work-links{display:grid;gap:5px}
+.work-nav-label{padding:0 9px 7px;color:var(--work-muted);font-size:.66rem;font-weight:750;letter-spacing:.12em}
+.work-nav a,.work-links a{display:flex;align-items:center;gap:9px;min-height:46px;padding:8px 10px;border:1px solid transparent;border-radius:10px;color:var(--work-muted);font-size:.88rem;font-weight:650;line-height:1.25}
+.work-nav a span{color:#dac1ff;font-size:1.05rem;text-align:center;min-width:18px}
+.work-nav a[aria-current],.work-nav a:hover,.work-links a:hover{background:#2c2340;border-color:#493963;color:#fff}
+.work-links{margin-top:auto}
+.work-links a{justify-content:space-between}
+.work-main{min-width:0;width:100%;max-width:1320px;margin-inline:auto;padding:30px clamp(20px,4vw,56px) 22px;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:18px}
+.work-top,.work-section-head,.work-footer{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.work-top h1{margin:3px 0 0;font-size:clamp(1.65rem,2.7vw,2.35rem);line-height:1.12;letter-spacing:-.035em}
+.work-kicker{color:#d7bfff;font-size:.69rem;letter-spacing:.14em;font-weight:780}
+.work-account{display:flex;align-items:center;gap:10px;min-width:0;max-width:55%;padding:3px 5px 3px 12px;border:1px solid var(--work-line);border-radius:12px;background:#191622;color:var(--work-muted);font-size:.83rem}
+.work-account>span{overflow-wrap:anywhere;line-height:1.35}
+.work-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid transparent;border-radius:10px;padding:9px 14px;min-height:44px;background:transparent;color:var(--work-ink);font:inherit;font-size:.88rem;font-weight:730;line-height:1.24;text-align:center;cursor:pointer}
+.workspace .work-btn.solid{background:var(--work-accent);color:#251635}
+.work-btn.secondary{border-color:#675382;background:#302445}
+.work-btn.quiet{border-color:var(--work-line);color:var(--work-muted)}
+.work-btn:hover{filter:brightness(1.14)}
+.work-btn:disabled{filter:none;opacity:.55;cursor:not-allowed}
+.work-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.work-hero,.work-card,.work-metric{border:1px solid var(--work-line);border-radius:17px}
+.work-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(140px,.72fr);align-items:center;background:radial-gradient(ellipse at 84% 35%,#3a2a61,transparent 61%),linear-gradient(115deg,#251b38,#221931);overflow:hidden;padding:clamp(19px,3.5vw,39px)}
+.work-hero h2{font-size:clamp(1.85rem,4.4vw,3.5rem);letter-spacing:-.06em;line-height:.99;margin:9px 0 12px;font-weight:820}
+.work-hero p,.work-card p{color:var(--work-muted);line-height:1.48;font-size:.92rem;margin:0 0 16px}
+.work-hero-art{width:min(100%,330px);height:auto;justify-self:end}
+.work-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.work-metric{display:flex;align-items:center;gap:11px;min-width:0;padding:15px;background:var(--work-surface)}
+.work-metric-icon,.work-project-icon{display:grid;place-items:center;flex:none;width:37px;height:37px;border-radius:10px;background:#33264a;color:#e3cbff;font-size:1.15rem}
+.work-meta{font-size:.75rem;color:var(--work-muted);line-height:1.27}
+.work-metric strong{display:block;margin-top:4px;font-size:clamp(.95rem,2vw,1.35rem);line-height:1.16;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.work-columns{display:grid;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);gap:14px;align-items:start}
+.work-card{min-width:0;background:var(--work-surface);padding:clamp(15px,2.8vw,24px);scroll-margin-top:12px}
+.work-card h2{font-size:clamp(1.15rem,2.4vw,1.43rem);letter-spacing:-.025em;line-height:1.25;margin:5px 0 11px}
+.work-card .status,.workspace #payment-return{padding:10px 12px;margin:0 0 12px;font-size:.84rem;line-height:1.4;border-radius:10px}
+.workspace #payment-return{margin:0}
+.work-inline{display:inline-flex;align-items:center;gap:5px;min-height:44px;white-space:nowrap;font-size:.8rem;color:var(--work-accent)!important;font-weight:730}
+.work-projects{min-height:62px}
+.workspace .work-empty{padding:13px 12px;margin:0;border:1px dashed #51465e;border-radius:10px}
+.work-project-list{list-style:none;margin:0;padding:0}
+.work-project-row{display:flex;align-items:center;gap:10px;border-top:1px solid var(--work-line);padding:10px 0}
+.work-project-text{flex:1;min-width:0}
+.work-project-text strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}
+.work-project-text time{display:block;font-size:.72rem;color:var(--work-muted);margin-top:2px}
+.work-project-state{border:1px solid #55456c;border-radius:40px;color:#e2d1fc;font-size:.69rem;line-height:1.25;padding:5px 8px}
+.work-project-state[data-tone="good"]{color:#baf1d9;border-color:#3d6959;background:#243a35}
+.work-project-state[data-tone="warning"]{color:#ffd3b1;border-color:#6b4b42;background:#3b2b2b}
+.work-footer{color:var(--work-muted);font-size:.74rem;line-height:1.4;padding:8px 0}
+@media(max-width:960px){.work-shell{grid-template-columns:190px minmax(0,1fr)}.work-columns{grid-template-columns:1fr}.work-main{padding-inline:22px}}
+@media(max-width:740px){
+  .work-shell{display:block}.work-main{padding:16px max(14px,env(safe-area-inset-right)) max(17px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));gap:13px}
+  .work-rail{position:static;min-height:0;gap:9px;padding:10px max(13px,env(safe-area-inset-right)) 9px max(13px,env(safe-area-inset-left));border-right:0;border-bottom:1px solid var(--work-line)}
+  .work-brand{width:max-content}.work-logo{flex-basis:32px;height:32px}.work-logo svg{width:20px;height:20px}.work-brand small{font-size:.55rem}
+  .work-nav{display:flex;flex-wrap:wrap;gap:4px}.work-nav-label{display:none}.work-nav a{justify-content:center;padding-inline:8px}.work-nav a span{font-size:.9rem;min-width:11px}
+  .work-links{display:none}.work-account{max-width:57%;font-size:.73rem}.work-hero{padding:20px;grid-template-columns:minmax(0,1fr) minmax(80px,.55fr)}
+  .work-hero h2{font-size:clamp(1.65rem,5.9vw,2.45rem)}.work-hero p{font-size:.85rem;margin-bottom:11px}.work-card{scroll-margin-top:8px}
+}
+@media(max-width:450px){.work-break{display:none}.work-hero{display:block}.work-hero-art{display:none}.work-metrics{gap:6px}.work-metric{padding:8px 6px;display:block;border-radius:11px}.work-metric-icon{margin-bottom:5px;width:23px;height:23px;border-radius:6px;font-size:.81rem}.work-meta{font-size:.68rem;min-height:2.1em}.work-metric strong{font-size:.86rem}.work-section-head{gap:6px}.work-inline{white-space:normal;text-align:right}.work-footer{align-items:start;gap:8px}}
+.work-nav span,.work-btn span,.work-inline span,.work-links span{font-variant-emoji:text}
+@media(max-width:450px){
+  .work-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .work-nav a{display:grid;place-content:center;gap:2px;text-align:center;font-size:.72rem;line-height:1.15;padding-inline:3px}
+  .work-nav a:is(#admin-navigation,#legacy-claim-nav){grid-column:span 2;display:flex;justify-content:center;gap:7px}
+  .work-account>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .work-account .quiet{flex:none}
+  .work-hero .work-btn{padding-inline:10px;font-size:.84rem}
+}
