@@ -147,7 +147,10 @@ def me(authorization: str | None = Header(default=None)):
     credits = float(balance[0]["available_minutes"]) if balance else 0
     from .projects import worker_available
     is_preview = bool(sub and sub.get("provider") == "owner_preview")
+    from .asaas_live import pilot_offer
+    offer = pilot_offer(user["id"]) if not sub and not is_owner(user) else None
     return {
+      "asaas_pilot":offer,
       "id":user["id"],"email":user.get("email"),
       "admin_access":is_owner(user),"owner_preview":is_preview,
       "subscription_active":bool(sub),
