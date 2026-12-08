@@ -9,6 +9,7 @@ from . import ai_visual_editor as visual
 from . import clean_framing, gpt_editorial_director, webcam_detector
 from .editorial import face_positions, pane_filter, validate_rendered_clip, write_camera, write_srt
 from .quality import probe_source
+from . import soundtrack
 from .research import ResearchEngine
 from .titles import generate_title,make_title_ass
 from .professional_audit import audit_clip
@@ -81,6 +82,9 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
     fps = meta["fps_ratio"] if 1 <= meta["fps"] <= 60 else "60" if meta["fps"] > 60 else "30"
     layout = settings["layout"]
     warnings = []
+    music_window=soundtrack.window(settings,length) if music else None
+    if music and music_window is None:
+        warnings.append("A trilha ficou fora da duração deste corte; o áudio original foi mantido.")
     webcam = None
     if layout == "gameplay":
         try:
@@ -151,10 +155,9 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
         audio = "[0:a:0]asetpts=PTS-STARTPTS"
         if settings["normalize_audio"]:
             audio += ",highpass=f=65,loudnorm=I=-16:TP=-1.5:LRA=11"
-        if music:
+        if music_window:
             cmd += ["-stream_loop","-1","-f","mp3","-i",str(music.resolve())]
-            graph.extend([audio+"[voice]",f"[{2 if lower else 1}:a:0]volume=0.12[bed]",
-                          "[voice][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.94[audio]"])
+            graph.extend(soundtrack.filters(audio,2 if lower else 1,music_window,length,meta.get("audio_channels")))
         else:
             graph.append(audio+"[audio]")
         cmd += ["-filter_complex_threads","2","-filter_complex",";".join(graph),"-map","[video]","-map","[audio]",
@@ -169,4 +172,4 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
                 "profile":settings.get("profile","Principal"),"caption":settings["caption"],
                 "layout":layout,"fps":fps,"warnings":warnings,"director":director,"notes":clip.get("gpt_editorial_note",{}),
                 "transcript":" ".join(passage)[:14000],"subtitles":srt.read_text("utf-8")[:55000],
-                "actions":actions,"research":research,"sha256":checksum,"audit":audit}
+                "actions":actions,"research":research,"soundtrack":music_window,"sha256":checksum,"audit":audit}

@@ -7,7 +7,7 @@ from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
 from urllib.parse import urlencode,quote
 from fastapi import APIRouter,Header,HTTPException
-from pydantic import BaseModel,Field,StrictInt
+from pydantic import BaseModel,Field,StrictInt,model_validator
 from media_uploads import MAX_FILE_BYTES, PART_BUCKET, storage_objects
 router=APIRouter()
 MIN_SOURCE_BYTES=1024
@@ -51,6 +51,18 @@ def customer(auth):
         raise HTTPException(403,"Assinatura ativa necessária")
     return user,account
 
+class MusicMix(BaseModel):
+    start_s:float=Field(default=0,ge=0,lt=90,allow_inf_nan=False)
+    end_s:float|None=Field(default=None,gt=0,le=90,allow_inf_nan=False)
+    volume_pct:StrictInt=Field(default=12,ge=5,le=30)
+
+    @model_validator(mode="after")
+    def valid_window(self):
+        if self.end_s is not None and self.end_s<=self.start_s:
+            raise ValueError("O fim da trilha precisa vir depois do início")
+        return self
+
+
 class StudioSettings(BaseModel):
     review_first:bool=False
     keep_whole:bool=False
@@ -64,6 +76,7 @@ class StudioSettings(BaseModel):
     instruction:str=Field(default="",max_length=500)
     research:bool=False
     normalize_audio:bool=True
+    music_mix:MusicMix|None=None
     requested_clips:StrictInt=Field(default=1,ge=1,le=10)
     clip_duration_target:StrictInt=Field(default=80,ge=70,le=90)
 

@@ -39,6 +39,7 @@ def probe_source(path):
             'color_space':video.get('color_space'), 'color_transfer':video.get('color_transfer'),
             'color_primaries':video.get('color_primaries'),
             'audio_present':audio is not None,
+            'audio_channels':audio.get('channels') if audio else None,
             'duration':float(info.get('format',{}).get('duration',0) or 0)}
 
 

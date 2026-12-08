@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css"><script src="/static/social.js" defer></script><script src="/static/studio.js?v=unique-exports-1" defer></script><script src="/static/app.js?v=clipbot-studio-5" defer></script><script src="/static/chat.js" defer></script></head>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=timed-soundtrack-1"><script src="/static/social.js" defer></script><script src="/static/studio.js?v=timed-soundtrack-1" defer></script><script src="/static/app.js?v=clipbot-studio-5" defer></script><script src="/static/chat.js" defer></script></head>
 <body data-page="studio"><header class="header"><div class="wrap header-inner"><a href="/" class="brand"><span class="mark">R</span><span>Rabbit <strong>Design</strong></span></a><nav class="nav" aria-label="Navegação do estúdio"><a href="/dashboard">Meu painel</a><a href="/#planos">Planos</a><button class="btn ghost sm" id="logout">Sair</button></nav></div></header>
 <main class="wrap app-layout"><aside class="sidebar"><div class="panel-kicker">WORKSPACE</div><a href="/dashboard">▦ Visão geral</a><a href="/studio" class="active">✦ Estúdio e conversas</a><a href="#redes">Minhas redes</a><a href="/#planos">✦ Planos</a></aside>
 <div class="main-panel stack">
@@ -23,7 +23,16 @@
 <div class="field"><label for="instruction">O que procurar na gravação?</label><textarea id="instruction" maxlength="500" rows="2" placeholder="Ex.: Priorize a pergunta sobre a final e a reação de quem venceu."></textarea></div>
 <details class="studio-options"><summary>Trilha, voz e pesquisa de apoio</summary>
 <div class="field"><label for="editor-profile">Perfil editorial</label><input id="editor-profile" maxlength="64" value="Principal" required><small>Avaliações e preferências de legenda são aprendidas por perfil e tipo de conteúdo.</small></div>
-<div class="field"><label for="music">Trilha sonora opcional (MP3, até 32 MB)</label><input type="file" id="music" accept=".mp3,audio/mpeg"><small>Use uma faixa que você tenha direito de publicar.</small></div>
+<div class="field"><label for="music">Trilha sonora (MP3, até 32 MB)</label><input type="file" id="music" accept=".mp3,audio/mpeg" aria-describedby="music-rights"><small id="music-rights">Adicione uma música sua ou que você tenha permissão para usar.</small></div>
+<fieldset class="music-window" id="music-window" aria-describedby="music-window-help" hidden>
+<legend>Em que parte do corte a música toca?</legend>
+<p class="mini-caption" id="music-window-help">Os segundos contam a partir do início de cada corte gerado. Vazio no fim toca até o último segundo. A trilha abaixa durante a fala.</p>
+<div class="studio-fields">
+<div class="field"><label for="music-start">Começar no segundo</label><input id="music-start" type="number" inputmode="decimal" min="0" max="89.9" step="0.1" value="0" required disabled></div>
+<div class="field"><label for="music-end">Terminar no segundo</label><input id="music-end" type="number" inputmode="decimal" min="0.1" max="90" step="0.1" placeholder="Até o fim do corte" disabled></div>
+<div class="field"><label for="music-volume">Volume da música (%)</label><input id="music-volume" type="number" inputmode="numeric" min="5" max="30" step="1" value="12" required disabled></div>
+</div><p id="music-summary" class="mini-caption" role="status"></p>
+</fieldset>
 <label class="studio-check"><input type="checkbox" id="normalize" checked>Equilibrar o volume da voz</label>
 <label class="studio-check"><input type="checkbox" id="opening-title">Abrir com um título retirado da fala</label>
 <label class="studio-check"><input type="checkbox" id="research">Pesquisar referências na Wikipédia e no Wikimedia Commons usando palavras do projeto</label></details>
