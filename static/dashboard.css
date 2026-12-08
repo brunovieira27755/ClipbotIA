@@ -69,3 +69,12 @@
   .work-hero h2{font-size:clamp(1.65rem,5.9vw,2.45rem)}.work-hero p{font-size:.85rem;margin-bottom:11px}.work-card{scroll-margin-top:8px}
 }
 @media(max-width:450px){.work-break{display:none}.work-hero{display:block}.work-hero-art{display:none}.work-metrics{gap:6px}.work-metric{padding:8px 6px;display:block;border-radius:11px}.work-metric-icon{margin-bottom:5px;width:23px;height:23px;border-radius:6px;font-size:.81rem}.work-meta{font-size:.68rem;min-height:2.1em}.work-metric strong{font-size:.86rem}.work-section-head{gap:6px}.work-inline{white-space:normal;text-align:right}.work-footer{align-items:start;gap:8px}}
+.work-nav span,.work-btn span,.work-inline span,.work-links span{font-variant-emoji:text}
+@media(max-width:450px){
+  .work-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .work-nav a{display:grid;place-content:center;gap:2px;text-align:center;font-size:.72rem;line-height:1.15;padding-inline:3px}
+  .work-nav a:is(#admin-navigation,#legacy-claim-nav){grid-column:span 2;display:flex;justify-content:center;gap:7px}
+  .work-account>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .work-account .quiet{flex:none}
+  .work-hero .work-btn{padding-inline:10px;font-size:.84rem}
+}
