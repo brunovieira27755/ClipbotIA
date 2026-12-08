@@ -22,19 +22,36 @@ const Rabbit = (() => {
   }
   const PAYMENT_RETURN_KEY="rabbit_subscription_return";
   const PAYMENT_RETURN_TTL_MS=15*60*1000;
-  function paymentReturnPending(){
+  const ASAAS_RETURN_STATES=new Map([["1","pending"],["expired","expired"],["cancelled","cancelled"]]);
+  function storedPaymentReturn(){
     try{
-      const started=Number(sessionStorage.getItem(PAYMENT_RETURN_KEY));
+      const raw=sessionStorage.getItem(PAYMENT_RETURN_KEY)||"";
+      const match=/^(?:(pending|expired|cancelled):)?([0-9]+)$/.exec(raw);
+      const started=Number(match?.[2]);
       const age=Date.now()-started;
-      if(started>0&&Number.isSafeInteger(started)&&age>=0&&age<=PAYMENT_RETURN_TTL_MS)return true;
+      if(started>0&&Number.isSafeInteger(started)&&age>=0&&age<=PAYMENT_RETURN_TTL_MS)return match[1]||"abacate";
       sessionStorage.removeItem(PAYMENT_RETURN_KEY);
     }catch(_){}
-    return false;
+    return null;
   }
   function rememberPaymentReturn(){
-    if(new URLSearchParams(location.search).get("abacate_return")!=="1")return;
-    try{sessionStorage.setItem(PAYMENT_RETURN_KEY,String(Date.now()));}catch(_){}
+    const query=new URLSearchParams(location.search);
+    const asaas=query.getAll("asaas_return"), abacate=query.getAll("abacate_return");
+    const state=asaas.length===1&&!abacate.length?ASAAS_RETURN_STATES.get(asaas[0])
+      :abacate.length===1&&!asaas.length&&abacate[0]==="1"?"abacate":null;
+    if(!state)return null;
+    try{sessionStorage.setItem(PAYMENT_RETURN_KEY,(state==="abacate"?"":state+":")+Date.now());}catch(_){}
     history.replaceState({},"","/dashboard");
+    return state;
+  }
+  function paymentReturnMessage(state,active){
+    const current=active
+      ?"Sua conta tem acesso ao Studio. Esta tela não é um comprovante de uma nova compra."
+      :"O retorno do checkout não confirma o pagamento. Assim que a assinatura estiver ativa nesta conta, o Studio será liberado. Se acabou de pagar, aguarde e atualize o painel, sem pagar novamente.";
+    if(state==="abacate")return current;
+    if(state==="expired")return "Você voltou de uma sessão do Asaas sinalizada como expirada. "+current;
+    if(state==="cancelled")return "Você voltou de uma sessão do Asaas sinalizada como cancelada. Isso não é cancelamento de uma assinatura ativa. "+current;
+    return "Você voltou do Asaas. "+current;
   }
   let config=null, token=null,mode="login";
   let authTrigger=null, authPending=false, authEpoch=0;
@@ -72,7 +89,9 @@ const Rabbit = (() => {
     const query=new URLSearchParams(location.search);
     if(query.get("asaas_test")==="1")return config.asaas_sandbox_enabled===true?"asaas-test":null;
     if(query.get("abacate_test")==="1")return config.billing_mode==="abacatepay_sandbox"?"abacate-test":null;
-    return config.sales_enabled===true&&config.billing_mode==="abacatepay_subscription"?"abacate-live":null;
+    if(config.sales_enabled!==true)return null;
+    if(config.billing_mode==="asaas_public_subscription")return "asaas-live";
+    return config.billing_mode==="abacatepay_subscription"?"abacate-live":null;
   }
   async function gotoCheckout(code, trigger){
     if(!PLANS.some(p=>p.code===code))return;
@@ -84,6 +103,19 @@ const Rabbit = (() => {
       const hint=el("plan-hint");
       hint.textContent="Entre ou crie sua conta para contratar o plano "+PLANS.find(plan=>plan.code===code).display_name+".";
       hint.hidden=false;
+      return;
+    }
+    if(flow==="asaas-live"){
+      if(trigger?.dataset.checkoutPending==="1")return;
+      if(trigger){trigger.disabled=true;trigger.dataset.checkoutPending="1";}
+      try{
+        const result=await request("/api/asaas/production/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:code})});
+        const target=new URL(result.checkout_url);
+        if(result.pilot!==false||result.sandbox!==false||target.origin!=="https://asaas.com"
+          ||target.pathname!=="/checkoutSession/show"||!/^\?id=[A-Za-z0-9_-]{4,90}$/.test(target.search)
+          ||target.hash||target.username||target.password)throw Error("Destino de checkout oficial inválido");
+        location.assign(target.href);
+      }catch(err){alert(err.message);if(trigger){trigger.disabled=false;delete trigger.dataset.checkoutPending;}}
       return;
     }
     if(flow==="asaas-test"){
@@ -360,7 +392,7 @@ const Rabbit = (() => {
     await Promise.all([
       (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
       (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)readUploadLimits(await r.json())}catch(_){}})(),
-      initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="abacate-live";}).catch(()=>{}),
+      initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=["abacate-live","asaas-live"].includes(checkoutFlow());}).catch(()=>{}),
     ]);
     const uploadNote=el("upload-note");
     if(uploadNote)uploadNote.textContent="Prévia do editor com vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
@@ -449,11 +481,11 @@ const Rabbit = (() => {
     }
   }
   async function initDashboard(){
-    rememberPaymentReturn();
-    const returned=paymentReturnPending();
+    const returned=rememberPaymentReturn()||storedPaymentReturn();
     const login=()=>location.replace(returned?"/?auth=login":"/");
     token=getSaved();
     if(!token?.access_token){login();return}
+    if(returned&&returned!=="abacate"&&el("dashboard-plan-link"))el("dashboard-plan-link").hidden=true;
     let showLegacy=false;
     const logout=el("logout");if(logout)logout.onclick=signOut;
     const refresh=el("refresh-dashboard");if(refresh)refresh.onclick=()=>location.reload();
@@ -466,9 +498,7 @@ const Rabbit = (() => {
       const notice=el("payment-return");
       if(returned&&notice){
         notice.hidden=false;
-        notice.textContent=me.subscription_active===true
-          ?"Sua conta tem acesso ao Studio. Esta tela não é um comprovante de uma nova compra."
-          :"O retorno do checkout não confirma o pagamento. Assim que a assinatura estiver ativa nesta conta, o Studio será liberado. Se acabou de pagar, aguarde e atualize o painel, sem pagar novamente.";
+        notice.textContent=paymentReturnMessage(returned,me.subscription_active===true);
       }
       for(const id of ["legacy-claim-nav","solicitacoes","legacy-claim-history"])if(el(id))el(id).hidden=!showLegacy;
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";

@@ -120,8 +120,15 @@ def editor_readiness():
 @app.get("/api/config")
 def config():
     from .abacatepay import mode
-    billing_mode = {"live": "abacatepay_subscription", "sandbox": "abacatepay_sandbox"}.get(mode(), "infinitepay_recurring_manual_reconciliation")
-    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":os.getenv("RABBIT_SALES_ENABLED")=="1" and mode()!="sandbox","billing_mode":billing_mode,"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
+    from .asaas_live import public_checkout_ready
+    if os.getenv("RABBIT_ASAAS_PUBLIC_CHECKOUT")=="1":
+        billing_mode="asaas_public_subscription"
+        sales_enabled=public_checkout_ready()
+    else:
+        legacy=mode()
+        billing_mode={"live":"abacatepay_subscription","sandbox":"abacatepay_sandbox"}.get(legacy,"infinitepay_recurring_manual_reconciliation")
+        sales_enabled=os.getenv("RABBIT_SALES_ENABLED")=="1" and legacy!="sandbox"
+    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":sales_enabled,"billing_mode":billing_mode,"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
 
 @app.get("/api/plans")
 def plans():
