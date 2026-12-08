@@ -19,7 +19,7 @@
 .work-nav a[aria-current],.work-nav a:hover,.work-links a:hover{background:#2c2340;border-color:#493963;color:#fff}
 .work-links{margin-top:auto}
 .work-links a{justify-content:space-between}
-.work-main{min-width:0;width:100%;max-width:1320px;margin-inline:auto;padding:30px clamp(20px,4vw,56px) 22px;display:grid;align-content:start;gap:18px}
+.work-main{min-width:0;width:100%;max-width:1320px;margin-inline:auto;padding:30px clamp(20px,4vw,56px) 22px;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:18px}
 .work-top,.work-section-head,.work-footer{display:flex;align-items:center;justify-content:space-between;gap:14px}
 .work-top h1{margin:3px 0 0;font-size:clamp(1.65rem,2.7vw,2.35rem);line-height:1.12;letter-spacing:-.035em}
 .work-kicker{color:#d7bfff;font-size:.69rem;letter-spacing:.14em;font-weight:780}
