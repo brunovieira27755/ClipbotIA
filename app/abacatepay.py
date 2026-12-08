@@ -83,7 +83,8 @@ def create_checkout(data: CheckoutPlan, authorization: str | None = Header(defau
     current = mode()
     test = current == "sandbox"
     if not ((test and user["id"].lower() in sandbox_users())
-            or (current == "live" and os.getenv("RABBIT_SALES_ENABLED") == "1")):
+            or (current == "live" and os.getenv("RABBIT_SALES_ENABLED") == "1"
+                and os.getenv("RABBIT_ASAAS_PUBLIC_CHECKOUT") != "1")):
         raise HTTPException(503, "Checkout indisponível")
     if not test and me(authorization)["subscription_active"]:
         raise HTTPException(409, "Já existe uma assinatura ativa nesta conta")

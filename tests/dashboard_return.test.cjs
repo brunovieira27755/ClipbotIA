@@ -12,8 +12,8 @@ async function run(fn,params={}){
  const {saved=store(),search="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200}=params;
  const calls=[],nav=[],replaced=[];
  const make=()=>({hidden:true,textContent:"",value:"",dataset:{},firstChild:{},classList:{toggle(){}},children:[],setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},reset(){},showModal(){this.open=true;},replaceChildren(...children){this.children=children},append(...children){this.children.push(...children)}});
- const dom={};
- const get=id=>dom[id]??=make();
+ const dom={"studio-entry":make()};
+ const get=id=>dom[id]??=Object.assign(make(),{hidden:id!=="dashboard-plan-link"});
  const ok=(data,status=200)=>({ok:status<300,status,json:async()=>data});
  const query={search,pathname,origin:"https://rabbit.example",replace:x=>nav.push(x),assign:x=>nav.push(x)};
  const context={URL,URLSearchParams,location:query,
@@ -98,4 +98,50 @@ test("workspace projects only fetch after server grants Studio access",async()=>
  const failed=await run("initDashboard",{saved:store({rabbit_session:auth}),active:true,projectsCode:502});
  assert.equal(failed.dom["studio-entry"].hidden,false);
  assert.match(failed.dom["dashboard-projects"].children[0].textContent,/Não foi possível/);
+});
+
+test("each Asaas return reaches login and then displays its own notice after fresh OAuth",async()=>{
+ for(const [raw,state,message] of [["1","pending",/voltou do Asaas/],["expired","expired",/expirada/],["cancelled","cancelled",/cancelada/]]){
+  const s=store();
+  const returned=await run("initDashboard",{saved:s,search:"?asaas_return="+raw+"&next=https://example.invalid"});
+  assert.deepEqual(returned.nav,["/?auth=login"]);
+  assert.deepEqual(returned.replaced,["/dashboard"]);
+  assert.deepEqual(returned.calls,[]);
+  assert.ok(s.get(keep).startsWith(state+":"));
+  const login=await run("initLanding",{saved:s,pathname:"/",search:"?auth=login"});
+  assert.equal(login.dom["login-card"].open,true);
+  s.set("rabbit_oauth_verifier","fixture");
+  s.set("rabbit_oauth_started",String(Date.now()));
+  const google=await run("finishGoogleOAuth",{saved:s,pathname:"/auth/callback",search:"?code=fixture"});
+  assert.deepEqual(google.nav,["/dashboard"]);
+  const dash=await run("initDashboard",{saved:s});
+  assert.equal(dash.dom["payment-return"].hidden,false);
+  assert.match(dash.dom["payment-return"].textContent,message);
+  assert.match(dash.dom["payment-return"].textContent,/não confirma.*sem pagar novamente/);
+  assert.equal(dash.dom["studio-entry"].hidden,true);
+  assert.equal(dash.dom["dashboard-plan-link"].hidden,true);
+  assert.deepEqual(dash.calls,[["/api/config","GET"],["/api/me","GET"]]);
+ }
+});
+test("an Asaas hint cannot revoke existing access or approve a payment",async()=>{
+ const s=store({rabbit_session:auth});
+ const dash=await run("initDashboard",{saved:s,active:true,search:"?asaas_return=cancelled&order_nsu=1&transaction_nsu=2&slug=3"});
+ assert.match(dash.dom["payment-return"].textContent,/não é cancelamento.*não é um comprovante/);
+ assert.equal(dash.dom["studio-entry"].hidden,false);
+ assert.ok(dash.calls.every(([,verb])=>verb==="GET"));
+ const unavailable=await run("initDashboard",{saved:s,code:502});
+ assert.equal(unavailable.dom["dashboard-plan-link"].hidden,true);
+ assert.equal(unavailable.dom["studio-entry"].hidden,true);
+});
+test("unrecognized, duplicate and expired Asaas hints are ignored",async()=>{
+ for(const search of ["?asaas_return=paid","?asaas_return=__proto__","?asaas_return=1&asaas_return=expired","?asaas_return=1&abacate_return=1"]){
+  const page=await run("initDashboard",{search});
+  assert.deepEqual(page.nav,["/"]);
+  assert.deepEqual(page.replaced,[]);
+  assert.equal(page.saved.has(keep),false);
+ }
+ const s=store({[keep]:"pending:"+(Date.now()-1000000),rabbit_session:auth});
+ const page=await run("initDashboard",{saved:s});
+ assert.equal(page.dom["payment-return"].hidden,true);
+ assert.equal(s.has(keep),false);
 });

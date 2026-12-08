@@ -43,7 +43,7 @@ class Plan(BaseModel):plan_code:str
 def create_checkout(data:Plan,authorization:str|None=Header(default=None)):
     from app.main import verified_user
     user,_=verified_user(authorization)
-    if os.getenv("RABBIT_SALES_ENABLED")!="1":
+    if os.getenv("RABBIT_SALES_ENABLED")!="1" or os.getenv("RABBIT_ASAAS_PUBLIC_CHECKOUT")=="1":
         raise HTTPException(503,"Vendas temporariamente desativadas até a validação do editor online")
     key=ipkey()
     plans=db("plan_catalog",{"select":"code,display_name,price_brl","code":"eq."+data.plan_code,"active":"eq.true"})

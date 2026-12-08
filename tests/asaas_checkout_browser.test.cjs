@@ -76,3 +76,29 @@ test("closed, unknown and legacy routes do not route customers to payments", asy
   }
  }
 });
+
+test("all three official plans send only their code and reject noncanonical destinations", async()=>{
+ const app=readFileSync("static/app.js","utf8");
+ const good="https://asaas.com/checkoutSession/show?id=fixture_checkout";
+ for(const [link,pilot,sandbox,expected] of [[good,false,false,true],[good,true,false,false],[good,false,true,false],
+ [good+"&next=example.com",false,false,false],[good+"#extra",false,false,false],[good.replace("https://","https://fixture@"),false,false,false],
+ [good.replace("asaas.com","sandbox.asaas.com"),false,false,false]]){
+  const element=tag=>({tag,dataset:{},children:[],append(...v){this.children.push(...v)},replaceChildren(){this.children=[]}});
+  const grid=element("grid"),routes=[],nav=[];
+  const ok=data=>({ok:true,status:200,json:async()=>data});
+  await runInNewContext(app+"\nRabbit.initLanding();",{
+   URL,URLSearchParams,alert(){},document:{addEventListener(){},getElementById:id=>id==="plan-grid"?grid:undefined,createElement:element},
+   sessionStorage:{getItem:()=>JSON.stringify({access_token:"fixture"})},
+   location:{search:"",assign:u=>nav.push(u)},
+   fetch:async(p,opts)=>{
+    if(p==="/api/plans"||p==="/api/projects/upload-limits")return ok({});
+    if(p==="/api/config")return ok({sales_enabled:true,billing_mode:"asaas_public_subscription",supabase_url:"https://example.invalid",supabase_publishable_key:"fixture"});
+    routes.push([p,JSON.parse(opts.body)]);
+    return ok({checkout_url:link,pilot,sandbox});
+   }
+  });
+  for(const card of grid.children)await card.children.find(x=>x.tag==="button").onclick();
+  assert.deepEqual(routes,["essencial","creator","studio"].map(plan_code=>["/api/asaas/production/checkout",{plan_code}]));
+  assert.deepEqual(nav,expected?[good,good,good]:[]);
+ }
+});
