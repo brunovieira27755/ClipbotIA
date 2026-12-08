@@ -19,7 +19,7 @@ class PublicAsaasTests(unittest.TestCase):
                 ({"RABBIT_ASAAS_LIVE_RECONCILE":"0"},False),
                 ({"RABBIT_ASAAS_PUBLIC_CHECKOUT":"0"},False),
                 ({"ASAAS_PRODUCTION_API_KEY":""},False)]:
-            with self.subTest(overrides=overrides),patch.dict(os.environ,{**ENV,**overrides},clear=True):
+            with self.subTest(overrides=overrides),patch.dict(os.environ,{**ENV,**overrides},clear=True),patch("app.seller_identity.public_disclosure_ready",return_value=True):
                 self.assertEqual(live.public_checkout_ready(),want)
                 self.assertEqual(main.config()["sales_enabled"],want)
                 if not want:
@@ -38,7 +38,7 @@ class PublicAsaasTests(unittest.TestCase):
                 self.assertEqual(path,"asaas_live_orders")
                 self.assertEqual(body,{"checkout_id":"checkout_fixture","state":"pending"})
                 return [body]
-            with patch.dict(os.environ,ENV,clear=True),patch.object(main,"verified_user",return_value=({"id":USER},"fixture")),patch.object(live,"db",side_effect=dp),patch.object(live,"account_check",return_value={"ready":True}),patch.object(live,"asaas",return_value={"id":"checkout_fixture"}) as merchant:
+            with patch.dict(os.environ,ENV,clear=True),patch("app.seller_identity.public_disclosure_ready",return_value=True),patch.object(main,"verified_user",return_value=({"id":USER},"fixture")),patch.object(live,"db",side_effect=dp),patch.object(live,"account_check",return_value={"ready":True}),patch.object(live,"asaas",return_value={"id":"checkout_fixture"}) as merchant:
                 result=live.create_public_checkout(CheckoutPlan(plan_code=plan),"Bearer fixture")
                 self.assertEqual(result["checkout_url"],"https://asaas.com/checkoutSession/show?id=checkout_fixture")
                 self.assertFalse(result["pilot"])

@@ -106,7 +106,8 @@ def public_checkout_ready():
         webhook_token()
     except HTTPException:
         return False
-    return True
+    from .seller_identity import public_disclosure_ready
+    return public_disclosure_ready()
 
 
 def assert_private_pilot(user_id, plan, now=None):
