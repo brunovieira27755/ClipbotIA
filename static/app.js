@@ -407,6 +407,47 @@ const Rabbit = (() => {
       }
     };
   }
+  async function loadDashboardProjects(hasAccess){
+    const root=el("dashboard-projects");
+    if(!root)return;
+    const setNote=message=>{
+      const note=document.createElement("p");
+      note.className="work-empty";
+      note.textContent=message;
+      root.replaceChildren(note);
+    };
+    if(!hasAccess){setNote("Os projetos ficam disponíveis quando seu acesso ao estúdio estiver ativo.");return}
+    try{
+      const {projects}=await request("/api/projects",{cache:"no-store"});
+      if(!Array.isArray(projects))throw Error("Projetos indisponíveis");
+      if(!projects.length){setNote("Nenhum projeto ainda. Envie seu primeiro MP4 no estúdio.");return}
+      const states={
+        draft:["Envio pendente","neutral"],uploaded:["Pronto para editar","neutral"],
+        queued:["Na fila","neutral"],claimed:["Na fila","neutral"],processing:["Em edição","neutral"],
+        awaiting_review:["Em revisão","neutral"],completed:["Concluído","good"],
+        failed:["Falhou","warning"],partial:["Parcial","warning"],cancelled:["Cancelado","warning"]
+      };
+      const list=document.createElement("ul");
+      list.className="work-project-list";
+      for(const project of projects.slice(0,4)){
+        const row=document.createElement("li"),icon=document.createElement("span"),details=document.createElement("div"),
+          title=document.createElement("strong"),time=document.createElement("time"),state=document.createElement("span");
+        row.className="work-project-row";icon.className="work-project-icon";details.className="work-project-text";
+        icon.setAttribute("aria-hidden","true");icon.textContent="▷";
+        title.textContent=typeof project?.title==="string"&&project.title?project.title:"Vídeo sem título";
+        title.title=title.textContent;
+        const date=new Date(project?.created_at||"");
+        if(!Number.isNaN(date.valueOf())){time.dateTime=date.toISOString();time.textContent=dateStr(project.created_at)}
+        details.append(title,time);
+        const [label,tone]=Object.hasOwn(states,project?.status)?states[project.status]:["Salvo","neutral"];
+        state.className="work-project-state";state.dataset.tone=tone;state.textContent=label;
+        row.append(icon,details,state);list.append(row);
+      }
+      root.replaceChildren(list);
+    }catch{
+      setNote("Não foi possível carregar seus projetos. Atualize o painel ou abra o estúdio.");
+    }
+  }
   async function initDashboard(){
     rememberPaymentReturn();
     const returned=paymentReturnPending();
@@ -414,6 +455,8 @@ const Rabbit = (() => {
     token=getSaved();
     if(!token?.access_token){login();return}
     let showLegacy=false;
+    const logout=el("logout");if(logout)logout.onclick=signOut;
+    const refresh=el("refresh-dashboard");if(refresh)refresh.onclick=()=>location.reload();
     try{
       await initConfig();
       showLegacy=config.billing_mode==="infinitepay_recurring_manual_reconciliation";
@@ -446,9 +489,10 @@ const Rabbit = (() => {
           ?"O editor está disponível. Abra o estúdio para enviar um MP4 e gerar cortes."
           :"Seu plano está ativo, mas o editor está temporariamente indisponível. Tente novamente mais tarde.";
       }
+      void loadDashboardProjects(me.subscription_active===true);
       const claims=showLegacy?await request("/api/payment-claims").catch(()=>null):null;
       const root=el("claim-list");if(root&&showLegacy){root.replaceChildren();if(!claims)root.textContent="Não foi possível consultar o histórico.";else if(!claims.claims?.length)root.textContent="Nenhuma solicitação enviada.";else for(const c of claims.claims){const line=document.createElement("div");line.className="list-item";line.textContent=(c.plan_code==="studio"?"PRO":c.plan_code.toUpperCase())+" · "+(c.status==="pending"?"Em conferência":c.status==="approved"?"Aprovado":"Rejeitado")+" · "+dateStr(c.created_at);root.append(line)}}
-    }catch(err){if(returned&&(err.status===401||!token?.access_token)){save(null);login();return}if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}}
+    }catch(err){if(returned&&(err.status===401||!token?.access_token)){save(null);login();return}if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}if(el("dashboard-projects"))el("dashboard-projects").textContent="Atualize o painel para consultar os seus projetos.";if(el("upload-state"))el("upload-state").textContent="Atualize o painel para verificar o acesso ao editor."}
     const form=el("claim-form");
     if(form&&showLegacy)form.onsubmit=async(e)=>{
       e.preventDefault();const b=el("claim-submit");b.disabled=true;
@@ -457,8 +501,6 @@ const Rabbit = (() => {
         feedback("claim-message",result.message,"good");el("claim-ref").value="";setTimeout(()=>location.reload(),900);
       }catch(err){feedback("claim-message",err.message,"error")}finally{b.disabled=false}
     };
-    const logout=el("logout");if(logout)logout.onclick=signOut;
-    const refresh=el("refresh-dashboard");if(refresh)refresh.onclick=()=>location.reload();
   }
 
   async function initStudio(){

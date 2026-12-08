@@ -1,26 +1,111 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090b15"><title>Meu painel | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><script src="/static/app.js?v=asaas-private-pilot-1" defer></script></head>
-<body data-page="dashboard">
-<header class="header"><div class="wrap header-inner"><a class="brand" href="/"><span class="mark">R</span><span>Rabbit <strong>Design</strong></span></a><nav class="nav"><a href="/">Início</a><a href="/#planos">Planos</a><button class="btn ghost sm" id="logout">Sair</button></nav></div></header>
-<main class="wrap app-layout">
-<aside class="sidebar" aria-label="Navegação do cliente"><div class="panel-kicker" style="padding:8px 12px">SEU WORKSPACE</div><a href="/dashboard" class="active">▦ Visão geral</a><a href="/studio">▶ Meus vídeos</a><a href="/admin" id="admin-navigation" hidden>◈ Administração</a><a href="#financeiro">◇ Meu plano</a><a id="legacy-claim-nav" href="#solicitacoes" hidden>◷ Conferência de pagamento</a><a href="/#planos">✦ Alterar plano</a></aside>
-<div class="main-panel stack"><div><span class="eyebrow">PAINEL DO ASSINANTE</span><h1>Bem-vindo ao seu espaço.</h1><p class="muted" id="account-email">Verificando sua sessão com o Supabase...</p></div>
-<div id="account-status" class="status">Consultando assinatura...</div><div id="payment-return" class="status" role="status" hidden></div>
-<section id="asaas-pilot" class="panel" aria-labelledby="asaas-pilot-title" hidden>
-<h2 id="asaas-pilot-title">Teste privado do checkout</h2>
-<p id="asaas-pilot-price"></p>
-<p>O link não faz cobrança. O Asaas confirma o pagamento e a renovação no cartão. Não pague de novo se o painel ainda estiver atualizando.</p>
-<button type="button" class="btn primary" id="asaas-pilot-open">Abrir checkout privado no Asaas</button>
-<p id="asaas-pilot-status" role="status"></p>
-</section>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#11101a">
+  <title>Painel | Rabbit Design</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/dashboard.css?v=1">
+  <script src="/static/app.js?v=workspace-1" defer></script>
+</head>
+<body data-page="dashboard" class="workspace">
+<a class="work-skip" href="#workspace-main">Pular para o painel</a>
+<div class="work-shell">
+  <header class="work-rail">
+    <a href="/" class="work-brand" aria-label="Rabbit Design, página inicial">
+      <span class="work-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5 14.7 9.3 21.5 12 14.7 14.7 12 21.5 9.3 14.7 2.5 12 9.3 9.3Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
+      <span><strong>Rabbit Design</strong><small>ESTÚDIO DE VÍDEO</small></span>
+    </a>
+    <nav class="work-nav" aria-label="Navegação do painel">
+      <span class="work-nav-label">ESPAÇO DE TRABALHO</span>
+      <a href="/dashboard" aria-current="page"><span aria-hidden="true">▦</span> Visão geral</a>
+      <a href="/studio"><span aria-hidden="true">▷</span> Estúdio</a>
+      <a href="#projetos"><span aria-hidden="true">▤</span> Projetos</a>
+      <a href="#financeiro"><span aria-hidden="true">◇</span> Meu plano</a>
+      <a href="/admin" id="admin-navigation" hidden><span aria-hidden="true">◈</span> Administração</a>
+      <a href="#solicitacoes" id="legacy-claim-nav" hidden><span aria-hidden="true">◷</span> Conferência</a>
+    </nav>
+    <nav class="work-links" aria-label="Links do Rabbit">
+      <a href="/#planos">Ver planos <span aria-hidden="true">↗</span></a>
+      <a href="/">Página inicial <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
 
-<div class="metric-grid"><div class="metric"><div class="muted">Seu plano</div><div class="big" id="account-plan">—</div></div><div class="metric"><div class="muted">Minutos disponíveis</div><div class="big" id="account-balance">—</div></div><div class="metric"><div class="muted">Válido até</div><div class="big" id="account-expiry">—</div></div></div>
-<section id="editor" class="dashboard-card"><div class="panel-kicker">ESTÚDIO RABBIT</div><h2>Seu editor de vídeos</h2><div class="lock-preview"><div style="font-size:39px" aria-hidden="true">◇</div><strong>Criar cortes com o ClipBot</strong><p id="upload-state">Consultando o acesso ao estúdio…</p><a class="btn ghost" id="studio-entry" href="/studio" hidden>Abrir meu estúdio</a></div></section>
-<div class="two-col">
-<section class="dashboard-card" id="financeiro"><div class="panel-kicker">ASSINATURA</div><h2>Gerencie seu plano</h2><p class="muted">O Essencial inclui 320 minutos por mês, o Creator inclui 430 e o Pro oferece minutos ilimitados enquanto a assinatura estiver ativa. A assinatura só é ativada após a confirmação do pagamento.</p><a href="/#planos" class="btn primary">Ver planos e pagamentos</a></section>
-<section class="dashboard-card" id="solicitacoes" hidden><div class="panel-kicker">CONFERÊNCIA</div><h2>Já pagou?</h2><p class="muted">Informe a referência da venda. Ela será analisada antes de ativar o plano.</p>
-<form id="claim-form"><div class="field"><label for="claim-plan">Plano</label><select id="claim-plan"><option value="essencial">Essencial — R$ 100</option><option value="creator">Creator — R$ 150</option><option value="studio">Pro — R$ 250</option></select></div><div class="field"><label for="claim-ref">ID da transação</label><input id="claim-ref" minlength="6" maxlength="160" required placeholder="Identificador do pagamento"></div><button class="btn primary full" id="claim-submit" type="submit">Solicitar conferência</button></form><div id="claim-message" class="feedback" role="status" hidden></div></section>
+  <main id="workspace-main" class="work-main">
+    <div class="work-top">
+      <div><span class="work-kicker">SEU ESPAÇO</span><h1>Visão geral</h1></div>
+      <div class="work-account"><span id="account-email">Verificando sua conta…</span><button class="work-btn quiet" id="logout" type="button">Sair</button></div>
+    </div>
+
+    <div id="payment-return" class="status" role="status" hidden></div>
+
+    <section id="editor" class="work-hero" aria-labelledby="work-hero-title">
+      <div class="work-hero-content">
+        <span class="work-kicker">ESTÚDIO RABBIT</span>
+        <h2 id="work-hero-title">Seu próximo corte<br class="work-break"> começa aqui.</h2>
+        <p id="upload-state">Verificando a disponibilidade do editor…</p>
+        <div class="work-actions">
+          <a class="work-btn solid" id="studio-entry" href="/studio" hidden>Abrir meu estúdio <span aria-hidden="true">↗</span></a>
+          <a class="work-btn secondary" href="#projetos">Ver projetos <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <svg class="work-hero-art" viewBox="0 0 330 210" fill="none" aria-hidden="true">
+        <path d="M10 40h310M10 85h310M10 130h310M10 175h310M50 18v185M97 18v185M144 18v185M191 18v185M238 18v185M285 18v185" stroke="#b7a1ff" stroke-opacity=".13"/>
+        <rect x="42" y="46" width="230" height="130" rx="16" transform="rotate(-9 42 46)" fill="#291d4c" stroke="#7761b6"/>
+        <rect x="73" y="52" width="220" height="127" rx="15" fill="#272042" stroke="#b09af6"/>
+        <rect x="87" y="65" width="192" height="72" rx="8" fill="#45336e"/>
+        <path d="M88 119 134 81l24 21 29-15 44 23 21-17 27 19v24H88z" fill="#62499b"/>
+        <circle cx="183" cy="100" r="19" fill="#ddcaff"/><path d="m179 93 11 7-11 7V93Z" fill="#2b1c47"/>
+        <rect x="87" y="149" width="79" height="6" rx="3" fill="#c4a8ff"/><rect x="170" y="149" width="61" height="6" rx="3" fill="#9a79e8"/><rect x="235" y="149" width="44" height="6" rx="3" fill="#695397"/>
+        <rect x="87" y="160" width="40" height="5" rx="2.5" fill="#715aa9"/><rect x="131" y="160" width="112" height="5" rx="2.5" fill="#8a70bb"/>
+        <path d="M192 142v30" stroke="#f4e9ff" stroke-width="2" stroke-linecap="round"/>
+        <path d="M294 23l3.4 8.6L306 35l-8.6 3.4L294 47l-3.4-8.6L282 35l8.6-3.4z" fill="#e7d6ff"/>
+      </svg>
+    </section>
+
+    <section class="work-metrics" aria-label="Resumo da assinatura">
+      <div class="work-metric"><span class="work-metric-icon" aria-hidden="true">◇</span><div><div class="work-meta">Seu plano</div><strong id="account-plan">—</strong></div></div>
+      <div class="work-metric"><span class="work-metric-icon" aria-hidden="true">◷</span><div><div class="work-meta">Minutos disponíveis</div><strong id="account-balance">—</strong></div></div>
+      <div class="work-metric"><span class="work-metric-icon" aria-hidden="true">▦</span><div><div class="work-meta">Válido até</div><strong id="account-expiry">—</strong></div></div>
+    </section>
+
+    <section id="asaas-pilot" class="work-card" aria-labelledby="asaas-pilot-title" hidden>
+      <div class="work-kicker">CHECKOUT PRIVADO</div>
+      <h2 id="asaas-pilot-title">Teste privado do checkout</h2>
+      <p id="asaas-pilot-price"></p>
+      <p>O link não faz cobrança. O Asaas confirma o pagamento e a renovação no cartão. Não pague de novo se o painel ainda estiver atualizando.</p>
+      <button type="button" class="work-btn solid" id="asaas-pilot-open">Abrir checkout privado no Asaas</button>
+      <p id="asaas-pilot-status" role="status"></p>
+    </section>
+
+    <div class="work-columns">
+      <section id="projetos" class="work-card" aria-labelledby="work-project-title">
+        <header class="work-section-head"><div><div class="work-kicker">SEUS VÍDEOS</div><h2 id="work-project-title">Projetos recentes</h2></div><a class="work-inline" href="/studio#studio-projects">Ver no estúdio <span aria-hidden="true">↗</span></a></header>
+        <div id="dashboard-projects" class="work-projects" aria-live="polite"><p class="work-empty">Carregando seus projetos…</p></div>
+      </section>
+      <section id="financeiro" class="work-card" aria-labelledby="work-billing-title">
+        <header><div class="work-kicker">ASSINATURA</div><h2 id="work-billing-title">Meu plano</h2></header>
+        <div id="account-status" class="status" role="status">Consultando assinatura…</div>
+        <p>Essencial: 320 minutos/mês. Creator: 430 minutos/mês. Pro: minutos ilimitados enquanto a assinatura estiver ativa.</p>
+        <div class="work-actions"><a href="/#planos" class="work-btn secondary">Ver planos e pagamentos</a><button class="work-btn quiet" id="refresh-dashboard" type="button">Atualizar</button></div>
+      </section>
+    </div>
+
+    <section class="work-card" id="solicitacoes" aria-labelledby="work-claim-title" hidden>
+      <div class="work-kicker">PAGAMENTOS</div><h2 id="work-claim-title">Solicitar conferência</h2><p>Se já pagou, informe a referência da venda para análise.</p>
+      <form id="claim-form">
+        <div class="field"><label for="claim-plan">Plano</label><select id="claim-plan"><option value="essencial">Essencial — R$ 100</option><option value="creator">Creator — R$ 150</option><option value="studio">Pro — R$ 250</option></select></div>
+        <div class="field"><label for="claim-ref">ID da transação</label><input id="claim-ref" minlength="6" maxlength="160" required placeholder="Identificador do pagamento"></div>
+        <button class="work-btn solid" id="claim-submit" type="submit">Solicitar conferência</button>
+      </form>
+      <div id="claim-message" class="feedback" role="status" hidden></div>
+    </section>
+    <section class="work-card" id="legacy-claim-history" aria-labelledby="work-history-title" hidden>
+      <div class="work-kicker">PAGAMENTOS</div><h2 id="work-history-title">Histórico de conferências</h2><div id="claim-list">Consultando…</div>
+    </section>
+    <footer class="work-footer"><span>© Rabbit Design</span><span>O acesso ao estúdio é vinculado à sua conta.</span></footer>
+  </main>
 </div>
-<section class="dashboard-card"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h2>Status da assinatura</h2><button class="btn ghost sm" id="refresh-dashboard">Atualizar</button></div><div id="legacy-claim-history" hidden><h3>Histórico de conferências</h3><div id="claim-list" class="muted">Consultando...</div></div></section>
-</div>
-</main><footer class="footer"><div class="wrap"><span>© Rabbit Design</span><span>Seu acesso é vinculado à sua conta, não ao navegador.</span></div></footer>
-</body></html>
+</body>
+</html>
