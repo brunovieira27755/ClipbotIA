@@ -694,9 +694,62 @@ const Rabbit = (() => {
     const refresh=el("admin-refresh"), logout=el("logout");
     const states=["queued","processing","completed","failed","partial","cancelled"];
     const probeButton=el("admin-asaas-probe"), probeResult=el("admin-asaas-probe-result");
-    let generation=0, probeRunning=false;
+    const sellerSection=el("dados-vendedor"), sellerForm=el("admin-seller-form");
+    const sellerStatus=el("admin-seller-status"), sellerWithdraw=el("admin-seller-withdraw");
+    const sellerSubmit=el("admin-seller-submit");
+    let generation=0, probeRunning=false, sellerRunning=false;
+    function drawSeller(state){
+      if(!sellerSection||!sellerForm)return;
+      sellerSection.hidden=false;
+      sellerForm.hidden=!state?.address_ready;
+      sellerWithdraw.hidden=!state?.published;
+      sellerStatus.textContent=state?.published
+        ?"Identificação publicada. O formulário não exibe o CPF salvo."
+        :state?.address_ready?"Nome e CPF ainda não foram publicados.":"Dados do vendedor indisponíveis. Atualize o painel e tente de novo.";
+    }
+    async function checkSeller(turn){
+      if(!sellerSection)return;
+      try{
+        const data=await request("/api/admin/seller-identity",{cache:"no-store",credentials:"omit",redirect:"error"});
+        if(turn===generation&&!overview.hidden)drawSeller(data);
+      }catch{
+        if(turn===generation&&!overview.hidden)drawSeller(null);
+      }
+    }
+    async function changeSeller(method,body){
+      if(sellerRunning||overview.hidden||sellerSection.hidden)return;
+      const turn=generation;
+      sellerRunning=true;sellerSubmit.disabled=true;sellerWithdraw.disabled=true;
+      sellerForm.reset?.();
+      sellerStatus.textContent=method==="POST"?"Publicando os dados autorizados…":"Retirando identificação…";
+      try{
+        const r=await request("/api/admin/seller-identity",{method,credentials:"omit",redirect:"error",
+          ...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
+        if(turn===generation)drawSeller({published:r.published===true,address_ready:true});
+      }catch(err){
+        if(turn===generation)sellerStatus.textContent=err.status===422
+          ?"Confira o nome completo, o CPF e a autorização de publicação."
+          :"Não foi possível confirmar a alteração. Atualize o painel para verificar o status.";
+      }finally{
+        sellerRunning=false;sellerSubmit.disabled=false;sellerWithdraw.disabled=false;
+      }
+    }
+    if(sellerForm&&sellerWithdraw){
+      sellerForm.onsubmit=e=>{
+        e.preventDefault();
+        if(sellerForm.hidden||!el("admin-seller-consent").checked)return;
+        return changeSeller("POST",{full_name:el("admin-seller-name").value,
+          cpf:el("admin-seller-cpf").value,consent_to_publication:true});
+      };
+      sellerWithdraw.onclick=()=>{
+        if(sellerWithdraw.hidden||sellerRunning)return;
+        if(confirm("Retirar seu nome e CPF do site? Novos checkouts oficiais ficarão indisponíveis."))return changeSeller("DELETE");
+      };
+    }
     function clearOverview(){
       overview.hidden=true;
+      if(sellerForm){sellerForm.reset?.();sellerForm.hidden=true;}
+      if(sellerSection)sellerSection.hidden=true;
       if(probeResult){probeResult.hidden=true;probeResult.textContent="";}
       if(probeButton)probeButton.disabled=probeRunning;
       for(const id of ["worker","sales",...states])el("admin-"+id).textContent="—";
@@ -731,6 +784,7 @@ const Rabbit = (() => {
         for(const key of states)el("admin-"+key).textContent=String(r.jobs[key]);
         overview.hidden=false;
         announce("Acesso administrativo confirmado.","success");
+        void checkSeller(turn);
       }catch{
         if(turn!==generation)return;
         clearOverview();

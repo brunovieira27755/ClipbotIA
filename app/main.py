@@ -10,10 +10,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request as HTTPRequest
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from .admin_security import is_owner, require_owner
 
@@ -216,19 +217,25 @@ def oauth_callback_page():
 
 @app.get("/ajuda",response_class=HTMLResponse)
 def help_page():
+    from .seller_identity import published_identity, seller_address
     page=(BASE_DIR/"static"/"ajuda.html").read_text(encoding="utf-8")
-    address=os.getenv("RABBIT_PUBLIC_SELLER_ADDRESS","").strip()
-    # This field is intended for the public site only after explicit approval.
-    # Keep the value out of code and removable from the live site.
-    address_html=""
-    if 8<=len(address)<=220 and address.isprintable():
-        address_html=(
+    address=seller_address()
+    section=""
+    if address:
+        identity=published_identity()
+        details=""
+        if identity:
+            cpf=identity["cpf"]
+            shown=cpf[:3]+"."+cpf[3:6]+"."+cpf[6:9]+"-"+cpf[9:]
+            details='<p><strong>Responsável:</strong> '+escape(identity["full_name"])+'</p><p><strong>CPF:</strong> '+escape(shown)+'</p>'
+        section=(
             '<section class="help-card" id="vendedor" aria-labelledby="seller-address-title">'
-            '<h2 id="seller-address-title">Endereço do vendedor</h2>'
-            '<address><p>'+escape(address)+'</p></address></section>'
+            '<h2 id="seller-address-title">Dados do vendedor</h2>'
+            +details+'<address><p><strong>Endereço:</strong> '+escape(address)+'</p></address></section>'
         )
-    return HTMLResponse(page.replace("<!-- RABBIT_PUBLIC_ADDRESS -->",address_html,1),
+    return HTMLResponse(page.replace("<!-- RABBIT_PUBLIC_ADDRESS -->",section,1),
                         headers={"Cache-Control":"no-store"})
+
 
 @app.get("/dashboard",response_class=HTMLResponse)
 def dashboard_page():
@@ -284,6 +291,41 @@ def admin_asaas_sandbox_contract(authorization: str | None = Header(default=None
     require_owner(user)
     from .asaas_contract_probe import probe
     return probe()
+
+
+@app.get("/api/admin/seller-identity")
+def admin_seller_identity(authorization: str | None = Header(default=None)):
+    from .seller_identity import published_identity, seller_address
+    user,_=verified_user(authorization)
+    require_owner(user)
+    return {"published":published_identity(strict=True) is not None,"address_ready":seller_address() is not None}
+
+
+@app.post("/api/admin/seller-identity")
+async def admin_publish_seller(request: HTTPRequest, authorization: str | None = Header(default=None)):
+    from .seller_identity import publish_identity
+    user,_=await run_in_threadpool(verified_user,authorization)
+    require_owner(user)
+    if request.headers.get("content-type","").split(";",1)[0].strip().lower() != "application/json":
+        raise HTTPException(415,"Formato de envio inválido")
+    body=bytearray()
+    async for chunk in request.stream():
+        if len(body)+len(chunk)>2048:
+            raise HTTPException(413,"Dados maiores que o permitido")
+        body.extend(chunk)
+    try:
+        data=json.loads(body)
+    except (ValueError,UnicodeError):
+        raise HTTPException(422,"Dados do vendedor inválidos") from None
+    return await run_in_threadpool(publish_identity,data)
+
+
+@app.delete("/api/admin/seller-identity")
+def admin_withdraw_seller(authorization: str | None = Header(default=None)):
+    from .seller_identity import withdraw_identity
+    user,_=verified_user(authorization)
+    require_owner(user)
+    return withdraw_identity()
 
 
 class AdminRecurringApproval(BaseModel):

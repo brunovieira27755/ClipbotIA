@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Administração | Rabbit Design</title>
   <link rel="stylesheet" href="/static/styles.css">
-  <script src="/static/app.js?v=rabbit-owner-console-2" defer></script>
+  <script src="/static/app.js?v=rabbit-owner-console-3" defer></script>
 </head>
 <body data-page="admin">
   <header class="header"><div class="wrap header-inner">
@@ -27,6 +27,19 @@
           <div class="metric"><div class="muted">Processamento de vídeos</div><div class="big" id="admin-worker">—</div></div>
           <div class="metric"><div class="muted">Novas vendas</div><div class="big" id="admin-sales">—</div></div>
         </div>
+      </section>
+      <section class="dashboard-card" id="dados-vendedor" aria-labelledby="admin-seller-heading" hidden>
+        <h2 id="admin-seller-heading">Dados do vendedor</h2>
+        <p>Preencha os dados da pessoa física que vende pelo Rabbit. Ao confirmar, o nome completo e o CPF ficarão visíveis a qualquer visitante na <a href="/ajuda#vendedor">página pública do vendedor</a>. Não envie esses dados pelo chat.</p>
+        <p class="status" id="admin-seller-status" role="status">Verificando cadastro…</p>
+        <form id="admin-seller-form" method="post" autocomplete="off" hidden>
+          <div class="field"><label for="admin-seller-name">Nome completo</label><input id="admin-seller-name" type="text" maxlength="120" required></div>
+          <div class="field"><label for="admin-seller-cpf">CPF</label><input id="admin-seller-cpf" type="text" inputmode="numeric" maxlength="14" required></div>
+          <p><label><input id="admin-seller-consent" type="checkbox" required> Autorizo mostrar meu nome e CPF no site público, inclusive para quem não tem conta.</label></p>
+          <button class="btn primary" id="admin-seller-submit" type="submit">Publicar identificação</button>
+        </form>
+        <button class="btn ghost" type="button" id="admin-seller-withdraw" hidden>Retirar nome e CPF do site</button>
+        <p class="muted">Publicar os dados não habilita cobranças. Retirar esses dados impede novos checkouts oficiais, sem cancelar assinaturas existentes.</p>
       </section>
       <section class="dashboard-card" aria-labelledby="admin-asaas-probe-heading">
         <h2 id="admin-asaas-probe-heading">Validação do checkout</h2>
