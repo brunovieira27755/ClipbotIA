@@ -693,9 +693,12 @@ const Rabbit = (() => {
     const status=el("admin-status"), overview=el("admin-overview"), login=el("admin-login");
     const refresh=el("admin-refresh"), logout=el("logout");
     const states=["queued","processing","completed","failed","partial","cancelled"];
-    let generation=0;
+    const probeButton=el("admin-asaas-probe"), probeResult=el("admin-asaas-probe-result");
+    let generation=0, probeRunning=false;
     function clearOverview(){
       overview.hidden=true;
+      if(probeResult){probeResult.hidden=true;probeResult.textContent="";}
+      if(probeButton)probeButton.disabled=probeRunning;
       for(const id of ["worker","sales",...states])el("admin-"+id).textContent="—";
     }
     function announce(text, kind=""){
@@ -747,6 +750,38 @@ const Rabbit = (() => {
       scrub();
       refresh.disabled=true;
       return signOut();
+    };
+
+    if(probeButton&&probeResult)probeButton.onclick=async()=>{
+      if(probeRunning||overview.hidden)return;
+      const turn=generation;
+      probeRunning=true;probeButton.disabled=true;
+      probeResult.hidden=false;
+      probeResult.textContent="Consultando o ambiente de testes do Asaas…";
+      try{
+        const r=await request("/api/admin/asaas-sandbox-contract",{method:"POST",credentials:"omit",redirect:"error"});
+        if(turn!==generation)return;
+        const messages={
+          accepted:"Checkout aceito no Asaas de teste, sem cobrança.",
+          auth:"Asaas de teste recusou a autenticação.",
+          end_date:"Asaas de teste recusou a configuração da data final.",
+          due_date:"Asaas de teste recusou a data da primeira cobrança.",
+          rejected:"Asaas de teste recusou o formato do checkout.",
+          uncertain:"A sessão não pôde ser confirmada. Não repita sem conferir o Asaas."
+        };
+        const msg=Object.hasOwn(messages,r?.result)?messages[r.result]:messages.uncertain;
+        probeResult.textContent=msg+(r?.result==="accepted"
+          ?(r.recurring_without_end_date===true?" Recorrência mensal sem data final confirmada na resposta.":" A resposta não confirmou recorrência sem data final.")
+             +(r.canceled===true?" Sessão de teste cancelada.":" Cancelamento não confirmado; a sessão tem validade de 30 minutos.")
+          :"");
+      }catch(err){
+        if(turn===generation)probeResult.textContent=err.status===429
+          ?"Já foi feita uma tentativa recentemente. Aguarde alguns minutos."
+          :"Não foi possível iniciar a validação segura. Nenhuma compra foi iniciada no Rabbit.";
+      }finally{
+        probeRunning=false;
+        if(probeButton)probeButton.disabled=false;
+      }
     };
     window.addEventListener("pagehide",scrub);
     window.addEventListener("pageshow",event=>{if(event.persisted)void load();});

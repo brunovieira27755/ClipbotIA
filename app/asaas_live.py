@@ -192,12 +192,23 @@ def start_checkout(user_id,plan_code,*,pilot):
         if order.get("state")!="pending" or not order.get("checkout_id") or not unexpired:
             raise HTTPException(409,"Já existe um pedido; confira o Asaas antes de repetir")
         return {"checkout_url":hosted_link(order["checkout_id"]),"pilot":pilot,"sandbox":False,"reused":True}
+    response=asaas("checkouts",checkout_payload(ref,plan_code,amount,pilot=pilot))
+    cid=safe_id(response.get("id"))
+    result=db("asaas_live_orders",{"external_ref":"eq."+ref,"state":"eq.creating"},
+              {"checkout_id":cid,"state":"pending"},method="PATCH")
+    if not isinstance(result,list) or len(result)!=1:
+        raise HTTPException(502,"O pedido precisa de conciliação antes de tentar novamente")
+    return {"checkout_url":hosted_link(cid),"pilot":pilot,"sandbox":False,"reused":False}
+
+
+def checkout_payload(ref,plan_code,amount,*,pilot):
+    """One canonical payload for checkout and the no-money contract check."""
     now=datetime.now(ZoneInfo("America/Sao_Paulo"))
     back=APP+"/dashboard"
     recurrence={"cycle":"MONTHLY","nextDueDate":now.strftime("%Y-%m-%d %H:%M:%S")}
     if pilot:
         recurrence["endDate"]=(now+timedelta(days=365)).strftime("%Y-%m-%d %H:%M:%S")
-    response=asaas("checkouts",{
+    return {
         "externalReference":ref,"billingTypes":["CREDIT_CARD"],"chargeTypes":["RECURRENT"],
         "minutesToExpire":30,
         "callback":{"successUrl":back+"?asaas_return=1","expiredUrl":back+"?asaas_return=expired",
@@ -205,13 +216,7 @@ def start_checkout(user_id,plan_code,*,pilot):
         "items":[{"name":"Rabbit Design · "+{"essencial":"Essencial","creator":"Creator","studio":"Pro"}[plan_code],
                   "description":"Assinatura mensal","quantity":1,"value":amount/100}],
         "subscription":recurrence,
-    })
-    cid=safe_id(response.get("id"))
-    result=db("asaas_live_orders",{"external_ref":"eq."+ref,"state":"eq.creating"},
-              {"checkout_id":cid,"state":"pending"},method="PATCH")
-    if not isinstance(result,list) or len(result)!=1:
-        raise HTTPException(502,"O pedido precisa de conciliação antes de tentar novamente")
-    return {"checkout_url":hosted_link(cid),"pilot":pilot,"sandbox":False,"reused":False}
+    }
 
 
 ORDER_FIELDS="id,checkout_id,amount_cents,customer_id"

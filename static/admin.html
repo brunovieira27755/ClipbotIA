@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Administração | Rabbit Design</title>
   <link rel="stylesheet" href="/static/styles.css">
-  <script src="/static/app.js?v=rabbit-owner-console-1" defer></script>
+  <script src="/static/app.js?v=rabbit-owner-console-2" defer></script>
 </head>
 <body data-page="admin">
   <header class="header"><div class="wrap header-inner">
@@ -14,7 +14,7 @@
     <nav class="nav" aria-label="Conta"><a href="/dashboard">Meu painel</a><button class="btn ghost sm" id="logout" type="button" hidden>Sair</button></nav>
   </div></header>
   <main class="wrap section stack">
-    <header><span class="eyebrow">ACESSO RESTRITO</span><h1>Administração do Rabbit</h1><p class="muted">Acompanhe o processamento e a disponibilidade do editor. Este painel é somente para consulta.</p></header>
+    <header><span class="eyebrow">ACESSO RESTRITO</span><h1>Administração do Rabbit</h1><p class="muted">Acompanhe o processamento e a disponibilidade do editor. Este painel não realiza cobranças.</p></header>
     <p class="status" id="admin-status" role="status">Verificando o acesso administrativo...</p>
     <div class="actions">
       <a id="admin-login" class="btn ghost" href="/?auth=login" hidden>Entrar com a conta autorizada</a>
@@ -27,6 +27,12 @@
           <div class="metric"><div class="muted">Processamento de vídeos</div><div class="big" id="admin-worker">—</div></div>
           <div class="metric"><div class="muted">Novas vendas</div><div class="big" id="admin-sales">—</div></div>
         </div>
+      </section>
+      <section class="dashboard-card" aria-labelledby="admin-asaas-probe-heading">
+        <h2 id="admin-asaas-probe-heading">Validação do checkout</h2>
+        <p>Envia o formato do checkout ao ambiente de testes do Asaas. Não cobra, não cria assinatura no Rabbit e não altera o acesso de clientes.</p>
+        <button id="admin-asaas-probe" class="btn ghost" type="button">Validar formato sem cobrança</button>
+        <p id="admin-asaas-probe-result" class="status" role="status" hidden></p>
       </section>
       <section class="dashboard-card" aria-labelledby="admin-jobs-heading">
         <h2 id="admin-jobs-heading">Processamentos das últimas 24 horas</h2>
