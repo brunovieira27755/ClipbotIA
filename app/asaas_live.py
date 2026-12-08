@@ -120,6 +120,17 @@ def hosted_link(cid):
     return "https://asaas.com/checkoutSession/show?id="+safe_id(cid)
 
 
+def pilot_offer(user_id):
+    """A private UI hint, never an entitlement or evidence of payment."""
+    plan=os.getenv("RABBIT_ASAAS_LIVE_PILOT_PLAN","")
+    try:
+        assert_private_pilot(user_id,plan)
+        production_key()
+    except HTTPException:
+        return None
+    return {"code":plan,"amount_cents":PLAN_PRICES[plan]}
+
+
 @router.post("/piloto/checkout")
 def create_live_checkout(data:CheckoutPlan,authorization:str|None=Header(default=None)):
     from .main import verified_user

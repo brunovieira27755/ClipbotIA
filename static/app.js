@@ -379,6 +379,34 @@ const Rabbit = (() => {
       if(el("payment-return")){el("payment-return").hidden=false;el("payment-return").textContent=result.status==="paid"?"Pagamento verificado pela InfinitePay. Atualize seu saldo.":"Pagamento ainda não confirmado. Nenhum crédito liberado."}
     }catch(err){if(el("payment-return")){el("payment-return").hidden=false;el("payment-return").textContent="Pagamento não confirmado: "+err.message}}
   }
+  function showAsaasPilot(offer){
+    const box=el("asaas-pilot"), button=el("asaas-pilot-open"), status=el("asaas-pilot-status");
+    if(!box||!button||!status)return;
+    box.hidden=true;
+    if(!offer||offer.code!=="essencial"||offer.amount_cents!==10000)return;
+    el("asaas-pilot-price").textContent="Essencial · R$ 100,00 por mês, com renovação automática.";
+    box.hidden=false;
+    button.onclick=async()=>{
+      button.disabled=true;
+      status.textContent="Criando o link privado…";
+      try{
+        const r=await request("/api/asaas/production/piloto/checkout",{
+          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:"essencial"})
+        },false);
+        const target=new URL(r.checkout_url);
+        if(r.pilot!==true||target.origin!=="https://asaas.com"||target.pathname!=="/checkoutSession/show"
+            ||!/^[A-Za-z0-9_-]{4,90}$/.test(target.searchParams.get("id")||"")||target.hash
+            ||Array.from(target.searchParams.keys()).join(",")!=="id")throw Error("Link do Asaas não reconhecido.");
+        status.textContent="O pagamento será concluído somente no Asaas.";
+        location.assign(target.href);
+      }catch(e){
+        status.textContent=e.status===502||e.status===409
+          ?"Ainda não foi possível confirmar o link. Não tente pagar nem use outro link; avise o suporte."
+          :(e.message||"Checkout temporariamente indisponível.");
+        if(e.status!==502&&e.status!==409)button.disabled=false;
+      }
+    };
+  }
   async function initDashboard(){
     rememberPaymentReturn();
     const returned=paymentReturnPending();
@@ -391,6 +419,7 @@ const Rabbit = (() => {
       showLegacy=config.billing_mode==="infinitepay_recurring_manual_reconciliation";
       if(!returned)await verifyReturnFromCheckout();
       const me=await request("/api/me",{cache:"no-store"});
+      showAsaasPilot(!returned&&me.subscription_active===false?me.asaas_pilot:null);
       const notice=el("payment-return");
       if(returned&&notice){
         notice.hidden=false;

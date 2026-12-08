@@ -117,3 +117,13 @@ class AsaasLiveTests(unittest.TestCase):
                     with self.assertRaises(HTTPException) as ex: m.handle_event(event)
                     self.assertEqual(ex.exception.status_code,503)
                 self.assertEqual(db.call_args.kwargs["body"]["p_reason"],"grant_held")
+
+    def test_private_offer_only_for_configured_account_and_production_key(self):
+        settings=env(ASAAS_PRODUCTION_API_KEY="$aact_prod_"+"x"*40)
+        with patch.dict(os.environ,settings,clear=True):
+            self.assertEqual(m.pilot_offer(UID),{"code":"essencial","amount_cents":10000})
+            self.assertIsNone(m.pilot_offer(ORDER))
+            with patch.dict(os.environ,{"RABBIT_SALES_ENABLED":"1"}):
+                self.assertIsNone(m.pilot_offer(UID))
+            with patch.dict(os.environ,{"ASAAS_PRODUCTION_API_KEY":"invalid"}):
+                self.assertIsNone(m.pilot_offer(UID))
