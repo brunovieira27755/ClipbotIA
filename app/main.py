@@ -234,7 +234,7 @@ def help_page():
             +details+'<address><p><strong>Endereço:</strong> '+escape(address)+'</p></address></section>'
         )
     return HTMLResponse(page.replace("<!-- RABBIT_PUBLIC_ADDRESS -->",section,1),
-                        headers={"Cache-Control":"no-store"})
+                        headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
 
 
 @app.get("/dashboard",response_class=HTMLResponse)
