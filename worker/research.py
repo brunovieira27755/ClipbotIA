@@ -13,11 +13,13 @@ from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 import json
+import math
 import os
 import re
 import time
+import unicodedata
 
 WIKIPEDIA = {'pt':'https://pt.wikipedia.org/w/api.php',
              'en':'https://en.wikipedia.org/w/api.php'}
@@ -25,12 +27,20 @@ COMMONS = 'https://commons.wikimedia.org/w/api.php'
 CACHE_SECONDS = 24 * 3600
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 ALLOWED_API_HOSTS = {'pt.wikipedia.org','en.wikipedia.org','commons.wikimedia.org'}
-LICENSE_RE = re.compile(r'^(?:CC0|CC[ -]BY(?:[ -]SA)?|PUBLIC\s*DOMAIN|PD[- ])(?:[ \-]|$)', re.I)
+LICENSE_RE = re.compile(r'^(?:CC0(?: 1\.0)?|CC BY(?:-SA)? (?:[1-4]\.0|2\.5)(?: [A-Z]{2})?|PUBLIC DOMAIN|PD[- ][A-Z0-9-]+)$', re.I)
+IMAGE_SUFFIXES = ('.jpg','.jpeg','.png','.webp')
+VIDEO_SUFFIXES = ('.webm','.ogv','.mp4')
 STOPWORDS = set('a o e de da do das dos em no na nos nas um uma uns umas para por com sem que se um uma seja como quando este esta esse essa isso aquele mais menos video vídeo cortes corte editar edite encontre crie gere faça faca quero clipbot live gameplay jogo jogos imagem imagens pesquisa pesquise pesquisa pesquisar referências fonte fontes pra pro foi tinha esta tem são sao sou eles elas então sobre agora hoje ali mas muito realmente porque entre também voce você nove oito sete seis cinco quatro três tres dois duas um preserve preservar velocidade original pausa pausas sincronização sincronia abrir iniciar encontrar solicite criacao criação quero ajuste ajustar sem blur faça vc'.split())
 
 
 class ResearchError(RuntimeError):
     pass
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Check before an intermediary can receive any portion of the topic.
+        raise ResearchError('Redirecionamento não autorizado')
 
 
 class _PlainText(HTMLParser):
@@ -44,7 +54,7 @@ def safe_license_candidate(name):
     n=' '.join(str(name or '').upper().split())
     if any(blocked in n for blocked in ('-NC',' NC','-ND',' ND','NONCOMMERCIAL','NON-COMMERCIAL','NO DERIVATIVES','FAIR USE')):
         return False
-    return bool(LICENSE_RE.match(n))
+    return bool(LICENSE_RE.fullmatch(n))
 
 
 def plain_html(value):
@@ -53,45 +63,160 @@ def plain_html(value):
     return ' '.join(unescape(''.join(parser.parts)).split())
 
 
-def clean_query(value, max_words=8):
-    text=' '.join(str(value or '').split())
-    text=''.join(c for c in text if c.isprintable())[:180]
-    text=re.sub(r'[\x00-\x1f<>\[\]{}|]', ' ', text)
-    return ' '.join(text.split()[:max_words])
+def approved_topic(value):
+    """Only the explicitly entered public subject may become an outbound query."""
+    if not isinstance(value, str):
+        return ''
+    value = value.strip()
+    if not 1 <= len(value) <= 180 or any(not c.isprintable() for c in value):
+        return ''
+    if any(c in '<>[]{}|' for c in value):
+        return ''
+    return value
 
 
-def contextual_queries(instruction='',segments=None,topic='',limit=3):
-    """Conservative lexical cues; not claimed to be LLM semantics.
+def _term_tokens(value):
+    chars = unicodedata.normalize('NFKD', value.casefold())
+    return re.findall(r'\w+', ''.join(c for c in chars if not unicodedata.combining(c)))
 
-    Never look up generic terms like '9 cuts' as facts. Prefer explicit topic,
-    then named entities from transcript, then content words from instruction.
-    """
-    if clean_query(topic):
-        return [clean_query(topic)]
-    text=' '.join(str(s.get('text','')) for s in (segments or [])[:55] if isinstance(s,dict))
-    candidates=[]
-    for match in re.finditer(r'\b[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ][\wÀ-ÿ-]{2,}(?:\s+[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ][\wÀ-ÿ-]{2,}){0,2}',text):
-        q=clean_query(match.group(),max_words=4)
-        if q and any(w.lower() not in STOPWORDS for w in q.split()):
-            candidates.append(q)
-    if not candidates:
-        # For lower-cased transcripts, only use clear recurring content nouns.
-        words=re.findall(r'\b[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9_-]{3,}\b',text.lower())
-        frequent={w:words.count(w) for w in set(words) if w not in STOPWORDS}
-        candidates.extend(w for w,n in sorted(frequent.items(),key=lambda kv:(-kv[1],kv[0])) if n>=2)
-    if not candidates:
-        request=str(instruction)
-        request=re.sub(r'\b\d+\s*(?:cortes?|vídeos?|videos?|trechos?)\b','',request,flags=re.I)
-        words=[w for w in re.findall(r'\b[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9_-]{3,}\b',request) if w.lower() not in STOPWORDS]
-        # No external search if the user gave only editing instructions.
-        candidates.extend(words[:4] if words else [])
-    result=[];seen=set()
-    for cand in candidates:
-        key=cand.casefold()
-        if key not in seen and cand:
-            result.append(cand);seen.add(key)
-        if len(result)>=max(1,min(3,int(limit))):break
-    return result
+
+def _aligned_word_bounds(segment, expected_tokens, start, end):
+    words = segment.get('words')
+    if not isinstance(words, list):
+        return []
+    tokens, bounds = [], []
+    for word in words:
+        if not isinstance(word, dict) or not isinstance(word.get('text'), str):
+            return []
+        try:
+            word_start, word_end = float(word['start']), float(word['end'])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return []
+        if not math.isfinite(word_start) or not math.isfinite(word_end) or word_end<=word_start:
+            return []
+        word_start, word_end = max(start, word_start), min(end, word_end)
+        if word_end<=word_start or (bounds and word_start<bounds[-1][0]):
+            return []
+        word_tokens = _term_tokens(word['text'])
+        tokens.extend(word_tokens)
+        bounds.extend([(word_start, word_end)] * len(word_tokens))
+    return bounds if tokens == expected_tokens else []
+
+
+def matching_cues(segments, topic):
+    """Match complete terms in transcript locally; never send the cue or quote."""
+    needle = _term_tokens(approved_topic(topic))
+    if not needle or not any(len(word) >= 3 and word not in STOPWORDS for word in needle):
+        return []
+    out = []
+    previous = None
+    for segment in segments or ():
+        if not isinstance(segment, dict) or not isinstance(segment.get('text'), str):
+            previous = None
+            continue
+        try:
+            start, end = float(segment['start']), float(segment['end'])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            previous = None
+            continue
+        if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end):
+            previous = None
+            continue
+        passage = ' '.join(segment['text'].split())
+        current = _term_tokens(passage)
+        bounds = _aligned_word_bounds(segment, current, start, end)
+        size = len(needle)
+        if previous is not None and 0<=start-previous[1]<=0.6:
+            # A compound name can cross a nearby Whisper segment boundary.
+            left = previous[3]
+            for n in range(1, min(len(left), size-1)+1):
+                if left[-n:]+current[:size-n] == needle:
+                    precise = bool(previous[4] and bounds)
+                    out.append({'start':previous[4][-n][0] if precise else previous[0],
+                                'end':bounds[size-n-1][1] if precise else end,
+                                'text':(previous[2]+' '+passage)[:320], 'match':'exact',
+                                'timing':'word' if precise else 'segment'})
+                    break
+        for i in range(len(current)-size+1):
+            if current[i:i+size] != needle:
+                continue
+            out.append({'start':bounds[i][0] if bounds else start,
+                        'end':bounds[i+size-1][1] if bounds else end,
+                        'text':passage[:320], 'match':'exact',
+                        'timing':'word' if bounds else 'segment'})
+            if not bounds or len(out)>=12:
+                break
+        previous = (start, end, passage, current, bounds)
+        if len(out)>=12:
+            return out[:12]
+    return out
+
+
+
+_MENTION = re.compile(
+    r"\b(?:[A-ZÁÉÍÓÚÂÊÔÃÕÇ][\w-]+(?:\s+(?:d[aeos]|das|dos)\s+|\s+)"
+    r"[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\w-]*(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\w-]*){0,2}|[A-Z]{3,9})\b"
+)
+
+
+def local_topics(segments, clip_start, clip_end):
+    """Suggest public-topic candidates for human editing; this does no I/O."""
+    visible = [s for s in segments
+               if clip_start <= s["start"] < s["end"] <= clip_end][:160]
+    names = []
+    seen = set()
+    for seg in visible:
+        for found in _MENTION.finditer(seg["text"]):
+            name = found.group(0)
+            key = tuple(_term_tokens(name))
+            if not key or key in seen or all(w in STOPWORDS for w in key):
+                continue
+            seen.add(key)
+            nearby=[t for t in visible if t["end"]>=seg["start"]-.65 and t["start"]<=seg["end"]+.65]
+            matches=matching_cues(nearby,name)
+            cue=next((m for m in matches if seg["start"]<=m["start"]<m["end"]<=seg["end"]),None)
+            if cue:
+                names.append({"topic":name,"start":cue["start"],"end":cue["end"],
+                              "context":cue["text"][:180],"timing":cue["timing"]})
+            if len(names)==4:
+                return names
+    return names
+
+
+def _allowed_https_url(value, hosts):
+    if not isinstance(value, str):
+        return False
+    try:
+        parsed = urlparse(value)
+        return (parsed.scheme == 'https' and parsed.hostname in hosts
+                and not (parsed.username or parsed.password)
+                and parsed.port in (None, 443))
+    except ValueError:
+        return False
+
+
+def _license_review_status(name, url, author, source_url):
+    """A reuse candidate is never permission to publish automatically."""
+    if not safe_license_candidate(name) or not source_url:
+        return 'uncertain'
+    normalized = ' '.join(name.upper().split())
+    if normalized.startswith(('CC BY', 'CC0')):
+        if not _allowed_https_url(url, {'creativecommons.org', 'www.creativecommons.org'}):
+            return 'uncertain'
+        path = urlparse(url).path.rstrip('/').casefold()
+        if normalized.startswith('CC BY'):
+            identifier = 'by-sa' if normalized.startswith('CC BY-SA') else 'by'
+            version = normalized.split()[2]
+            if not author or author.casefold() in {'unknown','desconhecido','n/a','-'}:
+                return 'uncertain'
+            if not (path == f'/licenses/{identifier}/{version}' or
+                    path.startswith(f'/licenses/{identifier}/{version}/')):
+                return 'uncertain'
+        elif path != '/publicdomain/zero/1.0' and not path.startswith('/publicdomain/zero/1.0/'):
+            return 'uncertain'
+        return 'metadata_present'
+    # Public-domain status may vary by jurisdiction; attribution metadata still helps.
+    return 'verify_public_domain'
 
 
 class ResearchEngine:
@@ -113,7 +238,7 @@ class ResearchEngine:
         contact=os.getenv('CLIPBOT_RESEARCH_CONTACT','contato-nao-configurado')[:110]
         ua=f'ClipBotAIResearch/4.3.1 (Rabbit Design; contact: {contact}) Python-urllib'
         req=Request(url,headers={'User-Agent':ua,'Accept':'application/json'})
-        with urlopen(req,timeout=self.timeout) as response:
+        with build_opener(_NoRedirect()).open(req,timeout=self.timeout) as response:
             actual=urlparse(response.geturl())
             if actual.scheme!='https' or actual.hostname not in ALLOWED_API_HOSTS:
                 raise ResearchError('Redirecionamento não autorizado')
@@ -146,7 +271,7 @@ class ResearchEngine:
         return result,False
 
     def search_facts(self,query,language='pt',limit=3):
-        query=clean_query(query)
+        query=approved_topic(query)
         if not query: return [],False
         endpoint=WIKIPEDIA.get(language,WIKIPEDIA['pt'])
         params={'action':'query','format':'json','formatversion':'2',
@@ -161,15 +286,18 @@ class ResearchEngine:
             title=p['title']
             snippet=' '.join(str(p.get('extract','')).split())[:750]
             if not snippet:continue
+            page_url=p.get('fullurl','')
+            if not _allowed_https_url(page_url, {'pt.wikipedia.org','en.wikipedia.org'}):
+                continue
             results.append({'title':title,'summary':snippet,
-                            'url':p.get('fullurl',''),
+                            'url':page_url,
                             'source':'Wikipedia '+language,'search_query':query,
                             'retrieved_at':datetime.now(timezone.utc).isoformat(),
                             'verified':False})
         return results[:int(limit)],cached
 
-    def search_images(self,query,limit=5):
-        query=clean_query(query)
+    def search_assets(self,query,limit=5):
+        query=approved_topic(query)
         if not query:return [],False
         params={'action':'query','format':'json','formatversion':'2',
                 'generator':'search','gsrnamespace':'6','gsrsearch':query,
@@ -184,46 +312,76 @@ class ResearchEngine:
             if not isinstance(info,dict):continue
             url=str(info.get('url',''))
             # Never download arbitrary URLs as a result of a search.
-            parsed=urlparse(url)
-            if parsed.scheme!='https' or parsed.hostname!='upload.wikimedia.org':continue
-            if not url.lower().split('?')[0].endswith(('.jpg','.jpeg','.png','.webp')):continue
+            if not _allowed_https_url(url, {'upload.wikimedia.org'}):continue
+            path=urlparse(url).path.casefold()
+            kind=('image' if path.endswith(IMAGE_SUFFIXES) else
+                  'video' if path.endswith(VIDEO_SUFFIXES) else None)
+            if kind is None:continue
             md=info.get('extmetadata') or {}
             def meta(k):return plain_html((md.get(k) or {}).get('value',''))
             license_name=meta('LicenseShortName') or meta('License')
-            reuse_candidate=safe_license_candidate(license_name)
             title=str(p.get('title','')).removeprefix('File:')
             if not title or url in seen:continue
             seen.add(url)
-            width=int(info.get('width') or 0);height=int(info.get('height') or 0)
+            try:
+                width=max(0,int(info.get('width') or 0))
+                height=max(0,int(info.get('height') or 0))
+            except (ValueError, TypeError, OverflowError):
+                width=height=0
+            page_url=info.get('descriptionurl','')
+            if not _allowed_https_url(page_url, {'commons.wikimedia.org'}) or not urlparse(page_url).path.startswith('/wiki/File:'):
+                page_url=''
+            license_url=meta('LicenseUrl')
+            if not _allowed_https_url(license_url, {'creativecommons.org','www.creativecommons.org'}):
+                license_url=''
+            author=meta('Artist')[:300]
+            license_status=_license_review_status(license_name,license_url,author,page_url)
+            description=meta('ImageDescription')[:600]
+            try:
+                quality = min(width * 16//9, height) if width>0 and height>0 else 0
+            except ArithmeticError:
+                quality=0
+            tokens=set(_term_tokens(query))-STOPWORDS
+            similarity=len(tokens & set(_term_tokens(title+' '+description))) / max(1,len(tokens))
             # Link/license metadata is necessary but is not a full legal review.
             result.append({'id':sha256(url.encode()).hexdigest()[:12],
-                           'title':title,'url':url,
-                           'page_url':info.get('descriptionurl',''),
+                           'title':title,'url':url,'kind':kind,
+                           'page_url':page_url,
                            'width':width,'height':height,
                            'license':license_name or 'não especificada',
-                           'license_url':meta('LicenseUrl'),
-                           'author':meta('Artist')[:300],
+                           'license_url':license_url,
+                           'author':author,
                            'attribution_required':meta('AttributionRequired'),
                            'usage_terms':meta('UsageTerms')[:300],
-                           'reusable_candidate':reuse_candidate,
+                           'reusable_candidate':license_status=='metadata_present',
+                           'license_status':license_status,
+                           'match_score':round(similarity,3),
+                           'potential_crop_height':quality,
+                           'usage':'unverified_match' if similarity>=0.6 else 'illustration_only',
                            'requires_review':True,
+                           'automatic_placement':False,
                            'source':'Wikimedia Commons','search_query':query})
-        tokens=set(w.casefold() for w in re.findall(r'\w+',query) if len(w)>2)
-        result.sort(key=lambda item: (
-            -len(tokens & set(w.casefold() for w in re.findall(r'\w+',item['title']))),
-            -int(item['reusable_candidate']),
-            -(item['width']>=640 and item['height']>=360)))
+        result.sort(key=lambda item: (-int(item['reusable_candidate']), -item['match_score'],
+                                      -min(1920,item['potential_crop_height']),item['title'].casefold()))
         return result[:int(limit)],cached
 
+    def search_images(self,query,limit=5):
+        assets,cached=self.search_assets(query,limit)
+        return [asset for asset in assets if asset['kind']=='image'],cached
+
     def research(self,instruction='',segments=None,topic='',language='pt',max_queries=2):
-        qs=contextual_queries(instruction,segments,topic,limit=max_queries)
-        out={'engine':'free_wikimedia_v1','queries':qs,'facts':[],'images':[],
+        # Keep the historical argument shape for callers, but never use the
+        # instruction or transcript to decide what leaves the worker.
+        topic=approved_topic(topic)
+        qs=[topic] if topic else []
+        out={'engine':'approved_wikimedia_v2','queries':qs,'facts':[],'images':[],'assets':[],
+             'cues':matching_cues(segments,topic),
              'warnings':[],'sources_used':[],
              'searched_at':datetime.now(timezone.utc).isoformat(),
              'images_inserted':False,'automatic_publication':False,
              'note':'Pesquisa por palavras-chave; fontes requerem verificação humana e imagens exigem licença válida.'}
         if not qs:
-            out['warnings'].append('Sem assunto identificável: informe um tema ou ative a transcrição.')
+            out['warnings'].append('Nenhum termo foi enviado. As sugestões locais não saem do Rabbit.')
             return out
         for q in qs:
             try:
@@ -231,16 +389,17 @@ class ResearchEngine:
                 out['facts']+=f
                 if f:out['sources_used'].append('Wikipedia')
             except Exception as exc:
-                out['warnings'].append('Pesquisa factual '+q+': '+type(exc).__name__+' — '+str(exc)[:110])
+                out['warnings'].append('Não foi possível consultar a Wikipédia ('+type(exc).__name__+').')
             try:
-                imgs,c=self.search_images(q)
-                out['images']+=imgs
-                if imgs:out['sources_used'].append('Wikimedia Commons')
+                assets,c=self.search_assets(q)
+                out['assets']+=assets
+                if assets:out['sources_used'].append('Wikimedia Commons')
             except Exception as exc:
-                out['warnings'].append('Pesquisa de imagens '+q+': '+type(exc).__name__+' — '+str(exc)[:110])
+                out['warnings'].append('Não foi possível consultar o Wikimedia Commons ('+type(exc).__name__+').')
         # Deduplicate and avoid retaining excessive provider content.
         out['facts']=list({x['url']:x for x in out['facts'] if x['url']}.values())[:6]
-        out['images']=list({x['id']:x for x in out['images']}.values())[:10]
+        out['assets']=list({x['id']:x for x in out['assets']}.values())[:10]
+        out['images']=[asset for asset in out['assets'] if asset['kind']=='image']
         out['sources_used']=sorted(set(out['sources_used']))
         return out
 

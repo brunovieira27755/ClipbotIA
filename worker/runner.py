@@ -8,7 +8,7 @@ import json,os,subprocess,tempfile,time,math,threading
 from contextlib import contextmanager
 from datetime import datetime,timezone
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode,quote
 from urllib.request import Request,urlopen
 from media_uploads import MAX_FILE_BYTES, storage_objects
@@ -134,13 +134,19 @@ def process(job):
         source_file=Path(tmp)/"source.mp4"
         with timed_stage("download_original"):
             download_storage(source,source_file,BUCKET_IN,projects[0].get("source_size_bytes"))
+        settings=projects[0].get("studio_settings")
         lower_file=None
         ext=projects[0].get("lower_media_ext")
         if ext is not None:
             if ext not in ("mp4","jpg","png","webp"):raise EditFailure("media")
             lower_file=Path(tmp)/f"bottom.{ext}"
-            download_storage(f"{uid}/{job['project_id']}/{lower_file.name}",lower_file,"project-lower-media",projects[0].get("lower_size_bytes"))
-        settings=projects[0].get("studio_settings")
+            try:
+                download_storage(f"{uid}/{job['project_id']}/{lower_file.name}",lower_file,
+                                 "project-lower-media",projects[0].get("lower_size_bytes"))
+            except (URLError, TimeoutError, EditFailure):
+                if not settings or settings.get("layout")!="broll":
+                    raise
+                lower_file=None
         music_file=None
         if projects[0].get("music_bytes"):
             music_file=Path(tmp)/"music.mp3"
@@ -177,7 +183,9 @@ def process(job):
             segments=saved_plan["transcript"]
         else:
             with timed_stage("transcription"):
-                segments=transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
+                glossary=(settings or {}).get("caption_glossary","")
+                options={"glossary":glossary} if glossary else {}
+                segments=transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"),**options)
         update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":35})
         if settings:
             from . import studio
@@ -203,6 +211,9 @@ def process(job):
                 if settings.get("review_first"):
                     candidates=[{k:v for k,v in clip.items() if k in ("start","end","text","reason","gpt_editorial_note")}
                                 | {"director":director} for clip in selected]
+                    if settings.get("research"):
+                        for candidate in candidates:
+                            candidate["local_topics"]=studio.local_topics(segments,candidate["start"],candidate["end"])
                     transcript=[s for s in segments if any(s["end"]>c["start"] and s["start"]<c["end"] for c in selected)]
                     rpc("studio_hold_for_review",{"p_job":jid,"p_candidates":candidates,"p_segments":transcript})
                     return

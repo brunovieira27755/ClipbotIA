@@ -17,7 +17,7 @@ from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from .framing import face_positions, write_camera
+from .framing import FacePlan, face_positions, smart_face_filter, write_camera
 from .dialogue import norm, signals
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -47,11 +47,18 @@ def _whisper_model(model_name: str):
                         cpu_threads=max(1, min(os.cpu_count() or 2, 4)))
 
 
-def transcribe(source: Path, model_name: str = "base"):
+def transcribe(source: Path, model_name: str = "base", *, glossary: str = ""):
     """Keep transcription options identical between cold and warm jobs."""
     model = _whisper_model(model_name)
+    hints=[]
+    if isinstance(glossary,str):
+        for entry in glossary[:240].replace(";",",").split(","):
+            term=" ".join(entry.split())
+            if term and len(term)<=60 and term not in hints:
+                hints.append(term)
+    options={"initial_prompt":", ".join(hints[:14])+"."} if hints else {}
     segments, info = model.transcribe(str(source), beam_size=3,
-                                     vad_filter=True, word_timestamps=True, language="pt")
+                                     vad_filter=True, word_timestamps=True, language="pt", **options)
     output = []
     for seg in segments:
         if math.isfinite(seg.start) and math.isfinite(seg.end) and seg.end > seg.start:
@@ -60,7 +67,7 @@ def transcribe(source: Path, model_name: str = "base"):
                 output.append({"start":round(float(seg.start), 3),
                                "end":round(float(seg.end), 3),
                                "text":clean[:900], "words":[
-                                   {"start":w.start,"end":w.end,"text":w.word.strip()}
+                                   {"start":float(w.start),"end":float(w.end),"text":w.word.strip()}
                                    for w in (getattr(seg,"words",None) or []) if w.end>w.start]})
         if len(output) >= 5000:
             break
@@ -360,8 +367,12 @@ def render_clip(source, output, clip, srt=None, lower=None):
         folder = Path(tmp)
         try:
             points = face_positions(source, clip["start"], length, folder)
-            write_camera(points, length, folder / "camera.txt")
-            top = "setpts=PTS-STARTPTS,fps=30,sendcmd=f=camera.txt," + pane_filter(height, track=True)
+            if isinstance(points, FacePlan):
+                camera = smart_face_filter(points, height, "30")
+            else:
+                write_camera(points, length, folder / "camera.txt")
+                camera = "sendcmd=f=camera.txt," + pane_filter(height, track=True)
+            top = "setpts=PTS-STARTPTS,fps=30," + camera
             if srt and Path(srt).is_file() and Path(srt).stat().st_size:
                 (folder / "captions.srt").write_bytes(Path(srt).read_bytes())
                 top += ",subtitles=captions.srt"
@@ -378,10 +389,12 @@ def render_clip(source, output, clip, srt=None, lower=None):
                                 "-loop", "1", "-framerate", "30"])
                 bottom = "setpts=PTS-STARTPTS,fps=30," + pane_filter(1920 - height)
                 graph = f"[0:V:0]{top}[top];[1:V:0]{bottom}[bottom];[top][bottom]vstack=shortest=1[out]"
+                (folder / "graph.ffmpeg").write_text(graph, encoding="ascii")
                 cmd.extend(["-threads", "2", "-i", str(lower), "-filter_complex_threads", "2",
-                            "-filter_complex", graph, "-map", "[out]"])
+                            "-filter_complex_script", "graph.ffmpeg", "-map", "[out]"])
             else:
-                cmd.extend(["-filter_threads", "2", "-map", "0:V:0", "-vf", top])
+                (folder / "graph.ffmpeg").write_text(top, encoding="ascii")
+                cmd.extend(["-filter_threads", "2", "-map", "0:V:0", "-filter_script:v", "graph.ffmpeg"])
             cmd.extend(["-t", str(length), "-map", "0:a:0", "-c:v", "libx264", "-threads:v", "2",
                         "-preset", "veryfast", "-crf", "20", "-maxrate", "3800k", "-bufsize", "7600k",
                         "-pix_fmt", "yuv420p", "-c:a", "aac",

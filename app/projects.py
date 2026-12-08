@@ -5,7 +5,7 @@ import json,os,uuid
 from typing import Literal
 from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
-from urllib.parse import urlencode,quote
+from urllib.parse import urlencode,quote,urlsplit
 from fastapi import APIRouter,Header,HTTPException
 from pydantic import BaseModel,Field,StrictInt
 from media_uploads import MAX_FILE_BYTES, PART_BUCKET, storage_objects
@@ -56,13 +56,20 @@ class StudioSettings(BaseModel):
     keep_whole:bool=False
     opening_title:bool=False
     publication_connection:uuid.UUID|None=None
-    layout:Literal["solo","split","gameplay","broll"]="solo"
+    layout:Literal["solo","split","gameplay","broll","screen"]="solo"
     webcam:Literal["auto","tl","tr","bl","br"]="auto"
     focus:Literal["auto","podcast","humor","suspense","gameplay","educativo"]="auto"
     profile:str=Field(default="Principal",min_length=1,max_length=64)
     caption:Literal["adaptive","classic","dynamic","clean"]="adaptive"
+    caption_glossary:str=Field(default="",max_length=240)
     instruction:str=Field(default="",max_length=500)
     research:bool=False
+    research_topic:str=Field(default="",max_length=180)
+    broll_cue:str=Field(default="",max_length=150)
+    broll_rights_confirmed:bool=False
+    broll_source_url:str=Field(default="",max_length=300)
+    broll_credit:str=Field(default="",max_length=150)
+    broll_license:str=Field(default="",max_length=100)
     normalize_audio:bool=True
     requested_clips:StrictInt=Field(default=1,ge=1,le=10)
     clip_duration_target:StrictInt=Field(default=80,ge=70,le=90)
@@ -95,6 +102,17 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
         raise HTTPException(422,"Selecione o tipo da mídia inferior")
     if data.studio_settings and (data.studio_settings.layout in ("split","broll")) != bool(data.lower_media_ext):
         raise HTTPException(422,"O enquadramento e a mídia inferior precisam corresponder")
+    if data.studio_settings and data.studio_settings.layout=="broll":
+        selected=data.studio_settings
+        if not selected.broll_cue.strip() or not selected.broll_rights_confirmed:
+            raise HTTPException(422,"Indique a fala e confirme o direito de uso da mídia de apoio")
+        if selected.broll_source_url.strip():
+            try:
+                source=urlsplit(selected.broll_source_url.strip())
+                if source.scheme!="https" or not source.hostname or source.username is not None:
+                    raise ValueError()
+            except ValueError as exc:
+                raise HTTPException(422,"Use um link HTTPS para a fonte da mídia de apoio") from exc
     if data.studio_settings and data.studio_settings.publication_connection:
         saved=service("/rest/v1/studio_social_connections",{"select":"id","user_id":"eq."+user["id"],
                       "id":"eq."+str(data.studio_settings.publication_connection)})
