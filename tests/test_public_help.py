@@ -30,6 +30,7 @@ class PublicHelpTests(unittest.TestCase):
         with patch.dict(os.environ,{"RABBIT_PUBLIC_SELLER_ADDRESS":"Rua de exemplo, 100, Bairro & Zona"}):
             response=client.get("/ajuda")
             self.assertEqual(response.headers["cache-control"],"no-store")
+            self.assertEqual(response.headers["x-robots-tag"],"noindex")
             self.assertIn('id="vendedor"',response.text)
             self.assertIn("Bairro &amp; Zona",response.text)
             self.assertNotIn("Bairro & Zona",response.text)
