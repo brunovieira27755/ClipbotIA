@@ -4,6 +4,7 @@ Checkout links are static and NEVER activate subscriptions by themselves.
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from html import escape
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -215,7 +216,19 @@ def oauth_callback_page():
 
 @app.get("/ajuda",response_class=HTMLResponse)
 def help_page():
-    return (BASE_DIR/"static"/"ajuda.html").read_text(encoding="utf-8")
+    page=(BASE_DIR/"static"/"ajuda.html").read_text(encoding="utf-8")
+    address=os.getenv("RABBIT_PUBLIC_SELLER_ADDRESS","").strip()
+    # This field is intended for the public site only after explicit approval.
+    # Keep the value out of code and removable from the live site.
+    address_html=""
+    if 8<=len(address)<=220 and address.isprintable():
+        address_html=(
+            '<section class="help-card" id="vendedor" aria-labelledby="seller-address-title">'
+            '<h2 id="seller-address-title">Endereço do vendedor</h2>'
+            '<address><p>'+escape(address)+'</p></address></section>'
+        )
+    return HTMLResponse(page.replace("<!-- RABBIT_PUBLIC_ADDRESS -->",address_html,1),
+                        headers={"Cache-Control":"no-store"})
 
 @app.get("/dashboard",response_class=HTMLResponse)
 def dashboard_page():
