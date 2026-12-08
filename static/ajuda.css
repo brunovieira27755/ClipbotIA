@@ -15,3 +15,4 @@
 .rabbit-help .help-note p{margin:0}
 .rabbit-help .help-footer{border-top:1px solid #55466a;border-bottom:0}
 @media(max-width:640px){.rabbit-help .help-options{grid-template-columns:minmax(0,1fr)}}
+.rabbit-help #vendedor{margin-bottom:1.15rem}.rabbit-help #vendedor address{font-style:normal;overflow-wrap:anywhere}
