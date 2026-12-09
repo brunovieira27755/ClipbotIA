@@ -8,18 +8,18 @@ const app=readFileSync("static/app.js","utf8");
 const sample={worker_online:true,sales_enabled:false,jobs_window_hours:24,jobs:{queued:2,processing:1,completed:12,failed:0,partial:0,cancelled:1}};
 
 async function render(session,status=200,result=sample){
-  const elements=Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),m=>[m[1],{hidden:true,textContent:"",disabled:false}]));
+  const elements=Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),m=>[m[1],{hidden:true,textContent:"",disabled:false,reset(){},scrollIntoView(){}}]));
   const calls=[], events={};
   const response=(code,data)=>({ok:code===200,status:code,json:async()=>data});
   await runInNewContext(app+"\nRabbit.initAdmin();",{
     document:{addEventListener(){},getElementById:id=>elements[id]},
-    window:{addEventListener:(name,fn)=>{events[name]=fn;}},
+    window:{addEventListener:(name,fn)=>{events[name]=fn;}},location:{hash:"#cadastro-empresa"},
     sessionStorage:{getItem:()=>JSON.stringify(session)},
     fetch:async(path,opts)=>{
       calls.push({path,opts});
       return path==="/api/config"
         ?response(200,{supabase_url:"https://example.invalid",supabase_publishable_key:"test"})
-        :response(status,result);
+        :path==="/api/admin/seller-company-draft"?response(200,{saved:opts.method==="POST"}):response(status,result);
     }
   });
   return {elements,calls,events};
@@ -59,7 +59,7 @@ test("approved response renders typed metrics and back history scrubs them",asyn
 test("old browser sessions discard Google provider credentials when read",async()=>{
   let stored=JSON.stringify({access_token:"fixture",refresh_token:"fixture-refresh",expires_at:9999999999,provider_token:"must-not-persist",user:{email:"hidden@example.invalid"}});
   await runInNewContext(app+"\nRabbit.initAdmin();",{
-    document:{addEventListener(){},getElementById(){return {hidden:true,textContent:"",disabled:false}}},
+    document:{addEventListener(){},getElementById(){return {hidden:true,textContent:"",disabled:false,reset(){},scrollIntoView(){}}}},
     window:{addEventListener(){}},
     sessionStorage:{getItem:()=>stored,setItem:(key,value)=>{stored=value}},
     fetch:async(path)=>({ok:true,status:200,json:async()=>path==="/api/config"?{supabase_url:"https://example.invalid",supabase_publishable_key:"test"}:sample})
@@ -68,7 +68,7 @@ test("old browser sessions discard Google provider credentials when read",async(
 });
 test("an in-flight refresh cannot restore the session after logout",async()=>{
   let stored=JSON.stringify({access_token:"old",refresh_token:"old-refresh",expires_at:1});
-  const elements=Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),m=>[m[1],{hidden:true,textContent:"",disabled:false}]));
+  const elements=Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),m=>[m[1],{hidden:true,textContent:"",disabled:false,reset(){},scrollIntoView(){}}]));
   let resolveRefresh, announceRefresh;
   const started=new Promise(res=>{announceRefresh=res;});
   const refresh=new Promise(res=>{resolveRefresh=res;});
@@ -96,4 +96,21 @@ test("an in-flight refresh cannot restore the session after logout",async()=>{
   assert.equal(overviewRequests,0);
   assert.equal(elements["admin-overview"].hidden,true);
   assert.equal(location.href,"/");
+});
+
+test("company form replaces CPF and submits private draft only",async()=>{
+  assert.doesNotMatch(html,/admin-seller-cpf|Publicar identificação/);
+  const {elements,calls,events}=await render({access_token:"qa"});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(elements["company-form"].hidden,false);
+  elements["company-cnpj"].value="12.345.678/0001-95";
+  elements["company-name"].value="Empresa de teste LTDA";
+  await elements["company-form"].onsubmit({preventDefault(){}});
+  const saved=calls.find(c=>c.opts.method==="POST");
+  assert.equal(saved.path,"/api/admin/seller-company-draft");
+  assert.deepEqual(JSON.parse(saved.opts.body),{legal_name:"Empresa de teste LTDA",cnpj:"12.345.678/0001-95"});
+  assert.match(elements["company-status"].textContent,/Rascunho privado salvo/);
+  assert.equal(elements["admin-sales"].textContent,"Desativadas");
+  events.pagehide();
+  assert.equal(elements["company-form"].hidden,true);
 });

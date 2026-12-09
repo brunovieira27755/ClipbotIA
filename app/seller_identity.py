@@ -84,3 +84,57 @@ def withdraw_identity():
     except HTTPException:
         raise HTTPException(503,"Não foi possível confirmar a retirada") from None
     return {"published":False}
+
+
+def valid_numeric_cnpj(value):
+    if not isinstance(value,str) or not re.fullmatch(r"(?:[0-9]{14}|[0-9]{2}\.[0-9]{3}\.[0-9]{3}/[0-9]{4}-[0-9]{2})",value.strip()):
+        return None
+    digits=re.sub(r"[^0-9]","",value)
+    if len(set(digits))==1:
+        return None
+    for length in (12,13):
+        weights=range(5+(length-12),1,-1)
+        weights=tuple(weights)+tuple(range(9,1,-1))
+        remainder=sum(int(d)*w for d,w in zip(digits[:length],weights))%11
+        if int(digits[length])!=(0 if remainder<2 else 11-remainder):
+            return None
+    return digits
+
+
+COMPANY_DRAFT_TABLE="rabbit_seller_company_draft"
+
+
+def company_draft_status():
+    try:
+        rows=db(COMPANY_DRAFT_TABLE,{"select":"id","id":"eq.1","limit":"1"})
+    except HTTPException:
+        raise HTTPException(503,"Rascunho da empresa indisponível") from None
+    if not isinstance(rows,list) or rows not in ([],[{"id":1}]):
+        raise HTTPException(503,"Rascunho da empresa indisponível")
+    return {"saved":bool(rows)}
+
+
+def save_company_draft(body):
+    if not isinstance(body,dict) or set(body)!={"legal_name","cnpj"}:
+        raise HTTPException(422,"Informe a razão social e o CNPJ")
+    name=body.get("legal_name")
+    name=" ".join(name.split()) if isinstance(name,str) else ""
+    cnpj=valid_numeric_cnpj(body.get("cnpj"))
+    if not cnpj or not 2<=len(name)<=180 or not name.isprintable():
+        raise HTTPException(422,"Confira a razão social e o CNPJ")
+    try:
+        jsonrequest(SUPA+"/rest/v1/"+COMPANY_DRAFT_TABLE+"?on_conflict=id",
+            {"id":1,"legal_name":name,"cnpj":cnpj,"updated_at":datetime.now(timezone.utc).isoformat()},
+            {**servicekey(),"Prefer":"resolution=merge-duplicates,return=minimal"},method="POST")
+    except HTTPException:
+        raise HTTPException(503,"Não foi possível verificar o rascunho") from None
+    return {"saved":True}
+
+
+def remove_company_draft():
+    try:
+        jsonrequest(SUPA+"/rest/v1/"+COMPANY_DRAFT_TABLE+"?id=eq.1",None,
+            {**servicekey(),"Prefer":"return=minimal"},method="DELETE")
+    except HTTPException:
+        raise HTTPException(503,"Não foi possível verificar a remoção do rascunho") from None
+    return {"saved":False}
