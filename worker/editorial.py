@@ -32,6 +32,8 @@ KEYWORDS = {
     "caramba": 4, "finalmente": 5, "descobri": 5, "segredo": 3,
     "entendeu": 2, "agora": 2, "espera": 2, "sério": 3, "verdade": 2,
 }
+_KEYWORD_PATTERNS = tuple((re.compile(r"\b" + re.escape(word) + r"\b", re.I), weight)
+                          for word, weight in KEYWORDS.items())
 _SENTENCE_END = re.compile(r"[.!?…]\s*$")
 _TOPIC_SWITCH = re.compile(r"\b(mudando de assunto|outro assunto|novo assunto)\b", re.I)
 
@@ -88,13 +90,28 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
                    key=lambda s: s["start"])
     if not valid:
         raise RuntimeError("Transcrição vazia ou inválida: não gerar corte aleatório")
-    cues = [signals(s["text"]) for s in valid]
+    texts = [s["text"] for s in valid]
+    cues = [signals(text) for text in texts]
+    keyword_masks = [sum(1 << bit for bit, (pattern, _) in enumerate(_KEYWORD_PATTERNS)
+                         if pattern.search(text)) for text in texts]
+    cue_scores = {}
+    switches = [bool(_TOPIC_SWITCH.search(text)) for text in texts]
+    sentence_ends = [bool(_SENTENCE_END.search(text.strip())) for text in texts]
     terms = set(re.findall(r"\b\w{4,}\b",norm(brief))) - {"cortes","corte","video","sobre","parte","quero","fazer","falas","favor","para","mais","completo"}
     candidates = []
     for i, first in enumerate(valid):
         # Do not begin by cutting off a sentence mid-segment.
         start = float(first["start"])
+        mask = 0
+        has_answer = has_outcome = False
         for j in range(i, len(valid)):
+            if j > i:
+                # Every longer window from this start would cross the same switch.
+                if switches[j]:
+                    break
+                has_answer = has_answer or cues[j]["answer"]
+                has_outcome = has_outcome or cues[j]["outcome"]
+            mask |= keyword_masks[j]
             last = valid[j]
             end = float(last["end"])
             length = round(round(end, 3) - round(start, 3), 3)
@@ -104,22 +121,24 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
                 continue
             if length < MIN_SECONDS:
                 continue
-            if not _SENTENCE_END.search(last["text"].strip()):
+            if not sentence_ends[j]:
                 continue
             block = valid[i:j+1]
-            if any(_TOPIC_SWITCH.search(x["text"]) for x in block[1:]):
-                continue
             coverage = sum(max(0.0, min(end,x["end"])-max(start,x["start"]))
                            for x in block)
             if coverage/max(length,1) < 0.45:
                 continue
-            full = " ".join(x["text"] for x in block)
-            cue = sum(weight for word,weight in KEYWORDS.items()
-                      if re.search(r"\b"+re.escape(word)+r"\b",full,re.I))
+            full = " ".join(texts[i:j+1])
+            # Joining with a space preserves the boundaries of each single-word
+            # keyword. Score that union, without scanning the same text per window.
+            if mask not in cue_scores:
+                cue_scores[mask] = sum(weight for bit, (_, weight) in enumerate(_KEYWORD_PATTERNS)
+                                       if mask & (1 << bit))
+            cue = cue_scores[mask]
             length_penalty = abs(target-length)*0.15
             opening, closing = cues[i], cues[j]
-            exchange = opening["question"] and any(c["answer"] for c in cues[i+1:j+1])
-            outcome = opening["setup"] and any(c["outcome"] for c in cues[i+1:j+1])
+            exchange = opening["question"] and has_answer
+            outcome = opening["setup"] and has_outcome
             relevance = len(terms.intersection(norm(full).split())) if terms else 0
             score = round(25 + cue*1.7 + coverage/length*35 - length_penalty
                           + 8*exchange + 9*outcome + 4*closing["conclusion"]
