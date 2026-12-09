@@ -694,62 +694,53 @@ const Rabbit = (() => {
     const refresh=el("admin-refresh"), logout=el("logout");
     const states=["queued","processing","completed","failed","partial","cancelled"];
     const probeButton=el("admin-asaas-probe"), probeResult=el("admin-asaas-probe-result");
-    const sellerSection=el("dados-vendedor"), sellerForm=el("admin-seller-form");
-    const sellerStatus=el("admin-seller-status"), sellerWithdraw=el("admin-seller-withdraw");
-    const sellerSubmit=el("admin-seller-submit");
-    let generation=0, probeRunning=false, sellerRunning=false;
-    function drawSeller(state){
-      if(!sellerSection||!sellerForm)return;
-      sellerSection.hidden=false;
-      sellerForm.hidden=!state?.address_ready;
-      sellerWithdraw.hidden=!state?.published;
-      sellerStatus.textContent=state?.published
-        ?"Identificação publicada. O formulário não exibe o CPF salvo."
-        :state?.address_ready?"Nome e CPF ainda não foram publicados.":"Dados do vendedor indisponíveis. Atualize o painel e tente de novo.";
+    let generation=0, probeRunning=false;
+    const companySection=el("cadastro-empresa"), companyForm=el("company-form");
+    const companyStatus=el("company-status"), companySubmit=el("company-submit"), companyDelete=el("company-delete");
+    let companyBusy=false;
+    function showCompany(state){
+      companySection.hidden=false;
+      companyForm.hidden=typeof state?.saved!=="boolean";
+      companyDelete.hidden=state?.saved!==true;
+      companyStatus.textContent=state?.saved===true?"Rascunho privado salvo. Nada foi publicado."
+        :state?.saved===false?"Nenhum rascunho salvo.":"Não consegui consultar o rascunho. Atualize o painel.";
+      if(window.location?.hash==="#cadastro-empresa"||window.location?.hash==="#dados-vendedor")companySection.scrollIntoView({block:"start"});
     }
-    async function checkSeller(turn){
-      if(!sellerSection)return;
-      try{
-        const data=await request("/api/admin/seller-identity",{cache:"no-store",credentials:"omit",redirect:"error"});
-        if(turn===generation&&!overview.hidden)drawSeller(data);
-      }catch{
-        if(turn===generation&&!overview.hidden)drawSeller(null);
-      }
-    }
-    async function changeSeller(method,body){
-      if(sellerRunning||overview.hidden||sellerSection.hidden)return;
+    async function companyAction(method,body){
+      if(!companyForm||overview.hidden||companyBusy)return;
       const turn=generation;
-      sellerRunning=true;sellerSubmit.disabled=true;sellerWithdraw.disabled=true;
-      sellerForm.reset?.();
-      sellerStatus.textContent=method==="POST"?"Publicando os dados autorizados…":"Retirando identificação…";
+      companyBusy=true;
+      companySubmit.disabled=companyDelete.disabled=true;
       try{
-        const r=await request("/api/admin/seller-identity",{method,credentials:"omit",redirect:"error",
+        const state=await request("/api/admin/seller-company-draft",{method,cache:"no-store",credentials:"omit",redirect:"error",
           ...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
-        if(turn===generation)drawSeller({published:r.published===true,address_ready:true});
+        if(turn!==generation||overview.hidden)return;
+        companyForm.reset();
+        showCompany(state);
       }catch(err){
-        if(turn===generation)sellerStatus.textContent=err.status===422
-          ?"Confira o nome completo, o CPF e a autorização de publicação."
-          :"Não foi possível confirmar a alteração. Atualize o painel para verificar o status.";
+        if(turn!==generation||overview.hidden)return;
+        if(method==="GET")showCompany(null);
+        else companyStatus.textContent=err.status===422?"Confira a razão social e os dígitos do CNPJ."
+          :"Não consegui confirmar a alteração. Atualize o painel antes de tentar novamente.";
       }finally{
-        sellerRunning=false;sellerSubmit.disabled=false;sellerWithdraw.disabled=false;
+        companyBusy=false;
+        companySubmit.disabled=companyDelete.disabled=false;
+        if(turn!==generation&&!overview.hidden)void companyAction("GET");
       }
     }
-    if(sellerForm&&sellerWithdraw){
-      sellerForm.onsubmit=e=>{
+    if(companyForm){
+      companyForm.onsubmit=e=>{
         e.preventDefault();
-        if(sellerForm.hidden||!el("admin-seller-consent").checked)return;
-        return changeSeller("POST",{full_name:el("admin-seller-name").value,
-          cpf:el("admin-seller-cpf").value,consent_to_publication:true});
+        if(companyForm.hidden)return;
+        return companyAction("POST",{legal_name:el("company-name").value,cnpj:el("company-cnpj").value});
       };
-      sellerWithdraw.onclick=()=>{
-        if(sellerWithdraw.hidden||sellerRunning)return;
-        if(confirm("Retirar seu nome e CPF do site? Novos checkouts oficiais ficarão indisponíveis."))return changeSeller("DELETE");
+      companyDelete.onclick=()=>{
+        if(!companyDelete.hidden&&!companyBusy&&confirm("Excluir o rascunho privado da empresa?"))return companyAction("DELETE");
       };
     }
     function clearOverview(){
       overview.hidden=true;
-      if(sellerForm){sellerForm.reset?.();sellerForm.hidden=true;}
-      if(sellerSection)sellerSection.hidden=true;
+      if(companyForm){companyForm.reset();companyForm.hidden=true;companySection.hidden=true;companyDelete.hidden=true;}
       if(probeResult){probeResult.hidden=true;probeResult.textContent="";}
       if(probeButton)probeButton.disabled=probeRunning;
       for(const id of ["worker","sales",...states])el("admin-"+id).textContent="—";
@@ -784,7 +775,7 @@ const Rabbit = (() => {
         for(const key of states)el("admin-"+key).textContent=String(r.jobs[key]);
         overview.hidden=false;
         announce("Acesso administrativo confirmado.","success");
-        void checkSeller(turn);
+        void companyAction("GET");
       }catch{
         if(turn!==generation)return;
         clearOverview();

@@ -301,11 +301,7 @@ def admin_seller_identity(authorization: str | None = Header(default=None)):
     return {"published":published_identity(strict=True) is not None,"address_ready":seller_address() is not None}
 
 
-@app.post("/api/admin/seller-identity")
-async def admin_publish_seller(request: HTTPRequest, authorization: str | None = Header(default=None)):
-    from .seller_identity import publish_identity
-    user,_=await run_in_threadpool(verified_user,authorization)
-    require_owner(user)
+async def bounded_seller_body(request):
     if request.headers.get("content-type","").split(";",1)[0].strip().lower() != "application/json":
         raise HTTPException(415,"Formato de envio inválido")
     body=bytearray()
@@ -317,7 +313,39 @@ async def admin_publish_seller(request: HTTPRequest, authorization: str | None =
         data=json.loads(body)
     except (ValueError,UnicodeError):
         raise HTTPException(422,"Dados do vendedor inválidos") from None
-    return await run_in_threadpool(publish_identity,data)
+    return data
+
+
+@app.post("/api/admin/seller-identity")
+async def admin_publish_seller(request: HTTPRequest, authorization: str | None = Header(default=None)):
+    from .seller_identity import publish_identity
+    user,_=await run_in_threadpool(verified_user,authorization)
+    require_owner(user)
+    return await run_in_threadpool(publish_identity,await bounded_seller_body(request))
+
+
+@app.get("/api/admin/seller-company-draft")
+def admin_company_draft_status(authorization: str | None = Header(default=None)):
+    from .seller_identity import company_draft_status
+    user,_=verified_user(authorization)
+    require_owner(user)
+    return company_draft_status()
+
+
+@app.post("/api/admin/seller-company-draft")
+async def admin_company_draft_save(request: HTTPRequest,authorization: str | None = Header(default=None)):
+    from .seller_identity import save_company_draft
+    user,_=await run_in_threadpool(verified_user,authorization)
+    require_owner(user)
+    return await run_in_threadpool(save_company_draft,await bounded_seller_body(request))
+
+
+@app.delete("/api/admin/seller-company-draft")
+def admin_company_draft_remove(authorization: str | None = Header(default=None)):
+    from .seller_identity import remove_company_draft
+    user,_=verified_user(authorization)
+    require_owner(user)
+    return remove_company_draft()
 
 
 @app.delete("/api/admin/seller-identity")

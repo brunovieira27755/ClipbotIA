@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Administração | Rabbit Design</title>
   <link rel="stylesheet" href="/static/styles.css">
-  <script src="/static/app.js?v=rabbit-owner-console-3" defer></script>
+  <script src="/static/app.js?v=rabbit-owner-console-4" defer></script>
 </head>
 <body data-page="admin">
   <header class="header"><div class="wrap header-inner">
@@ -28,18 +28,17 @@
           <div class="metric"><div class="muted">Novas vendas</div><div class="big" id="admin-sales">—</div></div>
         </div>
       </section>
-      <section class="dashboard-card" id="dados-vendedor" aria-labelledby="admin-seller-heading" hidden>
-        <h2 id="admin-seller-heading">Dados do vendedor</h2>
-        <p>Preencha os dados da pessoa física que vende pelo Rabbit. Ao confirmar, o nome completo e o CPF ficarão visíveis a qualquer visitante na <a href="/ajuda#vendedor">página pública do vendedor</a>. Não envie esses dados pelo chat.</p>
-        <p class="status" id="admin-seller-status" role="status">Verificando cadastro…</p>
-        <form id="admin-seller-form" method="post" autocomplete="off" hidden>
-          <div class="field"><label for="admin-seller-name">Nome completo</label><input id="admin-seller-name" type="text" maxlength="120" required></div>
-          <div class="field"><label for="admin-seller-cpf">CPF</label><input id="admin-seller-cpf" type="text" inputmode="numeric" maxlength="14" required></div>
-          <p><label><input id="admin-seller-consent" type="checkbox" required> Autorizo mostrar meu nome e CPF no site público, inclusive para quem não tem conta.</label></p>
-          <button class="btn primary" id="admin-seller-submit" type="submit">Publicar identificação</button>
+      <span id="dados-vendedor" aria-hidden="true"></span>
+      <section class="dashboard-card" id="cadastro-empresa" aria-labelledby="company-heading" hidden>
+        <h2 id="company-heading">Dados do vendedor (CNPJ)</h2>
+        <p>Salve a razão social e o CNPJ da empresa como rascunho privado. Este formulário não publica dados, não muda sua conta no Asaas e não abre vendas.</p>
+        <p class="status" id="company-status" role="status">Verificando cadastro…</p>
+        <form id="company-form" method="post" autocomplete="off" hidden>
+          <div class="field"><label for="company-name">Razão social</label><input id="company-name" type="text" maxlength="180" required></div>
+          <div class="field"><label for="company-cnpj">CNPJ</label><input id="company-cnpj" type="text" inputmode="numeric" maxlength="18" required></div>
+          <button class="btn primary" id="company-submit" type="submit">Salvar rascunho privado</button>
         </form>
-        <button class="btn ghost" type="button" id="admin-seller-withdraw" hidden>Retirar nome e CPF do site</button>
-        <p class="muted">Publicar os dados não habilita cobranças. Ao retirar o nome e o CPF, o endereço e o e-mail de atendimento continuam públicos. A retirada impede a criação de novos links de pagamento, mas não cancela links já emitidos nem assinaturas existentes.</p>
+        <button class="btn ghost" id="company-delete" type="button" hidden>Excluir rascunho</button>
       </section>
       <section class="dashboard-card" aria-labelledby="admin-asaas-probe-heading">
         <h2 id="admin-asaas-probe-heading">Validação do checkout</h2>
