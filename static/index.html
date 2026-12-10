@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#100c20">
+  <meta name="theme-color" content="#121214">
   <meta name="description" content="Conheça o Rabbit Design, o estúdio de edição com IA para transformar podcasts e gravações em cortes para redes sociais.">
   <title>Rabbit Design | Estúdio inteligente de vídeos</title>
   <link rel="stylesheet" href="/static/styles.css">
-  <link rel="stylesheet" href="/static/landing.css">
+  <link rel="stylesheet" href="/static/landing.css?v=editorial-1">
   <script src="/static/app.js?v=official-checkout-draft-1" defer></script>
 </head>
 <body data-page="home">
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
   <header class="landing-header">
     <div class="wrap landing-nav">
-      <a class="brand" href="/" aria-label="Rabbit Design, página inicial"><span class="landing-mark" aria-hidden="true">✦</span><span>Rabbit <strong>Design</strong></span></a>
+      <a class="brand" href="/" aria-label="Rabbit Design, página inicial"><span class="landing-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" focusable="false"><path d="M7 13 5 4c-.2-1 .6-1.5 1.3-.8l4.3 6.3h2.8l4.3-6.3c.7-.7 1.5-.2 1.3.8l-2 9v3a5 5 0 0 1-5 5 5 5 0 0 1-5-5v-3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 15h.01m4 0h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span>Rabbit <strong>Design</strong></span></a>
       <nav aria-label="Navegação principal">
         <a class="nav-demo" href="#como-funciona">Como funciona</a>
         <a href="#planos">Planos</a>
-        <button class="btn ghost sm" id="header-login" type="button" aria-haspopup="dialog">Entrar</button>
+        <button class="btn ghost sm" id="header-login" type="button" aria-haspopup="dialog">Meu painel</button>
       </nav>
     </div>
   </header>
@@ -30,21 +30,28 @@
         <h1 id="hero-title">Transforme vídeos longos em cortes <em>para suas redes.</em></h1>
         <p>Estamos criando um estúdio com IA para transformar podcasts, lives e gravações em conteúdo curto, com seleção de trechos, legendas e formato vertical.</p>
         <div class="landing-actions">
-          <button class="btn primary" type="button" id="hero-login" aria-haspopup="dialog">Criar conta <span aria-hidden="true">↗</span></button>
+          <button class="btn primary" type="button" id="hero-login" aria-haspopup="dialog">Criar conta <svg class="landing-cta-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 12.5 12 4m-5 0h5v5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <a href="#como-funciona"><span aria-hidden="true">▷</span> Ver como vai funcionar</a>
         </div>
       </div>
 
       <figure class="studio-preview">
-        <figcaption class="preview-badge">✦ &nbsp; Prévia conceitual</figcaption>
+        <figcaption class="preview-badge">Prévia conceitual</figcaption>
         <div class="studio-preview-body">
           <div class="studio-example">
-            <div class="preview-toolbar"><span><span class="landing-mark" aria-hidden="true">✦</span> Rabbit Design</span><span>Episódio de podcast</span></div>
+            <div class="preview-toolbar"><span><span class="landing-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" focusable="false"><path d="M7 13 5 4c-.2-1 .6-1.5 1.3-.8l4.3 6.3h2.8l4.3-6.3c.7-.7 1.5-.2 1.3.8l-2 9v3a5 5 0 0 1-5 5 5 5 0 0 1-5-5v-3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 15h.01m4 0h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span> Rabbit Design</span><span>Episódio de podcast</span></div>
             <div class="preview-frame">
               <img src="/static/media/podcast-dupla.webp" width="2048" height="1152" alt="Dois apresentadores conversando em um estúdio de podcast iluminado em roxo" fetchpriority="high">
-              <span aria-hidden="true">00:00 <span class="preview-progress"></span> 16:24</span>
             </div>
-            <div class="preview-wave" aria-hidden="true"><span></span></div>
+            <div class="preview-transport" aria-hidden="true">
+              <svg viewBox="0 0 16 16" focusable="false"><path d="M4 2.8 12.5 8 4 13.2Z" fill="currentColor"/></svg>
+              <span>00:00</span><span class="preview-progress"></span><span>16:24</span>
+              <svg viewBox="0 0 16 16" focusable="false"><path d="M3 6h2.5L9 3v10l-3.5-3H3zm8-.6a4 4 0 0 1 0 5.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="preview-timeline" aria-hidden="true">
+              <div class="preview-ruler"><span>00:00</span><span>04:00</span><span>08:00</span><span>12:00</span><span>16:00</span></div>
+              <div class="preview-wave"><svg viewBox="0 0 480 44" preserveAspectRatio="none" focusable="false"><path d="M2 14v16 M6 20v4 M10 19v6 M14 20v4 M18 16v12 M22 17v10 M26 20v4 M30 13v18 M34 20v4 M38 13v18 M42 14v16 M46 11v22 M50 17v10 M54 12v20 M58 8v28 M62 19v6 M66 17v10 M70 17v10 M74 20v4 M78 16v12 M82 12v20 M86 17v10 M90 5v34 M94 11v22 M98 9v26 M102 8v28 M106 5v34 M110 13v18 M114 15v14 M118 14v16 M122 20v4 M126 16v12 M130 14v16 M134 20v4 M138 16v12 M142 18v8 M146 18v8 M150 16v12 M154 18v8 M158 19v6 M162 12v20 M166 20v4 M170 12v20 M174 13v18 M178 11v22 M182 10v24 M186 12v20 M190 20v4 M194 11v22 M198 14v16 M202 10v24 M206 14v16 M210 15v14 M214 17v10 M218 13v18 M222 15v14 M226 14v16 M230 15v14 M234 14v16 M238 16v12 M242 17v10 M246 20v4 M250 19v6 M254 12v20 M258 18v8 M262 14v16 M266 13v18 M270 19v6 M274 16v12 M278 20v4 M282 16v12 M286 13v18 M290 8v28 M294 20v4 M298 15v14 M302 8v28 M306 17v10 M310 11v22 M314 15v14 M318 11v22 M322 5v34 M326 13v18 M330 13v18 M334 9v26 M338 14v16 M342 14v16 M346 20v4 M350 19v6 M354 16v12 M358 18v8 M362 18v8 M366 14v16 M370 20v4 M374 18v8 M378 14v16 M382 14v16 M386 15v14 M390 15v14 M394 13v18 M398 15v14 M402 10v24 M406 12v20 M410 8v28 M414 13v18 M418 15v14 M422 18v8 M426 18v8 M430 12v20 M434 14v16 M438 18v8 M442 13v18 M446 7v30 M450 18v8 M454 20v4 M458 14v16 M462 14v16 M466 19v6 M470 17v10 M474 19v6 M478 16v12" fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span></span></div>
+            </div>
           </div>
           <div class="preview-suggestions">
             <h2>Cortes sugeridos</h2>
@@ -72,9 +79,9 @@
         <div class="demo-panel">
           <h3>Cortes para suas redes</h3>
           <div class="demo-clips">
-            <figure><img src="/static/media/podcast-homem-01.webp" alt="" loading="lazy"><figcaption>Como manter a consistência</figcaption></figure>
-            <figure><img src="/static/media/podcast-mulher.webp" alt="" loading="lazy"><figcaption>O que realmente importa</figcaption></figure>
-            <figure><img src="/static/media/podcast-homem-02.webp" alt="" loading="lazy"><figcaption>Dicas para começar</figcaption></figure>
+            <figure><img src="/static/media/podcast-homem-01.webp" alt="" loading="lazy"><figcaption><span>Como manter a consistência</span></figcaption></figure>
+            <figure><img src="/static/media/podcast-mulher.webp" alt="" loading="lazy"><figcaption><span>O que realmente importa</span></figcaption></figure>
+            <figure><img src="/static/media/podcast-homem-02.webp" alt="" loading="lazy"><figcaption><span>Dicas para começar</span></figcaption></figure>
           </div>
         </div>
       </div>
