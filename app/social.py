@@ -29,7 +29,6 @@ def qa_access(user):
     uid = os.getenv("RABBIT_YOUTUBE_QA_USER_ID", "")
     channel = os.getenv("RABBIT_YOUTUBE_QA_CHANNEL", "")
     profile = os.getenv("RABBIT_YOUTUBE_QA_PROFILE", "")
-    key = os.getenv("RABBIT_YOUTUBE_QA_PROVIDER_KEY", "")
     try:
         valid_uid = str(uuid.UUID(uid)) == uid and uuid.UUID(uid).int != 0
         verified = datetime.fromisoformat(user["email_confirmed_at"].replace("Z", "+00:00"))
@@ -39,10 +38,9 @@ def qa_access(user):
             and user.get("is_anonymous") is False and verified.tzinfo is not None
             and verified <= datetime.now(timezone.utc)
             and re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel)
-            and re.fullmatch(r"rabbit-qa-private-[A-Za-z0-9_-]{1,80}", profile)
-            and 8 <= len(key) <= 2048 and all(33 <= ord(c) <= 126 for c in key)):
+            and re.fullmatch(r"rabbit-qa-private-[A-Za-z0-9_-]{1,80}", profile)):
         return None
-    return profile, channel, key
+    return profile, channel
 
 
 def available(data):
@@ -91,7 +89,19 @@ def qa_connect(authorization:str|None=Header(default=None)):
     qa = qa_access(user)
     if not qa:
         raise HTTPException(404,"Teste privado indisponível")
-    profile, channel, key = qa
+    profile, channel = qa
+    key = os.getenv("RABBIT_YOUTUBE_QA_PROVIDER_KEY", "")
+    if not key:
+        source = os.getenv("RABBIT_ADMIN_OWNER_USER_ID", "")
+        try:
+            source_valid = str(uuid.UUID(source)) == source and source != user["id"]
+        except ValueError:
+            source_valid = False
+        if source_valid:
+            key = service("/rest/v1/rpc/studio_private_youtube_source_key",
+                          payload={"p_owner":source},method="POST")
+    if not isinstance(key,str) or not 8 <= len(key) <= 2048 or any(not 33 <= ord(c) <= 126 for c in key):
+        raise HTTPException(503,"Conexão de teste indisponível.")
     matches = [p for p in available(Key(key=key)) if p["profile"] == profile]
     if len(matches) != 1 or matches[0]["accounts"].get("youtube") != channel:
         raise HTTPException(409,"O perfil não está ligado ao canal autorizado.")
@@ -181,7 +191,7 @@ def private_pilot(data:PrivatePilot,authorization:str|None=Header(default=None))
     user=checked_pilot_owner(authorization)
     qa = qa_access(user)
     if qa:
-        profile, channel, _ = qa
+        profile, channel = qa
         expected = uuid.uuid5(uuid.UUID(user["id"]),"rabbit-social-test-output-v1")
         rows = service("/rest/v1/studio_social_connections", {"select":"id,profile,networks,accounts","user_id":"eq."+user["id"]})
         if (data.mode != "youtube_private" or data.account != channel or data.output_id != expected or len(rows) != 1
