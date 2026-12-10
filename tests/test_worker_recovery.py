@@ -63,6 +63,31 @@ class WorkerRecoveryTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in mocks.table.call_args_list], ["projects"])
         editorial.select_contextual_clips.assert_called_once_with([], 200, 2, 80, use_gpt=True)
 
+    def test_ten_cuts_commit_once_with_sequential_paths_and_progress(self):
+        from worker import editorial as real_editorial
+        editorial = self.fixture_editorial()
+        editorial.select_contextual_clips = real_editorial.select_contextual_clips
+        def transcribe(path, model, *, duration, on_progress):
+            for fraction in (0.01, 0.1, 0.11, 0.5, 1):
+                on_progress(fraction)
+            self.assertEqual(duration, 1200)
+            return [{"start": 120*i, "end": 120*i+80, "text": "Uma passagem completa."}
+                    for i in range(10)]
+        editorial.transcribe.side_effect = transcribe
+        with self.external_boundaries(editorial, [b"ok"] * 10) as mocks, \
+                patch.object(runner, "duration", return_value=1200), \
+                patch.dict(os.environ, {"RABBIT_GPT_ENABLED": "0"}):
+            runner.process(JOB | {"requested_clips": 10})
+        self.assertEqual(mocks.request.call_count, 10)
+        self.assertEqual([c.args[0] for c in mocks.rpc.call_args_list],
+                         ["reserve_job_minutes", "complete_editorial_job"])
+        outputs = mocks.rpc.call_args.args[1]["p_outputs"]
+        self.assertEqual([c["storage_path"] for c in outputs],
+                         [f"testuser/project/job/cut_{i}.mp4" for i in range(1, 11)])
+        updates = [c.args[2]["progress"] for c in mocks.update.call_args_list if "progress" in c.args[2]]
+        self.assertEqual(updates[:6], [15, 16, 17, 24, 34, 35])
+        self.assertEqual(updates[-1], 95)
+
     @staticmethod
     def fixture_editorial():
         return SimpleNamespace(
@@ -89,7 +114,8 @@ class WorkerRecoveryTests(unittest.TestCase):
                     "rpc": {"side_effect": [{"status": "reserved"}, {"status": "completed"}]},
                 }.items():
                     stack.enter_context(patch.object(runner, name, **spec))
-                yield SimpleNamespace(rpc=runner.rpc, table=runner.table)
+                yield SimpleNamespace(rpc=runner.rpc, table=runner.table,
+                                      request=runner.request, update=runner.update)
 
         return run()
 
