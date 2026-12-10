@@ -177,7 +177,15 @@ def process(job):
             segments=saved_plan["transcript"]
         else:
             with timed_stage("transcription"):
-                segments=transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"))
+                last_progress=15
+                def report_transcription_progress(fraction):
+                    nonlocal last_progress
+                    progress=min(34,15+int(fraction*19))
+                    if progress > last_progress:
+                        update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":progress})
+                        last_progress=progress
+                segments=transcribe(source_file,os.getenv("RABBIT_WHISPER_MODEL","base"),
+                                    duration=length,on_progress=report_transcription_progress)
         update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":35})
         if settings:
             from . import studio
@@ -225,6 +233,7 @@ def process(job):
             if out.stat().st_size > MAX_OUTPUT_BYTES:
                 raise EditFailure("limit")
             request("/storage/v1/object/"+BUCKET_OUT+"/"+quote(path,safe="/"),out.read_bytes(),"POST","video/mp4")
+            out.unlink()  # A successful private upload no longer needs local disk space.
             outputs.append({"storage_path":path,"duration_seconds":round(clip["end"]-clip["start"],3),**report})
             update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":int(40+55*(i+1)/len(selected))})
         result=rpc("complete_editorial_job",{"p_job_id":jid,"p_outputs":outputs})

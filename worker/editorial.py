@@ -14,7 +14,7 @@ import os
 import re
 import subprocess
 from functools import lru_cache
-from itertools import chain
+from itertools import chain, islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from .framing import face_positions, write_camera
@@ -49,23 +49,89 @@ def _whisper_model(model_name: str):
                         cpu_threads=max(1, min(os.cpu_count() or 2, 4)))
 
 
-def transcribe(source: Path, model_name: str = "base"):
-    """Keep transcription options identical between cold and warm jobs."""
-    model = _whisper_model(model_name)
-    segments, info = model.transcribe(str(source), beam_size=3,
-                                     vad_filter=True, word_timestamps=True, language="pt")
-    output = []
+_WHISPER_BLOCK_SECONDS = 120
+_WHISPER_OVERLAP_SECONDS = 8
+_WHISPER_SAMPLE_RATE = 16_000
+_MAX_TRANSCRIPT_SEGMENTS = 5000
+
+
+def _read_audio_window(source, start, stop):
+    """Decode only the first audio stream into a bounded 16 kHz memory buffer."""
+    import numpy as np
+
+    audio = subprocess.run(
+        ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
+         "-ss", str(start), "-i", str(source), "-t", str(stop - start),
+         "-map", "0:a:0", "-vn", "-ac", "1", "-ar", str(_WHISPER_SAMPLE_RATE),
+         "-af", "aresample=async=1:first_pts=0", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=True,
+    ).stdout
+    samples = np.frombuffer(audio, dtype="<i2").astype(np.float32)
+    samples *= 1.0 / 32768.0
+    return samples
+
+
+def _whisper_segments(model, audio, *, offset=0, limit=math.inf, min_start=0,
+                      max_start=math.inf, previous_end=0):
+    """Convert local timings to source timings without duplicate boundary words."""
+    segments, _ = model.transcribe(audio, beam_size=3, vad_filter=True,
+                                   word_timestamps=True, language="pt")
     for seg in segments:
-        if math.isfinite(seg.start) and math.isfinite(seg.end) and seg.end > seg.start:
-            clean = str(seg.text).strip()
-            if clean:
-                output.append({"start":round(float(seg.start), 3),
-                               "end":round(float(seg.end), 3),
-                               "text":clean[:900], "words":[
-                                   {"start":w.start,"end":w.end,"text":w.word.strip()}
-                                   for w in (getattr(seg,"words",None) or []) if w.end>w.start]})
-        if len(output) >= 5000:
-            break
+        start = round(float(seg.start) + offset, 3)
+        end = min(round(float(seg.end) + offset, 3), limit)
+        if not (math.isfinite(start) and math.isfinite(end) and min_start <= start < max_start and end > start):
+            continue
+        text = str(seg.text).strip()
+        if not text:
+            continue
+        words = []
+        for word in getattr(seg, "words", None) or ():
+            w_start = max(start, round(float(word.start) + offset, 3))
+            w_end = min(end, round(float(word.end) + offset, 3))
+            w_text = word.word.strip()
+            if w_end > w_start and w_text:
+                words.append({"start": w_start, "end": w_end, "text": w_text})
+        # The same phrase can receive slightly different timestamps in the
+        # adjacent window. Keep only the not-yet-owned suffix, if any.
+        if start < previous_end:
+            words = [word for word in words if word["start"] >= previous_end]
+            if not words:
+                continue
+            start = words[0]["start"]
+            text = " ".join(word["text"] for word in words)
+        yield {"start": start, "end": end, "text": text[:900], "words": words}
+
+
+def transcribe(source: Path, model_name: str = "base", *, duration=None, on_progress=None):
+    """Transcribe local audio in bounded windows without losing source timings."""
+    model = _whisper_model(model_name)
+    if duration is None:
+        # Kept for direct, non-worker callers; the worker supplies its validated
+        # ffprobe duration and always uses the bounded decode path below.
+        output = list(islice(_whisper_segments(model, str(source)), _MAX_TRANSCRIPT_SEGMENTS))
+    else:
+        output = []
+        source_limit = round(duration, 3)
+        for core_start in range(0, math.ceil(duration), _WHISPER_BLOCK_SECONDS):
+            core_end = min(duration, core_start + _WHISPER_BLOCK_SECONDS)
+            window_start = max(0, core_start - _WHISPER_OVERLAP_SECONDS)
+            window_end = min(duration, core_end + _WHISPER_OVERLAP_SECONDS)
+            audio = _read_audio_window(source, window_start, window_end)
+            if audio.size:
+                segments = _whisper_segments(
+                    model, audio, offset=window_start, limit=source_limit,
+                    min_start=core_start, max_start=core_end,
+                    previous_end=output[-1]["end"] if output else 0,
+                )
+                output.extend(islice(segments, _MAX_TRANSCRIPT_SEGMENTS - len(output)))
+                # Release generator references to the prior feature matrix
+                # before decoding the next audio window.
+                segments.close()
+            del audio
+            if on_progress is not None:
+                on_progress(core_end / duration)
+            if len(output) >= _MAX_TRANSCRIPT_SEGMENTS:
+                break
     if not output:
         raise RuntimeError("Whisper não encontrou falas utilizáveis neste vídeo")
     return output
