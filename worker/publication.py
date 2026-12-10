@@ -33,8 +33,13 @@ def deliver_pilot(job,sign):
         return "submitted"
     if job["status"]!="queued":return "unconfirmed"
     profiles=provider.profiles(job["key"])
-    account=next((p["accounts"].get(job["network"]) for p in profiles if p["profile"]==job["profile"]),None)
-    if not account or account!=job["account"]:return "cancelled"
+    if job.get("managed_qa") is True:
+        matching=[p for p in profiles if p["profile"]==job["profile"]]
+        if len(matching)!=1 or not provider.youtube_target_matches(job["key"],job["profile"],job["account"],matching[0]):
+            return "cancelled"
+    else:
+        account=next((p["accounts"].get(job["network"]) for p in profiles if p["profile"]==job["profile"]),None)
+        if not account or account!=job["account"]:return "cancelled"
     result=provider.submit(job,sign(job["path"]))
     if result.get("request_id")!=job["id"] or result.get("success") is False:return "unconfirmed"
     return "submitted"
@@ -49,7 +54,7 @@ def deliver(job,sign):
               or not str(job.get("path","")).startswith(os.getenv("RABBIT_YOUTUBE_QA_USER_ID","disabled") + "/")
               or not str(job.get("path","")).endswith("/rabbit-test-v1.mp4")):
             return "cancelled" if job["status"]=="queued" else "unconfirmed"
-        job={**job,"profile":upstream}
+        job={**job,"profile":upstream,"managed_qa":True}
     if job.get("delivery_mode","legacy")!="legacy":
         return deliver_pilot(job,sign)
     if job["status"] in ("sending","submitted"):

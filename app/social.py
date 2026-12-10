@@ -105,7 +105,11 @@ def qa_connect(authorization:str|None=Header(default=None)):
     if not isinstance(key,str) or not 8 <= len(key) <= 2048 or any(not 33 <= ord(c) <= 126 for c in key):
         raise HTTPException(503,"Conexão de teste indisponível.")
     matches = [p for p in available(Key(key=key)) if p["profile"] == upstream]
-    if len(matches) != 1 or matches[0]["accounts"].get("youtube") != channel:
+    try:
+        verified = len(matches) == 1 and social_provider.youtube_target_matches(key, upstream, channel, matches[0])
+    except (HTTPError,URLError,TimeoutError,ValueError,TypeError,AttributeError):
+        raise HTTPException(409,"O Upload-Post não confirmou os dados do canal. Nada foi enviado.") from None
+    if not verified:
         raise HTTPException(409,"O perfil não está ligado ao canal autorizado.")
     rows = service("/rest/v1/studio_social_connections", {"select":"id,profile,networks,accounts","user_id":"eq."+user["id"]})
     if rows:

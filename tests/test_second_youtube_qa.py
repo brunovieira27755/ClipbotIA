@@ -64,3 +64,12 @@ class GuestPilotTest(unittest.TestCase):
             self.assertEqual(publication.deliver(job,sign),"submitted")
             self.assertEqual(wire.call_args.args[2]["user"],upstream)
             self.assertEqual(wire.call_args.args[2]["privacyStatus"],"private")
+
+    def test_profile_handle_is_not_identity_proof_without_native_match(self):
+        snap={"accounts":{"youtube":"@qa_example"},"labels":{"youtube":"@qa_example"}}
+        for channel_id,handle,want in [(cid,"@QA_example",True),("UC"+"B"*22,"@qa_example",False),(cid,"@wrong",False)]:
+            with patch.object(social_provider,"call",return_value={
+                "success":True,"channel":{"id":channel_id,"snippet":{"customUrl":handle}},
+            }) as wire:
+                self.assertEqual(social_provider.youtube_target_matches("mock",upstream,cid,snap),want)
+                self.assertEqual(wire.call_args.args[1],"/uploadposts/youtube/channel?user="+upstream)
