@@ -41,6 +41,13 @@ def deliver_pilot(job,sign):
 
 
 def deliver(job,sign):
+    if str(job.get("profile") or "").startswith("rabbit-qa-private-"):
+        if (job.get("delivery_mode") != "youtube_private" or job.get("network") != "youtube"
+              or job.get("profile") != os.getenv("RABBIT_YOUTUBE_QA_PROFILE")
+              or job.get("account") != os.getenv("RABBIT_YOUTUBE_QA_CHANNEL")
+              or not str(job.get("path","")).startswith(os.getenv("RABBIT_YOUTUBE_QA_USER_ID","disabled") + "/")
+              or not str(job.get("path","")).endswith("/rabbit-test-v1.mp4")):
+            return "cancelled" if job["status"]=="queued" else "unconfirmed"
     if job.get("delivery_mode","legacy")!="legacy":
         return deliver_pilot(job,sign)
     if job["status"] in ("sending","submitted"):
