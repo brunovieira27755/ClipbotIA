@@ -53,8 +53,12 @@ class AsaasProductionGates(unittest.TestCase):
         self.assertFalse(config["asaas_sandbox_enabled"])
         with patch.object(main, "verified_user", return_value=({"id": USER}, "test")):
             for route, expected in (
-                ("/api/checkout/create", 503),
-                ("/api/abacatepay/checkout", 503),
+                ("/api/checkout/create", 404),
+                ("/api/checkout/verify", 404),
+                ("/api/checkout/webhook", 404),
+                ("/api/abacatepay/checkout", 404),
+                ("/api/abacatepay/webhook", 404),
+                ("/api/asaas/production/checkout", 503),
                 ("/api/asaas/sandbox/checkout", 404),
                 ("/api/asaas/sandbox/webhook", 404),
                 ("/api/asaas/checkout", 404),
@@ -71,9 +75,17 @@ class AsaasProductionGates(unittest.TestCase):
             config = response.json()
             self.assertFalse(config["sales_enabled"])
             self.assertTrue(config["asaas_sandbox_enabled"])
-            self.assertEqual(config["billing_mode"], "abacatepay_sandbox")
+            self.assertEqual(config["billing_mode"], "asaas_public_subscription")
             self.assertNotIn(TOKEN, response.text)
             self.assertNotIn(QA_ENV["ASAAS_SANDBOX_API_KEY"], response.text)
+
+    def test_old_flags_never_restore_legacy_checkouts(self):
+        with patch.dict(os.environ, {"RABBIT_ABACATEPAY_MODE": "live", "RABBIT_SALES_ENABLED": "1"}):
+            data = self.http.get("/api/config").json()
+            self.assertFalse(data["sales_enabled"])
+            self.assertEqual(data["billing_mode"], "asaas_public_subscription")
+            self.assertEqual(self.http.post("/api/abacatepay/checkout", json={"plan_code": "essencial"}).status_code, 404)
+            self.assertEqual(self.http.post("/api/checkout/create", json={"plan_code": "essencial"}).status_code, 404)
 
     def test_sandbox_gates_precede_provider_and_storage(self):
         with patch.dict(os.environ, QA_ENV):

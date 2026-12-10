@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 from fastapi import HTTPException
 from app import asaas_live as live, main
-from app.abacatepay import CheckoutPlan
+from app.checkout_models import CheckoutPlan
 
 
 ENV={"RABBIT_ASAAS_PUBLIC_CHECKOUT":"1","RABBIT_ASAAS_LIVE_RECONCILE":"1",

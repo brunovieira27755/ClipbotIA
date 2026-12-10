@@ -26,10 +26,10 @@ const Rabbit = (() => {
   function storedPaymentReturn(){
     try{
       const raw=sessionStorage.getItem(PAYMENT_RETURN_KEY)||"";
-      const match=/^(?:(pending|expired|cancelled):)?([0-9]+)$/.exec(raw);
+      const match=/^(pending|expired|cancelled):([0-9]+)$/.exec(raw);
       const started=Number(match?.[2]);
       const age=Date.now()-started;
-      if(started>0&&Number.isSafeInteger(started)&&age>=0&&age<=PAYMENT_RETURN_TTL_MS)return match[1]||"abacate";
+      if(started>0&&Number.isSafeInteger(started)&&age>=0&&age<=PAYMENT_RETURN_TTL_MS)return match[1];
       sessionStorage.removeItem(PAYMENT_RETURN_KEY);
     }catch(_){}
     return null;
@@ -37,10 +37,9 @@ const Rabbit = (() => {
   function rememberPaymentReturn(){
     const query=new URLSearchParams(location.search);
     const asaas=query.getAll("asaas_return"), abacate=query.getAll("abacate_return");
-    const state=asaas.length===1&&!abacate.length?ASAAS_RETURN_STATES.get(asaas[0])
-      :abacate.length===1&&!asaas.length&&abacate[0]==="1"?"abacate":null;
+    const state=asaas.length===1&&!abacate.length?ASAAS_RETURN_STATES.get(asaas[0]):null;
     if(!state)return null;
-    try{sessionStorage.setItem(PAYMENT_RETURN_KEY,(state==="abacate"?"":state+":")+Date.now());}catch(_){}
+    try{sessionStorage.setItem(PAYMENT_RETURN_KEY,state+":"+Date.now());}catch(_){}
     history.replaceState({},"","/dashboard");
     return state;
   }
@@ -48,7 +47,6 @@ const Rabbit = (() => {
     const current=active
       ?"Sua conta tem acesso ao Studio. Esta tela não é um comprovante de uma nova compra."
       :"O retorno do checkout não confirma o pagamento. Assim que a assinatura estiver ativa nesta conta, o Studio será liberado. Se acabou de pagar, aguarde e atualize o painel, sem pagar novamente.";
-    if(state==="abacate")return current;
     if(state==="expired")return "Você voltou de uma sessão do Asaas sinalizada como expirada. "+current;
     if(state==="cancelled")return "Você voltou de uma sessão do Asaas sinalizada como cancelada. Isso não é cancelamento de uma assinatura ativa. "+current;
     return "Você voltou do Asaas. "+current;
@@ -87,11 +85,9 @@ const Rabbit = (() => {
   function checkoutFlow(){
     if(!config)return null;
     const query=new URLSearchParams(location.search);
-    if(query.get("asaas_test")==="1")return config.asaas_sandbox_enabled===true?"asaas-test":null;
-    if(query.get("abacate_test")==="1")return config.billing_mode==="abacatepay_sandbox"?"abacate-test":null;
-    if(config.sales_enabled!==true)return null;
-    if(config.billing_mode==="asaas_public_subscription")return "asaas-live";
-    return config.billing_mode==="abacatepay_subscription"?"abacate-live":null;
+    if(query.has("abacate_test"))return null;
+    if(query.has("asaas_test"))return query.getAll("asaas_test").length===1&&query.get("asaas_test")==="1"&&config.asaas_sandbox_enabled===true?"asaas-test":null;
+    return config.sales_enabled===true&&config.billing_mode==="asaas_public_subscription"?"asaas-live":null;
   }
   async function gotoCheckout(code, trigger){
     if(!PLANS.some(p=>p.code===code))return;
@@ -123,15 +119,6 @@ const Rabbit = (() => {
         const result=await request("/api/asaas/sandbox/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:code})});
         const target=new URL(result.checkout_url);
         if(result.sandbox!==true||target.origin!=="https://sandbox.asaas.com"||!/^\/000\/checkoutSession\/show\/[A-Za-z0-9_-]{8,120}$/.test(target.pathname)||target.search||target.hash||target.username||target.password)throw Error("Destino de checkout de teste inválido");
-        location.assign(target.href);
-      }catch(err){alert(err.message)}
-      return;
-    }
-    if(flow==="abacate-live"||flow==="abacate-test"){
-      try{
-        const result=await request("/api/abacatepay/checkout",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:code})});
-        const target=new URL(result.checkout_url);
-        if(result.sandbox!==(flow==="abacate-test")||target.origin!=="https://app.abacatepay.com"||!/^\/pay\/bill_[A-Za-z0-9_-]{6,140}$/.test(target.pathname)||target.search||target.hash||target.username||target.password)throw Error("Destino de checkout inválido");
         location.assign(target.href);
       }catch(err){alert(err.message)}
       return;
@@ -392,7 +379,7 @@ const Rabbit = (() => {
     await Promise.all([
       (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
       (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)readUploadLimits(await r.json())}catch(_){}})(),
-      initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=["abacate-live","asaas-live"].includes(checkoutFlow());}).catch(()=>{}),
+      initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";}).catch(()=>{}),
     ]);
     const uploadNote=el("upload-note");
     if(uploadNote)uploadNote.textContent="Prévia do editor com vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
@@ -401,16 +388,6 @@ const Rabbit = (() => {
     if(focusedPlan)document.querySelector('[data-plan-code="'+focusedPlan+'"]')?.focus();
   }
   const dateStr=x=>{if(!x)return"—";const d=new Date(x);return Number.isNaN(d.valueOf())?"—":d.toLocaleDateString("pt-BR")};
-  async function verifyReturnFromCheckout(){
-    const q=new URLSearchParams(location.search);
-    const order_nsu=q.get("order_nsu"),transaction_nsu=q.get("transaction_nsu"),slug=q.get("slug");
-    if(!order_nsu||!transaction_nsu||!slug)return;
-    history.replaceState({},"",location.pathname);
-    try{
-      const result=await request("/api/checkout/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({order_nsu,transaction_nsu,slug})});
-      if(el("payment-return")){el("payment-return").hidden=false;el("payment-return").textContent=result.status==="paid"?"Pagamento verificado pela InfinitePay. Atualize seu saldo.":"Pagamento ainda não confirmado. Nenhum crédito liberado."}
-    }catch(err){if(el("payment-return")){el("payment-return").hidden=false;el("payment-return").textContent="Pagamento não confirmado: "+err.message}}
-  }
   function showAsaasPilot(offer){
     const box=el("asaas-pilot"), button=el("asaas-pilot-open"), status=el("asaas-pilot-status");
     if(!box||!button||!status)return;
@@ -485,14 +462,11 @@ const Rabbit = (() => {
     const login=()=>location.replace(returned?"/?auth=login":"/");
     token=getSaved();
     if(!token?.access_token){login();return}
-    if(returned&&returned!=="abacate"&&el("dashboard-plan-link"))el("dashboard-plan-link").hidden=true;
-    let showLegacy=false;
+    if(returned&&el("dashboard-plan-link"))el("dashboard-plan-link").hidden=true;
     const logout=el("logout");if(logout)logout.onclick=signOut;
     const refresh=el("refresh-dashboard");if(refresh)refresh.onclick=()=>location.reload();
     try{
       await initConfig();
-      showLegacy=config.billing_mode==="infinitepay_recurring_manual_reconciliation";
-      if(!returned)await verifyReturnFromCheckout();
       const me=await request("/api/me",{cache:"no-store"});
       showAsaasPilot(!returned&&me.subscription_active===false?me.asaas_pilot:null);
       const notice=el("payment-return");
@@ -500,7 +474,6 @@ const Rabbit = (() => {
         notice.hidden=false;
         notice.textContent=paymentReturnMessage(returned,me.subscription_active===true);
       }
-      for(const id of ["legacy-claim-nav","solicitacoes","legacy-claim-history"])if(el(id))el(id).hidden=!showLegacy;
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
       if(el("account-plan"))el("account-plan").textContent=me.owner_preview===true?"Cortesia":PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem assinatura";
       if(el("admin-navigation"))el("admin-navigation").hidden=me.admin_access!==true;
@@ -520,17 +493,7 @@ const Rabbit = (() => {
           :"Seu plano está ativo, mas o editor está temporariamente indisponível. Tente novamente mais tarde.";
       }
       void loadDashboardProjects(me.subscription_active===true);
-      const claims=showLegacy?await request("/api/payment-claims").catch(()=>null):null;
-      const root=el("claim-list");if(root&&showLegacy){root.replaceChildren();if(!claims)root.textContent="Não foi possível consultar o histórico.";else if(!claims.claims?.length)root.textContent="Nenhuma solicitação enviada.";else for(const c of claims.claims){const line=document.createElement("div");line.className="list-item";line.textContent=(c.plan_code==="studio"?"PRO":c.plan_code.toUpperCase())+" · "+(c.status==="pending"?"Em conferência":c.status==="approved"?"Aprovado":"Rejeitado")+" · "+dateStr(c.created_at);root.append(line)}}
     }catch(err){if(returned&&(err.status===401||!token?.access_token)){save(null);login();return}if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}if(el("dashboard-projects"))el("dashboard-projects").textContent="Atualize o painel para consultar os seus projetos.";if(el("upload-state"))el("upload-state").textContent="Atualize o painel para verificar o acesso ao editor."}
-    const form=el("claim-form");
-    if(form&&showLegacy)form.onsubmit=async(e)=>{
-      e.preventDefault();const b=el("claim-submit");b.disabled=true;
-      try{
-        const result=await request("/api/payment-claims",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan_code:el("claim-plan").value,reference:el("claim-ref").value.trim()})});
-        feedback("claim-message",result.message,"good");el("claim-ref").value="";setTimeout(()=>location.reload(),900);
-      }catch(err){feedback("claim-message",err.message,"error")}finally{b.disabled=false}
-    };
   }
 
   async function initStudio(){

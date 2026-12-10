@@ -3,7 +3,7 @@ const assert=require("node:assert/strict");
 const {readFileSync}=require("node:fs");
 const {runInNewContext}=require("node:vm");
 const source=readFileSync("static/app.js","utf8");
-const cfg={billing_mode:"abacatepay_subscription",supabase_url:"https://example.invalid",supabase_publishable_key:"fixture"};
+const cfg={billing_mode:"asaas_public_subscription",supabase_url:"https://example.invalid",supabase_publishable_key:"fixture"};
 const auth='{"access_token":"fixture"}';
 const keep="rabbit_subscription_return";
 const route="/dashboard";
@@ -37,11 +37,11 @@ async function run(fn,params={}){
 }
 test("fresh payment return opens the login prompt with an allowlisted tab-local intent",async()=>{
  const s=store();
- const page=await run("initDashboard",{saved:s,search:"?abacate_return=1&next=https://example.invalid"});
+ const page=await run("initDashboard",{saved:s,search:"?asaas_return=1&next=https://example.invalid"});
  assert.deepEqual(page.nav,["/?auth=login"]);
  assert.deepEqual(page.replaced,["/dashboard"]);
  assert.deepEqual(page.calls,[]);
- assert.ok(Number(s.get(keep))>0);
+ assert.ok(Number(s.get(keep).split(":")[1])>0);
  const landing=await run("initLanding",{saved:s,pathname:"/",search:"?auth=login"});
  assert.equal(landing.dom["login-card"].open,true);
  await landing.dom["auth-form"].onsubmit({preventDefault(){}});
@@ -53,7 +53,7 @@ test("fresh payment return opens the login prompt with an allowlisted tab-local 
  assert.deepEqual(after.calls,[["/api/config","GET"],["/api/me","GET"]]);
 });
 test("Google callback and the server entitlement stay separate from the return marker",async()=>{
- const s=store({[keep]:String(Date.now()),rabbit_oauth_verifier:"fixture",rabbit_oauth_started:String(Date.now())});
+ const s=store({[keep]:"pending:"+Date.now(),rabbit_oauth_verifier:"fixture",rabbit_oauth_started:String(Date.now())});
  const google=await run("finishGoogleOAuth",{saved:s,search:"?code=fixture",pathname:"/auth/callback"});
  assert.deepEqual(google.nav,["/dashboard"]);
  const first=await run("initDashboard",{saved:s,active:false});
@@ -61,12 +61,12 @@ test("Google callback and the server entitlement stay separate from the return m
  const refresh=await run("initDashboard",{saved:s,active:true});
  assert.equal(refresh.dom["studio-entry"].hidden,false);
  assert.match(refresh.dom["payment-return"].textContent,/não é um comprovante/);
- assert.equal(refresh.dom["solicitacoes"].hidden,true);
+ assert.equal(refresh.dom["solicitacoes"],undefined);
  assert.ok(!refresh.calls.some(([url])=>url.includes("payment-claims")));
 });
 test("existing, expired, ordinary and stale sessions have safe distinct outcomes",async()=>{
  const s=store({rabbit_session:auth});
- const checkout=await run("initDashboard",{saved:s,search:"?abacate_return=1",code:401});
+ const checkout=await run("initDashboard",{saved:s,search:"?asaas_return=1",code:401});
  assert.deepEqual(checkout.nav,["/?auth=login"]);
  assert.equal(s.has("rabbit_session"),false);
  const stale=await run("initDashboard",{saved:store({[keep]:String(Date.now()-1000000),rabbit_session:auth})});
@@ -75,8 +75,8 @@ test("existing, expired, ordinary and stale sessions have safe distinct outcomes
  assert.deepEqual(normal.nav,[]);
  assert.equal(normal.dom["payment-return"].hidden,true);
  const legacy=await run("initDashboard",{saved:store({rabbit_session:auth}),mode:"infinitepay_recurring_manual_reconciliation"});
- assert.equal(legacy.dom["solicitacoes"].hidden,false);
- assert.ok(legacy.calls.some(([url])=>url==="/api/payment-claims"));
+ assert.equal(legacy.dom["solicitacoes"],undefined);
+ assert.ok(!legacy.calls.some(([url])=>url==="/api/payment-claims"));
 });
 
 
@@ -134,7 +134,7 @@ test("an Asaas hint cannot revoke existing access or approve a payment",async()=
  assert.equal(unavailable.dom["studio-entry"].hidden,true);
 });
 test("unrecognized, duplicate and expired Asaas hints are ignored",async()=>{
- for(const search of ["?asaas_return=paid","?asaas_return=__proto__","?asaas_return=1&asaas_return=expired","?asaas_return=1&abacate_return=1"]){
+ for(const search of ["?asaas_return=paid","?asaas_return=__proto__","?asaas_return=1&asaas_return=expired","?asaas_return=1&abacate_return=1","?abacate_return=1","?order_nsu=abc&transaction_nsu=def&slug=ghi"]){
   const page=await run("initDashboard",{search});
   assert.deepEqual(page.nav,["/"]);
   assert.deepEqual(page.replaced,[]);
