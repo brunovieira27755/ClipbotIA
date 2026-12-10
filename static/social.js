@@ -25,6 +25,10 @@ const ClipSocial=(()=>{
     el("disconnect-social").hidden=!saved;
     const fixture=el("social-private-fixture");
     if(fixture)fixture.hidden=!privatePilot;
+    const managed=result.managed_youtube_pilot===true, managedButton=el("social-qa-connect");
+    if(managedButton)managedButton.hidden=!managed||Boolean(saved);
+    const custom=el("social-connection-custom");
+    if(custom)custom.hidden=managed;
   }
   async function queue(){
     clearTimeout(timer);
@@ -78,6 +82,12 @@ const ClipSocial=(()=>{
         await Rabbit.refreshStudio();
         message("Corte de teste em Cortes disponíveis. Nenhuma rede recebeu o vídeo.");
       }catch(e){message(e.message)}finally{fixture.disabled=false;}
+    };
+    const managedButton=el("social-qa-connect");
+    if(managedButton)managedButton.onclick=async()=>{
+      managedButton.disabled=true;
+      try{await send("private-pilot/youtube-connection",{method:"POST"});await refresh();message("Canal vinculado para o teste privado.")}
+      catch(e){message(e.message)}finally{managedButton.disabled=false}
     };
     el("social-refresh").onclick=()=>queue().catch(e=>message(e.message));
     window.addEventListener("pagehide",()=>clearTimeout(timer),{once:true});

@@ -1,4 +1,4 @@
-import json,os,uuid
+import json,os,re,uuid
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request,build_opener
@@ -20,6 +20,31 @@ class Connection(Key):
     profile:str=Field(min_length=1,max_length=120)
     networks:list[Literal["youtube","instagram","tiktok"]]=Field(min_length=1,max_length=3)
 
+QA_PROFILE_PREFIX = "rabbit-qa-private-"
+
+
+def qa_access(user):
+    if os.getenv("RABBIT_PRIVATE_SOCIAL_PILOT") != "1":
+        return None
+    uid = os.getenv("RABBIT_YOUTUBE_QA_USER_ID", "")
+    channel = os.getenv("RABBIT_YOUTUBE_QA_CHANNEL", "")
+    profile = os.getenv("RABBIT_YOUTUBE_QA_PROFILE", "")
+    upstream = os.getenv("RABBIT_YOUTUBE_QA_PROVIDER_PROFILE", "")
+    try:
+        valid_uid = str(uuid.UUID(uid)) == uid and uuid.UUID(uid).int != 0
+        verified = datetime.fromisoformat(user["email_confirmed_at"].replace("Z", "+00:00"))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not (valid_uid and user.get("id") == uid and user.get("role") == "authenticated"
+            and user.get("is_anonymous") is False and verified.tzinfo is not None
+            and verified <= datetime.now(timezone.utc)
+            and re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel)
+            and re.fullmatch(r"rabbit-qa-private-[A-Za-z0-9_-]{1,80}", profile)
+            and re.fullmatch(r"[A-Za-z0-9_@-]{1,120}", upstream)):
+        return None
+    return profile, channel, upstream
+
+
 def available(data):
     key=data.key.get_secret_value().strip()
     if any(ord(c)<33 or ord(c)>126 for c in key):raise HTTPException(422,"Chave inválida")
@@ -35,6 +60,8 @@ def profiles(data:Key,authorization:str|None=Header(default=None)):
 @router.put("/connection")
 def connect(data:Connection,authorization:str|None=Header(default=None)):
     user,_=customer(authorization)
+    if qa_access(user) or data.profile.startswith(QA_PROFILE_PREFIX):
+        raise HTTPException(403,"Use a conexão gerenciada do piloto.")
     profiles=available(data)
     match=next((p for p in profiles if p["profile"]==data.profile),{})
     accounts=match.get("accounts",{})
@@ -49,7 +76,50 @@ def connect(data:Connection,authorization:str|None=Header(default=None)):
 def connection(authorization:str|None=Header(default=None)):
     user,_=customer(authorization)
     rows=service("/rest/v1/studio_social_connections",{"select":"id,profile,networks,accounts","user_id":"eq."+user["id"]})
-    return {"connection":rows[0] if rows else None,"private_pilot":is_owner(user) and os.getenv("RABBIT_PRIVATE_SOCIAL_PILOT")=="1"}
+    qa = qa_access(user)
+    saved = rows[0] if rows else None
+    if qa and (not saved or saved["profile"] != qa[0] or saved["networks"] != ["youtube"]
+               or saved["accounts"].get("youtube", {}).get("id") != qa[1]):
+        saved = None
+    return {"connection":saved,"private_pilot":bool(qa) or (is_owner(user) and os.getenv("RABBIT_PRIVATE_SOCIAL_PILOT")=="1"),
+            "managed_youtube_pilot":bool(qa)}
+
+
+@router.post("/private-pilot/youtube-connection")
+def qa_connect(authorization:str|None=Header(default=None)):
+    user,_ = customer(authorization)
+    qa = qa_access(user)
+    if not qa:
+        raise HTTPException(404,"Teste privado indisponível")
+    profile, channel, upstream = qa
+    key = os.getenv("RABBIT_YOUTUBE_QA_PROVIDER_KEY", "")
+    if not key:
+        source = os.getenv("RABBIT_ADMIN_OWNER_USER_ID", "")
+        try:
+            source_valid = str(uuid.UUID(source)) == source and source != user["id"]
+        except ValueError:
+            source_valid = False
+        if source_valid:
+            key = service("/rest/v1/rpc/studio_private_youtube_source_key",
+                          payload={"p_owner":source},method="POST")
+    if not isinstance(key,str) or not 8 <= len(key) <= 2048 or any(not 33 <= ord(c) <= 126 for c in key):
+        raise HTTPException(503,"Conexão de teste indisponível.")
+    matches = [p for p in available(Key(key=key)) if p["profile"] == upstream]
+    if len(matches) != 1 or matches[0]["accounts"].get("youtube") != channel:
+        raise HTTPException(409,"O perfil não está ligado ao canal autorizado.")
+    rows = service("/rest/v1/studio_social_connections", {"select":"id,profile,networks,accounts","user_id":"eq."+user["id"]})
+    if rows:
+        saved = rows[0]
+        if saved["profile"] == profile and saved["networks"] == ["youtube"] and saved["accounts"].get("youtube", {}).get("id") == channel:
+            return {"saved":True}
+        raise HTTPException(409,"Já existe uma conexão diferente nesta conta.")
+    saved = service("/rest/v1/rpc/studio_connect_private_youtube_qa",payload={
+        "p_user":user["id"],"p_profile":profile,"p_channel":channel,
+        "p_label":matches[0]["labels"].get("youtube") or channel,"p_key":key,
+    }, method="POST")
+    if not saved:
+        raise HTTPException(409,"Já existe uma conexão diferente nesta conta.")
+    return {"saved":True}
 
 @router.delete("/connection")
 def disconnect(authorization:str|None=Header(default=None)):
@@ -67,6 +137,8 @@ class Schedule(BaseModel):
 @router.post("/posts")
 def schedule(data:Schedule,authorization:str|None=Header(default=None)):
     user,_=customer(authorization)
+    if qa_access(user):
+        raise HTTPException(403,"Só é permitido um teste privado nesta conta.")
     if data.at and (data.at.tzinfo is None or not datetime.now(timezone.utc)-timedelta(minutes=1)<=data.at<=datetime.now(timezone.utc)+timedelta(days=365)):
         raise HTTPException(422,"Escolha uma data futura dentro de um ano.")
     count=service("/rest/v1/rpc/studio_schedule_post",payload={"p_user":user["id"],"p_output":str(data.output_id),
@@ -76,7 +148,7 @@ def schedule(data:Schedule,authorization:str|None=Header(default=None)):
 
 def checked_pilot_owner(authorization):
     user,_=customer(authorization)
-    if not is_owner(user) or os.getenv("RABBIT_PRIVATE_SOCIAL_PILOT")!="1":
+    if os.getenv("RABBIT_PRIVATE_SOCIAL_PILOT")!="1" or not (is_owner(user) or qa_access(user)):
         raise HTTPException(404,"Teste privado indisponível")
     return user
 
@@ -119,6 +191,15 @@ class PrivatePilot(BaseModel):
 @router.post("/private-pilot")
 def private_pilot(data:PrivatePilot,authorization:str|None=Header(default=None)):
     user=checked_pilot_owner(authorization)
+    qa = qa_access(user)
+    if qa:
+        profile, channel, upstream = qa
+        expected = uuid.uuid5(uuid.UUID(user["id"]),"rabbit-social-test-output-v1")
+        rows = service("/rest/v1/studio_social_connections", {"select":"id,profile,networks,accounts","user_id":"eq."+user["id"]})
+        if (data.mode != "youtube_private" or data.account != channel or data.output_id != expected or len(rows) != 1
+             or rows[0]["id"] != str(data.connection_id) or rows[0]["profile"] != profile or rows[0]["networks"] != ["youtube"]
+             or rows[0]["accounts"].get("youtube", {}).get("id") != channel):
+            raise HTTPException(409,"Este teste só permite o corte e o canal autorizados.")
     rows=service("/rest/v1/rpc/studio_schedule_private_test",payload={
         "p_user":user["id"],"p_output":str(data.output_id),"p_connection":str(data.connection_id),
         "p_mode":data.mode,"p_account":data.account,
