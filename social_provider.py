@@ -1,3 +1,4 @@
+import re
 """Upload-Post transport. Never log headers, response bodies or private media URLs."""
 import json
 import uuid
@@ -68,3 +69,28 @@ def submit(job,video_url):
     elif mode!="legacy":
         raise ValueError("Modo de teste incompatível com a rede")
     return call(job["key"],"/upload",fields,job["id"])
+
+
+def youtube_target_matches(key, profile, account, snapshot):
+    """Bind a provider profile's current YouTube connection to the approved channel."""
+    if not isinstance(account, str) or not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", account):
+        return False
+    listed = snapshot.get("accounts", {}).get("youtube")
+    if not isinstance(listed, str) or not listed:
+        return False
+    if re.fullmatch(r"UC[A-Za-z0-9_-]{22}", listed):
+        return listed == account
+    label = snapshot.get("labels", {}).get("youtube")
+    if not isinstance(label, str) or not re.fullmatch(r"@[A-Za-z0-9_.-]{3,30}", label):
+        return False
+    result = call(key, "/uploadposts/youtube/channel?" + urlencode({"user":profile}))
+    if not isinstance(result, dict) or result.get("success") is not True:
+        return False
+    channel = result.get("channel")
+    if not isinstance(channel, dict) or channel.get("id") != account:
+        return False
+    snippet = channel.get("snippet")
+    if not isinstance(snippet, dict):
+        return False
+    handle = snippet.get("customUrl")
+    return isinstance(handle, str) and handle.lstrip("@").casefold() == label[1:].casefold()
