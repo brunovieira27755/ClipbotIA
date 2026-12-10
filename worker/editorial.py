@@ -76,10 +76,12 @@ def _whisper_segments(model, audio, *, offset=0, limit=math.inf, min_start=0,
     """Convert local timings to source timings without duplicate boundary words."""
     segments, _ = model.transcribe(audio, beam_size=3, vad_filter=True,
                                    word_timestamps=True, language="pt")
+    owned_from = max(min_start, previous_end)
     for seg in segments:
         start = round(float(seg.start) + offset, 3)
         end = min(round(float(seg.end) + offset, 3), limit)
-        if not (math.isfinite(start) and math.isfinite(end) and min_start <= start < max_start and end > start):
+        if not (math.isfinite(start) and math.isfinite(end) and start < max_start
+                and end > max(start, owned_from)):
             continue
         text = str(seg.text).strip()
         if not text:
@@ -91,13 +93,14 @@ def _whisper_segments(model, audio, *, offset=0, limit=math.inf, min_start=0,
             w_text = word.word.strip()
             if w_end > w_start and w_text:
                 words.append({"start": w_start, "end": w_end, "text": w_text})
-        # The same phrase can receive slightly different timestamps in the
-        # adjacent window. Keep only the not-yet-owned suffix, if any.
-        if start < previous_end:
-            words = [word for word in words if word["start"] >= previous_end]
+        # A resegmented phrase may begin in the previous core yet still
+        # contain clearly timed words that window did not retain. Keep only
+        # words after both the core boundary and the last accepted segment.
+        if start < owned_from:
+            words = [word for word in words if word["start"] >= owned_from and word["start"] < max_start]
             if not words:
                 continue
-            start = words[0]["start"]
+            start, end = words[0]["start"], words[-1]["end"]
             text = " ".join(word["text"] for word in words)
         yield {"start": start, "end": end, "text": text[:900], "words": words}
 

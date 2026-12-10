@@ -22,9 +22,11 @@ class WindowedTranscriptionTests(TestCase):
         model = Mock()
         model.transcribe.side_effect = [
             (iter([phrase(118, 123, "Primeira frase.", (119, 120, "Primeira"), (120, 123, "frase."))]), None),
-            (iter([phrase(6, 11, "Primeira frase."),  # starts in the previous core
-                   phrase(9, 18, "frase. Próxima frase.", (9, 11, "frase."),
-                          (12, 14, "Próxima"), (14, 18, "frase.")),
+            (iter([phrase(6, 11, "Primeira frase."),  # duplicate has no new words
+                   # Whisper puts the next words in a segment strictly before
+                   # the current core boundary: retain only 124–130 s.
+                   phrase(6, 18, "Primeira frase. Próxima frase.", (6, 8, "Primeira"),
+                          (8, 11, "frase."), (12, 14, "Próxima"), (14, 18, "frase.")),
                    phrase(120, 123, "Outra ideia.")]), None),
             (iter([phrase(7, 11, "Outra ideia."), phrase(12, 15, "Final completo.")]), None),
         ]
