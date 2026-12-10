@@ -51,6 +51,13 @@ const Rabbit = (() => {
     if(state==="cancelled")return "Você voltou de uma sessão do Asaas sinalizada como cancelada. Isso não é cancelamento de uma assinatura ativa. "+current;
     return "Você voltou do Asaas. "+current;
   }
+  const STUDIO_UPLOAD="/studio#project-form";
+  const UPLOAD_LOGIN="/?auth=login&entry=studio-upload";
+  function isUploadLogin(){
+    const query=new URLSearchParams(location.search);
+    return query.get("auth")==="login"&&query.get("entry")==="studio-upload";
+  }
+  const postLoginPath=()=>isUploadLogin()?STUDIO_UPLOAD:"/dashboard";
   let config=null, token=null,mode="login";
   let authTrigger=null, authPending=false, authEpoch=0;
   function sessionFields(x){
@@ -160,6 +167,8 @@ const Rabbit = (() => {
     const challenge=base64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
     sessionStorage.setItem("rabbit_oauth_verifier",verifier);
     sessionStorage.setItem("rabbit_oauth_started",String(Date.now()));
+    if(isUploadLogin())sessionStorage.setItem("rabbit_oauth_studio_upload","1");
+    else sessionStorage.removeItem("rabbit_oauth_studio_upload");
     const url=new URL(config.supabase_url+"/auth/v1/authorize");
     url.searchParams.set("provider","google");
     url.searchParams.set("redirect_to",location.origin+"/auth/callback");
@@ -171,11 +180,16 @@ const Rabbit = (() => {
     const query=new URLSearchParams(location.search);
     const code=query.get("code"),error=query.get("error_description")||query.get("error");
     history.replaceState(null,"","/auth/callback");
-    if(error)throw Error("Google não autorizou o login: "+error);
     const verifier=sessionStorage.getItem("rabbit_oauth_verifier");
     const started=Number(sessionStorage.getItem("rabbit_oauth_started")||"0");
     sessionStorage.removeItem("rabbit_oauth_verifier");
     sessionStorage.removeItem("rabbit_oauth_started");
+    const upload=sessionStorage.getItem("rabbit_oauth_studio_upload")==="1";
+    sessionStorage.removeItem("rabbit_oauth_studio_upload");
+    if(error){
+      if(upload&&el("callback-login"))el("callback-login").href=UPLOAD_LOGIN;
+      throw Error("Google não autorizou o login: "+error);
+    }
     if(!code||!verifier||!started||Date.now()-started>5*60*1000){
       throw Error("Login Google expirou ou não foi iniciado nesta aba. Tente novamente.");
     }
@@ -191,7 +205,7 @@ const Rabbit = (() => {
     }
     if(!data.expires_at && data.expires_in)data.expires_at=Math.floor(Date.now()/1000)+data.expires_in;
     save(data);
-    location.replace("/dashboard");
+    location.replace(upload?STUDIO_UPLOAD:"/dashboard");
   }
   async function signIn(email,password,signup=false){
     if(!config)await initConfig();
@@ -307,7 +321,7 @@ const Rabbit = (() => {
           return;
         }
         const signedIn=await signIn(email.value.trim(),el("auth-password").value,submittedMode==="signup");
-        if(signedIn){location.assign("/dashboard");return;}
+        if(signedIn){location.assign(postLoginPath());return;}
         if(dialog.open && mode===submittedMode){
           setMode("login");
           email.focus();
@@ -360,6 +374,7 @@ const Rabbit = (() => {
   async function initLanding(){
     mountAuth();
     token=getSaved();
+    if(token?.access_token&&isUploadLogin()){location.replace(STUDIO_UPLOAD);return;}
     for(const [id,authMode] of [["header-login","login"],["hero-login","signup"]]){
       const button=el(id);
       if(!button)continue;
@@ -497,7 +512,7 @@ const Rabbit = (() => {
   }
 
   async function initStudio(){
-    token=getSaved();if(!token?.access_token){location.replace("/");return}
+    token=getSaved();if(!token?.access_token){location.replace(location.hash==="#project-form"?UPLOAD_LOGIN:"/");return}
     const status=el("studio-status"),list=el("studio-projects");
     try{
       await initConfig();
