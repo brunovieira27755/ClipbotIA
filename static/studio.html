@@ -1,6 +1,6 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css"><script src="/static/social.js?v=private-pilot-1" defer></script><script src="/static/studio.js?v=unique-exports-1" defer></script><script src="/static/app.js?v=clipbot-studio-pilot-1" defer></script><script src="/static/chat.js" defer></script></head>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=publication-upload-1"><script src="/static/social.js?v=private-pilot-1" defer></script><script src="/static/studio.js?v=unique-exports-1" defer></script><script src="/static/app.js?v=publication-upload-1" defer></script><script src="/static/chat.js" defer></script></head>
 <body data-page="studio"><header class="header"><div class="wrap header-inner"><a href="/" class="brand"><span class="mark">R</span><span>Rabbit <strong>Design</strong></span></a><nav class="nav" aria-label="Navegação do estúdio"><a href="/dashboard">Meu painel</a><a href="/#planos">Planos</a><button class="btn ghost sm" id="logout">Sair</button></nav></div></header>
-<main class="wrap app-layout"><aside class="sidebar"><div class="panel-kicker">WORKSPACE</div><a href="/dashboard">▦ Visão geral</a><a href="/studio" class="active">✦ Estúdio e conversas</a><a href="#redes">Minhas redes</a><a href="/#planos">✦ Planos</a></aside>
+<main class="wrap app-layout"><aside class="sidebar"><div class="panel-kicker">WORKSPACE</div><a href="/dashboard">▦ Visão geral</a><a href="/studio" class="active">✦ Estúdio e conversas</a><a href="#publicacao">Publicação</a><a href="/#planos">✦ Planos</a></aside>
 <div class="main-panel stack">
 <div><div class="eyebrow">RABBIT DESIGN STUDIO</div><h1>Seu estúdio de criação</h1><p class="muted">Envie a gravação, escolha como editar e acompanhe seus cortes até a exportação.</p></div>
 
@@ -36,7 +36,12 @@
 <section class="dashboard-card"><h2>Trabalhos de edição</h2><div id="studio-jobs" class="muted">Sem trabalhos</div></section>
 <section class="dashboard-card"><h2>Cortes produzidos</h2><div id="studio-outputs" class="muted">Sem arquivos</div></section>
 <section id="review-panel" class="dashboard-card" hidden><h2>Revisar e exportar</h2><div id="review-body"></div><p id="review-message" role="status"></p></section>
-<section class="dashboard-card" id="social-settings" hidden><h2 id="redes">Minhas redes</h2>
+<section class="dashboard-card" id="publicacao" aria-labelledby="publication-title">
+<h2 id="publication-title">Automação da publicação</h2>
+<p>Envie sua gravação e gere os cortes. Para publicar automaticamente, sua conta precisa ter uma rede conectada e você precisa autorizar a publicação no projeto.</p>
+<p class="mini-caption">Enviar um vídeo ao Rabbit não publica nada. O teste privado do YouTube não faz postagens públicas.</p>
+<p><a class="btn primary" href="/studio#project-form">Ir para o upload</a></p>
+<div id="social-settings" hidden><h3 id="redes">Minhas redes</h3>
 <p id="social-connection"></p><button class="btn ghost sm" type="button" id="disconnect-social" hidden>Desconectar e cancelar envios pendentes</button>
 <button type="button" class="btn ghost sm" id="social-qa-connect" hidden>Vincular canal de teste</button>
 <details class="studio-options" id="social-connection-custom"><summary>Conectar ou trocar redes</summary>
@@ -46,7 +51,7 @@
 <button type="button" class="btn ghost sm" id="social-discover">Buscar meus perfis</button>
 <div id="social-choose" hidden><label for="social-profile">Perfil conectado</label><select id="social-profile"></select><div id="social-networks"></div>
 <button type="button" class="btn primary sm" id="social-save">Salvar conexão</button></div></details>
-<p id="social-message" role="status"></p><h3>Fila de publicação</h3><button type="button" class="btn ghost sm" id="social-private-fixture" hidden>Carregar corte de teste</button><button id="social-refresh" class="btn ghost sm">Atualizar fila</button><div id="social-posts"></div></section>
+<p id="social-message" role="status"></p><h3>Fila de publicação</h3><button type="button" class="btn ghost sm" id="social-private-fixture" hidden>Carregar corte de teste</button><button id="social-refresh" class="btn ghost sm">Atualizar fila</button><div id="social-posts"></div></div></section>
 <section class="rabbit-chat" aria-label="Rabbit Assistant — direção de edição">
   <aside class="rabbit-chat-list" aria-label="Histórico de conversas">
     <div class="rabbit-chat-brand"><span aria-hidden="true">✦</span><strong>Rabbit Assistant</strong></div>

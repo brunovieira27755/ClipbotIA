@@ -157,3 +157,12 @@ html:has(.landing-auth[open]) { overflow: hidden; }
   html:has([data-page="home"]) { scroll-behavior: auto; }
   [data-page="home"] .btn { transition: none; }
 }
+
+.landing-publication {
+  display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center;
+  gap:16px 32px; padding:clamp(20px,4vw,36px);
+  border:1px solid var(--line); border-radius:16px; scroll-margin-top:20px;
+}
+.landing-publication > div { flex:1 1 400px; min-width:0; }
+.landing-publication h2 { margin:0 0 10px; }
+.landing-publication p { margin:0 0 6px; }

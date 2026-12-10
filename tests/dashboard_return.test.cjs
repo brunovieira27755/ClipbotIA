@@ -9,13 +9,13 @@ const keep="rabbit_subscription_return";
 const route="/dashboard";
 const store=(entries={})=>new Map(Object.entries(entries));
 async function run(fn,params={}){
- const {saved=store(),search="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200}=params;
+ const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200}=params;
  const calls=[],nav=[],replaced=[];
  const make=()=>({hidden:true,textContent:"",value:"",dataset:{},firstChild:{},classList:{toggle(){}},children:[],setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},reset(){},showModal(){this.open=true;},replaceChildren(...children){this.children=children},append(...children){this.children.push(...children)}});
  const dom={"studio-entry":make()};
  const get=id=>dom[id]??=Object.assign(make(),{hidden:id!=="dashboard-plan-link"});
  const ok=(data,status=200)=>({ok:status<300,status,json:async()=>data});
- const query={search,pathname,origin:"https://rabbit.example",replace:x=>nav.push(x),assign:x=>nav.push(x)};
+ const query={search,hash,pathname,origin:"https://rabbit.example",replace:x=>nav.push(x),assign:x=>nav.push(x)};
  const context={URL,URLSearchParams,location:query,
   history:{replaceState:(_s,_t,url)=>replaced.push(url)},
   sessionStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},
@@ -144,4 +144,41 @@ test("unrecognized, duplicate and expired Asaas hints are ignored",async()=>{
  const page=await run("initDashboard",{saved:s});
  assert.equal(page.dom["payment-return"].hidden,true);
  assert.equal(s.has(keep),false);
+});
+
+test("publication upload link lands on the Studio form after email login",async()=>{
+ const studio=await run("initStudio",{pathname:"/studio",hash:"#project-form"});
+ assert.deepEqual(studio.nav,["/?auth=login&entry=studio-upload"]);
+ assert.deepEqual(studio.calls,[]);
+ const saved=store();
+ const landing=await run("initLanding",{saved,pathname:"/",search:"?auth=login&entry=studio-upload&next=https://example.invalid"});
+ assert.equal(landing.dom["login-card"].open,true);
+ await landing.dom["auth-form"].onsubmit({preventDefault(){}});
+ assert.deepEqual(landing.nav,["/studio#project-form"]);
+ const returning=await run("initLanding",{saved,pathname:"/",search:"?auth=login&entry=studio-upload"});
+ assert.deepEqual(returning.nav,["/studio#project-form"]);
+ const inactive=await run("initStudio",{saved,pathname:"/studio",hash:"#project-form"});
+ assert.equal(inactive.dom["upload-btn"].disabled,true);
+ assert.ok(!inactive.calls.some(([path])=>path==="/api/projects"));
+ const ordinary=await run("initStudio",{pathname:"/studio"});
+ assert.deepEqual(ordinary.nav,["/"]);
+});
+
+test("Google returns to the upload form only with this tab's current PKCE intent",async()=>{
+ const saved=store({rabbit_oauth_verifier:"fixture",rabbit_oauth_started:String(Date.now()),rabbit_oauth_studio_upload:"1"});
+ const result=await run("finishGoogleOAuth",{saved,search:"?code=fixture&next=https://example.invalid",pathname:"/auth/callback"});
+ assert.deepEqual(result.nav,["/studio#project-form"]);
+ assert.equal(saved.has("rabbit_oauth_studio_upload"),false);
+ const withoutIntent=await run("finishGoogleOAuth",{saved:store({rabbit_oauth_verifier:"fixture",rabbit_oauth_started:String(Date.now())}),search:"?code=fixture&entry=studio-upload"});
+ assert.deepEqual(withoutIntent.nav,["/dashboard"]);
+});
+
+test("both publication sections point to the same upload form, not a posting action",()=>{
+ const home=readFileSync("static/index.html","utf8");
+ const studio=readFileSync("static/studio.html","utf8");
+ assert.match(home,/id="publicacao"[\s\S]*?href="https:\/\/app\.rabbitdesign\.com\.br\/studio#project-form">Ir para o upload/);
+ assert.match(studio,/id="publicacao"[\s\S]*?href="\/studio#project-form">Ir para o upload/);
+ assert.match(studio,/<form id="project-form">/);
+ assert.match(studio,/id="auto-post-field" hidden/);
+ assert.doesNotMatch(studio,/<input id="auto-post"[^>]* checked/);
 });
