@@ -1,7 +1,7 @@
 import json,os,uuid
 from pathlib import Path
 from urllib.parse import quote
-from urllib.request import Request,urlopen
+from urllib.request import Request,build_opener
 from datetime import datetime,timezone,timedelta
 from typing import Literal
 from .admin_security import is_owner
@@ -92,7 +92,7 @@ def create_private_fixture(authorization:str|None=Header(default=None)):
     req=Request(SUPA+"/storage/v1/object/videos-editados/"+quote(path,safe="/"),
         headers={**admin_headers(),"Content-Type":"video/mp4","x-upsert":"false"},data=body,method="POST")
     try:
-        with urlopen(req,timeout=12) as response: response.read(2048)
+        with build_opener(social_provider.NoRedirect).open(req,timeout=12) as response: response.read(2048)
     except HTTPError as err:
         # Only accept an already-present path after the RPC checks bucket and size.
         try: error=json.loads(err.read(2048))

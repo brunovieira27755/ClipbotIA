@@ -60,6 +60,9 @@ def destination(payload,network,*,request_id,external_id):
     if result.get("success") is not True:
         return Outcome("failed_reported" if result.get("success") is False and active in ("failed",None) else "unconfirmed")
     if active=="failed":return Outcome("unconfirmed")
-    if network=="tiktok" and result.get("fallback_to_inbox") is True:return Outcome("needs_creator")
+    post_id=result.get("platform_post_id")
+    if network=="tiktok" and (result.get("fallback_to_inbox") is True or
+        isinstance(post_id,str) and fullmatch(r"v_inbox_(?:file|url)~?[A-Za-z0-9_~.-]{1,110}",post_id)):
+        return Outcome("needs_creator")
     link=native_link(network,result.get("post_url"))
     return Outcome("provider_link" if link else "awaiting_proof",link)

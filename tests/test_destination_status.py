@@ -13,6 +13,8 @@ class Tests(unittest.TestCase):
     def test_inbox_wins_even_with_link(self):
         self.check("needs_creator",{"success":True,"fallback_to_inbox":True,"post_url":"Video sent to Inbox (No Public URL)"})
         self.check("needs_creator",{"success":True,"fallback_to_inbox":True,"post_url":"https://www.tiktok.com/@bruno/video/1234567890"})
+    def test_deliberate_inbox_is_not_direct(self):
+        self.check("needs_creator",{"success":True,"post_url":None,"platform_post_id":"v_inbox_file~fixture"})
     def test_failed_and_skipped(self):
         self.check("failed_reported",{"success":False,"status":"failed"})
         self.check("not_sent",{"success":False,"skipped":True})
