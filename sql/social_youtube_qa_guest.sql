@@ -28,3 +28,21 @@ begin
 end $$;
 revoke all on function public.studio_connect_private_youtube_qa(uuid,text,text,text,text) from public,anon,authenticated;
 grant execute on function public.studio_connect_private_youtube_qa(uuid,text,text,text,text) to service_role;
+
+-- Backend-only lookup for the existing verified professional account connection.
+create function public.studio_private_youtube_source_key(p_owner uuid)
+returns text language plpgsql security definer set search_path='' as $$
+declare result text;
+begin
+  if auth.role() is distinct from 'service_role' then raise exception 'not authorized'; end if;
+  select v.decrypted_secret into result
+  from public.studio_social_connections c
+  join auth.users u on u.id=c.user_id
+  join vault.decrypted_secrets v on v.id=c.vault_id
+  where c.user_id=p_owner and u.email='conta@rabbitdesign.com.br'
+    and u.email_confirmed_at is not null and 'youtube'=any(c.networks)
+    and c.profile !~ '^rabbit-qa-private-';
+  return result;
+end $$;
+revoke all on function public.studio_private_youtube_source_key(uuid) from public,anon,authenticated;
+grant execute on function public.studio_private_youtube_source_key(uuid) to service_role;
