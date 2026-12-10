@@ -1,11 +1,48 @@
-import time
+import os,time
 from datetime import datetime,timezone,timedelta
 from urllib.error import HTTPError
 from urllib.parse import quote
 import social_provider as provider
+from destination_status import destination
+
+
+PILOT_MODES={"tiktok_inbox":"tiktok","youtube_private":"youtube"}
+
+
+def deliver_pilot(job,sign):
+    # Never fall through to a public/direct provider request.
+    if os.getenv("RABBIT_PRIVATE_SOCIAL_PILOT")!="1":
+        return "cancelled" if job["status"]=="queued" else "unconfirmed"
+    if PILOT_MODES.get(job.get("delivery_mode"))!=job.get("network") or not 1<=float(job.get("duration_seconds") or 0)<=60:
+        return "unconfirmed"
+    if job["status"] in ("sending","submitted"):
+        try:
+            payload=provider.status_payload(job["key"],job["id"])
+        except HTTPError as err:
+            if err.code==404:
+                return "unconfirmed"  # Ambiguous send: never repeat automatically.
+            raise
+        result=destination(payload,job["network"],request_id=job["id"],external_id=job["id"])
+        if result.state=="failed_reported":return "unconfirmed"  # Some provider failures publish later.
+        if result.state=="not_sent":return "failed"
+        if result.state=="needs_creator" and job["delivery_mode"]=="tiktok_inbox":return "needs_creator"
+        if result.state in ("provider_link","awaiting_proof"):
+            if job["delivery_mode"]=="tiktok_inbox" and result.state=="provider_link":return "unconfirmed"
+            # An accepted draft or private upload never claims public visibility.
+            return "verify_account"
+        return "submitted"
+    if job["status"]!="queued":return "unconfirmed"
+    profiles=provider.profiles(job["key"])
+    account=next((p["accounts"].get(job["network"]) for p in profiles if p["profile"]==job["profile"]),None)
+    if not account or account!=job["account"]:return "cancelled"
+    result=provider.submit(job,sign(job["path"]))
+    if result.get("request_id")!=job["id"] or result.get("success") is False:return "unconfirmed"
+    return "submitted"
 
 
 def deliver(job,sign):
+    if job.get("delivery_mode","legacy")!="legacy":
+        return deliver_pilot(job,sign)
     if job["status"] in ("sending","submitted"):
         try:
             status=provider.status(job["key"],job["id"])
