@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Header, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from .abacatepay import CheckoutPlan
+from .checkout_models import CheckoutPlan
 from .asaas_sandbox import cents
 from .commerce import db
 

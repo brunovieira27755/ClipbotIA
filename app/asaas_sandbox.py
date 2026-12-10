@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Header, HTTPException, Request
 
-from .abacatepay import CheckoutPlan
+from .checkout_models import CheckoutPlan
 from .asaas_qa_cycles import PAYMENT_EVENTS, accept_payment_event
 from .commerce import db, jsonrequest
 

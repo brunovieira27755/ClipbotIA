@@ -1,5 +1,5 @@
 """Rabbit Design Cloud: public plans + Supabase Auth entitlement checks.
-Checkout links are static and NEVER activate subscriptions by themselves.
+Asaas is the only public checkout; links never activate subscriptions by themselves.
 """
 import json
 import os
@@ -52,11 +52,6 @@ LOCAL_PLANS = [
     {"code":"creator","display_name":"Creator","price_brl":150,"included_minutes":430},
     {"code":"studio","display_name":"Pro","price_brl":250,"included_minutes":None},
 ]
-CHECKOUTS = {
-    "essencial":"https://checkout.infinitepay.io/bruno-vieira-wma/GQ4X8BMXfR",
-    "creator":"https://checkout.infinitepay.io/bruno-vieira-wma/EXurHsynVT",
-    "studio":"https://checkout.infinitepay.io/bruno-vieira-wma/WzTp4qdcf8",
-}
 
 def supabase_request(path, *, token=None, method="GET", payload=None, query=None):
     url = SUPABASE_URL + path + (("?" + urlencode(query)) if query else "")
@@ -121,15 +116,9 @@ def editor_readiness():
 
 @app.get("/api/config")
 def config():
-    from .abacatepay import mode
     from .asaas_live import public_checkout_ready
-    if os.getenv("RABBIT_ASAAS_PUBLIC_CHECKOUT")=="1":
-        billing_mode="asaas_public_subscription"
-        sales_enabled=public_checkout_ready()
-    else:
-        legacy=mode()
-        billing_mode={"live":"abacatepay_subscription","sandbox":"abacatepay_sandbox"}.get(legacy,"infinitepay_recurring_manual_reconciliation")
-        sales_enabled=os.getenv("RABBIT_SALES_ENABLED")=="1" and legacy!="sandbox"
+    billing_mode="asaas_public_subscription"
+    sales_enabled=public_checkout_ready()
     return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":sales_enabled,"billing_mode":billing_mode,"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
 
 @app.get("/api/plans")
@@ -186,7 +175,7 @@ class PaymentClaim(BaseModel):
 @app.post("/api/payment-claims",status_code=201)
 def create_claim(claim:PaymentClaim,authorization: str | None = Header(default=None)):
     user,token=verified_user(authorization)
-    if claim.plan_code not in CHECKOUTS:
+    if not any(plan["code"] == claim.plan_code for plan in LOCAL_PLANS):
         raise HTTPException(status_code=422,detail="Plano inválido")
     ref=claim.reference.strip()
     if len(ref)<6:
@@ -386,18 +375,14 @@ def admin_approve_recurring_payment(data:AdminRecurringApproval,authorization:st
     },{**servicekey(),"Content-Type":"application/json"},method="POST")
 
 # Routers load after verified_user() and me() are declared.
-from .abacatepay import router as abacatepay_router
 from .asaas_sandbox import router as asaas_sandbox_router
 from .asaas_live import router as asaas_live_router
-from .commerce import router as checkout_router
 from .projects import router as projects_router
 from .assistant import router as assistant_router
-app.include_router(checkout_router)
 app.include_router(projects_router)
 from app.social import router as social_router
 app.include_router(social_router)
 app.include_router(assistant_router)
 
-app.include_router(abacatepay_router)
 app.include_router(asaas_sandbox_router)
 app.include_router(asaas_live_router)

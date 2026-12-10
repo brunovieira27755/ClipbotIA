@@ -46,10 +46,12 @@ test("closed, unknown and legacy routes do not route customers to payments", asy
   [true,"","infinitepay_recurring_manual_reconciliation",false,false],
   [true,"?asaas_test=1","abacatepay_subscription",false,false],
   [true,"","abacatepay_subscription",true,false],
-  [true,"","abacatepay_subscription",false,true],
-  [false,"?abacate_test=1","abacatepay_sandbox",true,true],
+  [true,"","abacatepay_subscription",false,false],
+  [false,"?abacate_test=1","abacatepay_sandbox",true,false],
   [false,"?abacate_test=1","abacatepay_sandbox",false,false],
   [false,"","abacatepay_sandbox",true,false],
+  [true,"?abacate_test=1","asaas_public_subscription",false,false],
+  [true,"?asaas_test=1&asaas_test=1","asaas_public_subscription",false,false],
  ]){
   const element=tag=>({tag,dataset:{},children:[],append(...v){this.children.push(...v)},replaceChildren(){this.children=[]}});
   const grid=element("grid"), routes=[], nav=[];
@@ -68,10 +70,9 @@ test("closed, unknown and legacy routes do not route customers to payments", asy
     }
    });
    const button=grid.children[0].children.find(child=>child.tag==="button");
-   const expectedRoute=mode==="abacatepay_subscription"&&status&&!search||mode==="abacatepay_sandbox"&&search;
-   assert.equal(button.disabled,!expectedRoute);
+   assert.equal(button.disabled,true);
    await button.onclick(); // Verify the handler also fails closed.
-   assert.deepEqual(routes,expectedRoute?["/api/abacatepay/checkout"]:[]);
+   assert.deepEqual(routes,[]);
    assert.deepEqual(nav,opened?[url]:[]);
   }
  }

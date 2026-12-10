@@ -7,7 +7,7 @@
   <title>Painel | Rabbit Design</title>
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/dashboard.css?v=1">
-  <script src="/static/app.js?v=workspace-return-2" defer></script>
+  <script src="/static/app.js?v=asaas-only-1" defer></script>
 </head>
 <body data-page="dashboard" class="workspace">
 <a class="work-skip" href="#workspace-main">Pular para o painel</a>
@@ -24,7 +24,7 @@
       <a href="#projetos"><span aria-hidden="true">▤</span> Projetos</a>
       <a href="#financeiro"><span aria-hidden="true">◇</span> Meu plano</a>
       <a href="/admin" id="admin-navigation" hidden><span aria-hidden="true">◈</span> Administração</a>
-      <a href="#solicitacoes" id="legacy-claim-nav" hidden><span aria-hidden="true">◷</span> Conferência</a>
+
     </nav>
     <nav class="work-links" aria-label="Links do Rabbit">
       <a href="/#planos">Ver planos <span aria-hidden="true">↗</span></a>
@@ -92,18 +92,6 @@
       </section>
     </div>
 
-    <section class="work-card" id="solicitacoes" aria-labelledby="work-claim-title" hidden>
-      <div class="work-kicker">PAGAMENTOS</div><h2 id="work-claim-title">Solicitar conferência</h2><p>Se já pagou, informe a referência da venda para análise.</p>
-      <form id="claim-form">
-        <div class="field"><label for="claim-plan">Plano</label><select id="claim-plan"><option value="essencial">Essencial — R$ 100</option><option value="creator">Creator — R$ 150</option><option value="studio">Pro — R$ 250</option></select></div>
-        <div class="field"><label for="claim-ref">ID da transação</label><input id="claim-ref" minlength="6" maxlength="160" required placeholder="Identificador do pagamento"></div>
-        <button class="work-btn solid" id="claim-submit" type="submit">Solicitar conferência</button>
-      </form>
-      <div id="claim-message" class="feedback" role="status" hidden></div>
-    </section>
-    <section class="work-card" id="legacy-claim-history" aria-labelledby="work-history-title" hidden>
-      <div class="work-kicker">PAGAMENTOS</div><h2 id="work-history-title">Histórico de conferências</h2><div id="claim-list">Consultando…</div>
-    </section>
     <footer class="work-footer"><span>© Rabbit Design</span><a href="/ajuda">Atendimento e cancelamento</a><span>O acesso ao estúdio é vinculado à sua conta.</span></footer>
   </main>
 </div>
