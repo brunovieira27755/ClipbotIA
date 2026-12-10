@@ -1,4 +1,4 @@
-import os,time
+import os,time,re
 from datetime import datetime,timezone,timedelta
 from urllib.error import HTTPError
 from urllib.parse import quote
@@ -42,12 +42,14 @@ def deliver_pilot(job,sign):
 
 def deliver(job,sign):
     if str(job.get("profile") or "").startswith("rabbit-qa-private-"):
-        if (job.get("delivery_mode") != "youtube_private" or job.get("network") != "youtube"
+        upstream=os.getenv("RABBIT_YOUTUBE_QA_PROVIDER_PROFILE","")
+        if (not re.fullmatch(r"[A-Za-z0-9_@-]{1,120}",upstream) or job.get("delivery_mode") != "youtube_private" or job.get("network") != "youtube"
               or job.get("profile") != os.getenv("RABBIT_YOUTUBE_QA_PROFILE")
               or job.get("account") != os.getenv("RABBIT_YOUTUBE_QA_CHANNEL")
               or not str(job.get("path","")).startswith(os.getenv("RABBIT_YOUTUBE_QA_USER_ID","disabled") + "/")
               or not str(job.get("path","")).endswith("/rabbit-test-v1.mp4")):
             return "cancelled" if job["status"]=="queued" else "unconfirmed"
+        job={**job,"profile":upstream}
     if job.get("delivery_mode","legacy")!="legacy":
         return deliver_pilot(job,sign)
     if job["status"] in ("sending","submitted"):
