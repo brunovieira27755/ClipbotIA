@@ -833,7 +833,7 @@ const Rabbit = (() => {
     await load();
   }
 
-  return {initLanding,initDashboard,initStudio,initAdmin,finishGoogleOAuth,save,request,initConfig};
+  return {initLanding,initDashboard,initStudio,initAdmin,finishGoogleOAuth,save,request,initConfig,refreshStudio};
 })();
 document.addEventListener("DOMContentLoaded",()=>{
   const page=document.body.dataset.page;

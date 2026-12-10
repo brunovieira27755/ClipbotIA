@@ -7,6 +7,7 @@ RUN pip install --no-cache-dir -r requirements-worker.txt
 COPY worker ./worker
 COPY media_uploads.py .
 COPY social_provider.py .
+COPY destination_status.py .
 RUN useradd --create-home appuser && chown -R appuser /app
 USER appuser
 CMD ["python","-m","worker.runner"]

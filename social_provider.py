@@ -48,10 +48,23 @@ def profiles(key):
 
 
 def status(key,identifier):
-    return call(key,"/uploadposts/status?"+urlencode({"request_id":identifier})).get("status")
+    return status_payload(key,identifier).get("status")
+
+
+def status_payload(key,identifier):
+    return call(key,"/uploadposts/status?"+urlencode({"request_id":identifier}))
 
 
 def submit(job,video_url):
-    return call(job["key"],"/upload",{"user":job["profile"],"platform[]":job["network"],
+    fields={"user":job["profile"],"platform[]":job["network"],
         "title":job["title"][:100],"video":video_url,"async_upload":"true","request_id":job["id"],
-        "external_id":job["id"]},job["id"])
+        "external_id":job["id"]}
+    mode=job.get("delivery_mode","legacy")
+    if (mode,job["network"])==("tiktok_inbox","tiktok"):
+        fields["post_mode"]="MEDIA_UPLOAD"
+        fields["tiktok_upload_to_draft"]="true"
+    elif (mode,job["network"])==("youtube_private","youtube"):
+        fields["privacyStatus"]="private"
+    elif mode!="legacy":
+        raise ValueError("Modo de teste incompatível com a rede")
+    return call(job["key"],"/upload",fields,job["id"])
