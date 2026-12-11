@@ -5,9 +5,9 @@ const ClipStudio = (() => {
     processing:"Em edição",awaiting_review:"Aguardando sua aprovação",completed:"Concluído",partial:"Parcial",failed:"Falhou",cancelled:"Cancelado"};
   const ratings = {narrative:"Narrativa",framing:"Enquadramento",audio:"Áudio",captions:"Legendas",quality:"Qualidade técnica",creativity:"Criatividade"};
   const fallback = {layout:"solo",webcam:"auto",focus:"auto",profile:"Principal",caption:"adaptive",instruction:"",normalize_audio:true,
-    research:false,review_first:false,keep_whole:false,opening_title:false,requested_clips:1,clip_duration_target:80};
+    research:false,review_first:false,keep_whole:false,opening_title:false,manual_title:"",fixed_camera:false,export_profile:"standard",requested_clips:1,clip_duration_target:80};
   const controls = {layout:"project-layout",webcam:"webcam",focus:"focus",profile:"editor-profile",caption:"caption",instruction:"instruction",
-    research:"research",review_first:"review-first",keep_whole:"keep-whole",opening_title:"opening-title",
+    research:"research",review_first:"review-first",keep_whole:"keep-whole",opening_title:"opening-title",manual_title:"manual-title",fixed_camera:"fixed-camera",export_profile:"export-profile",
     normalize_audio:"normalize",requested_clips:"clip-count",clip_duration_target:"duration"};
   function readSettings(){
     const values={};
