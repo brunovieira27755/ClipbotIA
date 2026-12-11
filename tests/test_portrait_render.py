@@ -1,5 +1,6 @@
 """Real worker-image smoke test for looping, time offsets and still-image support."""
 import importlib.util
+import json
 import shutil
 import subprocess
 import tempfile
@@ -44,6 +45,29 @@ class PortraitRenderTests(unittest.TestCase):
             sample=subprocess.check_output(["ffmpeg","-v","error","-ss","1.8","-i",str(out),"-vf","crop=50:50:500:950,scale=1:1",
                        "-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","-"])
             self.assertGreater(sample[1],sample[2])
+
+    def test_paid_studio_renders_exact_reviewed_range(self):
+        from worker import studio
+        with tempfile.TemporaryDirectory() as tmp:
+            source,out=(Path(tmp)/name for name in ("source.mp4","trim.mp4"))
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=red:s=160x90:r=24",
+                            "-f","lavfi","-i","sine=frequency=420","-vf",
+                            "drawbox=color=blue:t=fill:enable='gte(t,1)'","-t","17",
+                            "-c:v","libx264","-c:a","aac",str(source)],check=True,timeout=45)
+            settings={"layout":"screen","caption":"clean","normalize_audio":False,"focus":"auto"}
+            clip={"start":1.125,"end":16.25,"reason":"Intervalo ajustado na revisão","manual_range":True}
+            segments=[{"start":0,"end":1,"text":"Antes."},{"start":1.25,"end":2,"text":"Dentro."},
+                      {"start":16.3,"end":17,"text":"Depois."}]
+            report=studio.render(source,None,None,out,clip,segments,settings,studio.probe_source(source),"local",{})
+            self.assertEqual((report["start"],report["end"]),(1.125,16.25))
+            self.assertIn("00:00:00,125 --> 00:00:00,875",report["subtitles"])
+            self.assertNotIn("Antes.",report["subtitles"]);self.assertNotIn("Depois.",report["subtitles"])
+            metadata=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_entries",
+                        "format=duration","-of","json",str(out)],timeout=30))
+            self.assertAlmostEqual(float(metadata["format"]["duration"]),15.125,delta=.09)
+            first=subprocess.check_output(["ffmpeg","-v","error","-i",str(out),"-vf","scale=1:1",
+                        "-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","-"],timeout=30)
+            self.assertGreater(first[2],first[0]*2)  # first source frame is after the red interval
 
     def test_solo_and_both_split_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
