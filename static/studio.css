@@ -19,3 +19,9 @@
 .clip-feedback button{justify-self:start}
 
 #publicacao,#redes,#project-form{scroll-margin-top:84px}
+
+.caption-sidecar form,.caption-sidecar label{display:grid;gap:8px;min-width:0}
+.caption-sidecar form{gap:12px}
+.caption-sidecar select,.caption-sidecar textarea{display:block;width:100%;min-width:0;max-width:100%}
+.caption-sidecar textarea{resize:vertical}
+.caption-sidecar [role=status]:empty{display:none}
