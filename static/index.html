@@ -7,9 +7,9 @@
   <meta name="description" content="Conheça o Rabbit Design, o estúdio de edição com IA para transformar podcasts e gravações em cortes para redes sociais.">
   <title>Rabbit Design | Estúdio inteligente de vídeos</title>
   <link rel="stylesheet" href="/static/styles.css">
-  <link rel="stylesheet" href="/static/landing.css?v=avulso-preview-1">
+  <link rel="stylesheet" href="/static/landing.css?v=avulso-preflight-1">
   <script src="/static/landing-rabbit.js?v=1" defer></script>
-  <script src="/static/app.js?v=publication-upload-1" defer></script>
+  <script src="/static/app.js?v=avulso-preflight-1" defer></script>
 </head>
 <body data-page="home">
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
@@ -108,7 +108,7 @@
           <article class="card" aria-labelledby="offer-essential">
             <h3 class="card-label" id="offer-essential">Essencial avulso</h3>
             <p class="price">R$ 100 <small>pagamento único</small></p>
-            <p class="minutes"><strong>820 min</strong> · 6 podcasts de 2h + 100 min</p>
+            <p class="minutes"><strong>820 min</strong> · créditos equivalentes a 6 podcasts de 2h + 100 min</p>
             <ul class="features-list">
               <li>Até 10 cortes por podcast</li>
               <li>Até 60 cortes nos 6 episódios completos</li>
@@ -117,7 +117,7 @@
           <article class="card featured" aria-labelledby="offer-creator">
             <h3 class="card-label" id="offer-creator">Creator avulso</h3>
             <p class="price">R$ 150 <small>pagamento único</small></p>
-            <p class="minutes"><strong>1.630 min</strong> · 13 podcasts de 2h + 70 min</p>
+            <p class="minutes"><strong>1.630 min</strong> · créditos equivalentes a 13 podcasts de 2h + 70 min</p>
             <ul class="features-list">
               <li>Até 10 cortes por podcast</li>
               <li>Até 130 cortes nos 13 episódios completos</li>
@@ -127,7 +127,14 @@
         <div class="landing-launch-status">
           <p><strong>Vendas fechadas por enquanto.</strong> O Pro ilimitado não faz parte desta oferta.</p>
           <p>A equivalência usa a duração dos vídeos originais. A quantidade de cortes depende do conteúdo de cada episódio.</p>
-          <p id="upload-note">Prévia do editor com vídeos MP4 de até 200 MB por arquivo.</p>
+          <div class="landing-file-check" aria-labelledby="file-check-title">
+            <h3 id="file-check-title">Meu arquivo cabe?</h3>
+            <p id="upload-note">Prévia do editor com vídeos MP4 de até 200 MB por arquivo.</p>
+            <p id="file-check-help">Confira apenas o tamanho, neste dispositivo. Nada é enviado.</p>
+            <button class="btn ghost sm" id="file-check-button" type="button" aria-describedby="file-check-help" hidden>Escolher um vídeo</button>
+            <input id="file-check-input" type="file" accept="video/mp4,.mp4" hidden>
+            <p id="file-check-result" role="status" aria-atomic="true"></p>
+          </div>
           <p><a href="/ajuda">Atendimento</a></p>
         </div>
       </div>
