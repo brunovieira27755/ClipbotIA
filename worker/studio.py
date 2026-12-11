@@ -75,12 +75,56 @@ def crop(region):
     return webcam_detector.Rect(**region).as_crop()
 
 
+def soundtrack_window(options, length):
+    """Bound optional controls read from project JSON, then resolve clip-relative timings."""
+    options = options or {}
+    start = options.get("start_seconds", 0)
+    end = options.get("end_seconds")
+    volume = options.get("volume_percent", 12)
+    fade_in = options.get("fade_in_seconds", 0)
+    fade_out = options.get("fade_out_seconds", 0)
+    checks = [(start,0,89), (volume,0,50), (fade_in,0,5), (fade_out,0,5)]
+    if end is not None:
+        checks.append((end,1,90))
+    if (any(type(v) is not int or not lo<=v<=hi for v,lo,hi in checks)
+        or (end is not None and end<=start)):
+        raise ValueError("Ajustes de trilha inválidos.")
+    stop = min(length,end) if end is not None else length
+    if stop<=start or not volume:
+        return None
+    return {"start_seconds":start,"end_seconds":stop,"volume_percent":volume,
+            "fade_in_seconds":min(fade_in,(stop-start)/2),
+            "fade_out_seconds":min(fade_out,(stop-start)/2),
+            "legacy_shape":start==0 and end is None and not fade_in and not fade_out}
+
+
+def soundtrack_filter(input_index, window):
+    gain=window["volume_percent"]/100
+    if window["legacy_shape"]:
+        # Keep the original full-length mix when no timing or fade is requested.
+        return f"[{input_index}:a:0]volume={gain:.2f}[bed]"
+    start=window["start_seconds"]
+    duration=window["end_seconds"]-start
+    filters=[f"atrim=duration={duration:.6f}","asetpts=PTS-STARTPTS",f"volume={gain:.2f}"]
+    if window["fade_in_seconds"]:
+        filters.append(f"afade=t=in:st=0:d={window['fade_in_seconds']:.6f}")
+    if window["fade_out_seconds"]:
+        fade=window["fade_out_seconds"]
+        filters.append(f"afade=t=out:st={duration-fade:.6f}:d={fade:.6f}")
+    if start:
+        filters.append(f"adelay={start*1000}:all=1")
+    return f"[{input_index}:a:0]"+",".join(filters)+"[bed]"
+
+
 def render(source, lower, music, dest, clip, segments, settings, meta, director, research):
     start, end = clip["start"], clip["end"]
     length = end-start
     fps = meta["fps_ratio"] if 1 <= meta["fps"] <= 60 else "60" if meta["fps"] > 60 else "30"
     layout = settings["layout"]
     warnings = []
+    soundtrack = soundtrack_window(settings.get("soundtrack"),length) if music else None
+    if music and not soundtrack and (settings.get("soundtrack") or {}).get("volume_percent",12):
+        warnings.append("O início da trilha ficou fora deste corte.")
     webcam = None
     if layout == "gameplay":
         try:
@@ -151,9 +195,9 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
         audio = "[0:a:0]asetpts=PTS-STARTPTS"
         if settings["normalize_audio"]:
             audio += ",highpass=f=65,loudnorm=I=-16:TP=-1.5:LRA=11"
-        if music:
+        if soundtrack:
             cmd += ["-stream_loop","-1","-f","mp3","-i",str(music.resolve())]
-            graph.extend([audio+"[voice]",f"[{2 if lower else 1}:a:0]volume=0.12[bed]",
+            graph.extend([audio+"[voice]",soundtrack_filter(2 if lower else 1,soundtrack),
                           "[voice][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.94[audio]"])
         else:
             graph.append(audio+"[audio]")
@@ -169,4 +213,5 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
                 "profile":settings.get("profile","Principal"),"caption":settings["caption"],
                 "layout":layout,"fps":fps,"warnings":warnings,"director":director,"notes":clip.get("gpt_editorial_note",{}),
                 "transcript":" ".join(passage)[:14000],"subtitles":srt.read_text("utf-8")[:55000],
-                "actions":actions,"research":research,"sha256":checksum,"audit":audit}
+                "actions":actions,"research":research,"sha256":checksum,"audit":audit,
+                **({"soundtrack":{k:v for k,v in soundtrack.items() if k!="legacy_shape"}} if soundtrack else {})}

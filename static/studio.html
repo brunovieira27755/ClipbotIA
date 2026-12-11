@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=publication-upload-1"><script src="/static/social.js?v=private-pilot-1" defer></script><script src="/static/studio.js?v=unique-exports-1" defer></script><script src="/static/app.js?v=publication-upload-1" defer></script><script src="/static/chat.js" defer></script></head>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=publication-upload-1"><script src="/static/social.js?v=private-pilot-1" defer></script><script src="/static/studio.js?v=soundtrack-window-1" defer></script><script src="/static/app.js?v=publication-upload-1" defer></script><script src="/static/chat.js" defer></script></head>
 <body data-page="studio"><header class="header"><div class="wrap header-inner"><a href="/" class="brand"><span class="mark">R</span><span>Rabbit <strong>Design</strong></span></a><nav class="nav" aria-label="Navegação do estúdio"><a href="/dashboard">Meu painel</a><a href="/#planos">Planos</a><button class="btn ghost sm" id="logout">Sair</button></nav></div></header>
 <main class="wrap app-layout"><aside class="sidebar"><div class="panel-kicker">WORKSPACE</div><a href="/dashboard">▦ Visão geral</a><a href="/studio" class="active">✦ Estúdio e conversas</a><a href="#publicacao">Publicação</a><a href="/#planos">✦ Planos</a></aside>
 <div class="main-panel stack">
@@ -24,6 +24,17 @@
 <details class="studio-options"><summary>Trilha, voz e pesquisa de apoio</summary>
 <div class="field"><label for="editor-profile">Perfil editorial</label><input id="editor-profile" maxlength="64" value="Principal" required><small>Avaliações e preferências de legenda são aprendidas por perfil e tipo de conteúdo.</small></div>
 <div class="field"><label for="music">Trilha sonora opcional (MP3, até 32 MB)</label><input type="file" id="music" accept=".mp3,audio/mpeg"><small>Use uma faixa que você tenha direito de publicar.</small></div>
+<fieldset id="soundtrack-controls" hidden disabled>
+<legend>Ajustes da trilha por corte</legend>
+<p class="mini-caption">Conte os segundos a partir do início de cada corte. Deixe o fim em branco para tocar até onde o corte terminar. Se o corte terminar antes do início escolhido, ele sairá sem trilha.</p>
+<div class="studio-fields">
+  <div class="field"><label for="soundtrack-start">Começar em (s)</label><input id="soundtrack-start" type="number" min="0" max="89" step="1" value="0" required></div>
+  <div class="field"><label for="soundtrack-end">Terminar em (s)</label><input id="soundtrack-end" type="number" min="1" max="90" step="1" placeholder="Até o fim"></div>
+  <div class="field"><label for="soundtrack-volume">Volume da trilha (%)</label><input id="soundtrack-volume" type="number" min="0" max="50" step="1" value="12" required></div>
+  <div class="field"><label for="soundtrack-fade-in">Entrada gradual (s)</label><input id="soundtrack-fade-in" type="number" min="0" max="5" step="1" value="0" required></div>
+  <div class="field"><label for="soundtrack-fade-out">Saída gradual (s)</label><input id="soundtrack-fade-out" type="number" min="0" max="5" step="1" value="0" required></div>
+</div>
+</fieldset>
 <label class="studio-check"><input type="checkbox" id="normalize" checked>Equilibrar o volume da voz</label>
 <label class="studio-check"><input type="checkbox" id="opening-title">Abrir com um título retirado da fala</label>
 <label class="studio-check"><input type="checkbox" id="research">Pesquisar referências na Wikipédia e no Wikimedia Commons usando palavras do projeto</label></details>
