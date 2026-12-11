@@ -18,3 +18,11 @@ Receber cancelamento, estorno e contestação sem duplicar nem remover créditos
 pedidos. Vaga com resultado incerto não pode ser reutilizada; prover um caminho para
 cancelamento/expiração confirmados pelo provedor. Testar o 21º cliente, pagamentos repetidos
 e notificações tardias, reembolsos e expiração antes de gerar qualquer link real.
+
+A segunda migração vincula o checkout a um pedido, registra o comprovante e
+o lote avulso na mesma transação, e suspende apenas esse lote se o provedor
+confirmar estorno ou contestação. Reconciliador puro exige consulta autenticada
+do pagamento e referência/checkout/valor exatos. A fixture testa duas contas.
+Ainda não ligar ao webhook real nem expor o checkout: falta integrar a leitura e
+o débito desse lote ao Studio (inclusive falha/reembolso de render), conferir o
+contrato real DETACHED e confirmar validade/identificação do vendedor.

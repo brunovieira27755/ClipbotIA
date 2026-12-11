@@ -30,5 +30,30 @@ try {
   assert.deepEqual(await reserve(21,"essencial"),{sold_out:true});
   assert.deepEqual(await reserve(21,"creator"),{sold_out:true});
   assert.equal((await reserve(1,"essencial")).external_ref,first.external_ref);
+  await db.exec(await readFile(new URL("../sql/asaas_detached_promo_fulfillment.sql",import.meta.url),"utf8"));
+  const rpc = async (name, args) => (await db.query(
+    `select public.asaas_detached_promo_${name}(${args.map((_,i)=>"$"+(i+1)).join(",")}) as result`, args)).rows[0].result;
+  const bind = (o, c) => rpc("bind",[o.id,o.external_ref,c]);
+  const settle = (o,c,p,v=o.amount_cents) => rpc("settle",[o.id,o.external_ref,c,p,v,30]);
+  assert.deepEqual(await settle(first,"chk_first","pay_verify01"),{ignored:true});
+  assert.deepEqual(await bind(first,"chk_first"),{bound:true});
+  assert.deepEqual(await bind(first,"chk_wrong"),{bound:false,reused:true});
+  assert.deepEqual(await settle(first,"chk_first","pay_verify01",1),{ignored:true});
+  assert.equal((await settle(first,"chk_first","pay_verify01")).minutes,820);
+  assert.deepEqual(await settle(first,"chk_first","pay_verify01"),{duplicate:true});
+  assert.deepEqual(await settle(first,"chk_first","pay_other11"),{review:true});
+  const creator=others[0];
+  assert.deepEqual(await bind(creator,"chk_creator"),{bound:true});
+  await assert.rejects(settle(creator,"chk_creator","pay_verify01"),/duplicate key/);
+  const afterReplay=await db.query("select count(*)::int as n from public.asaas_detached_promo_lots");
+  assert.equal(afterReplay.rows[0].n,1);
+  assert.equal((await settle(creator,"chk_creator","pay_verify02")).minutes,1630);
+  assert.deepEqual(await rpc("hold",["chk_creator","pay_verify01"]),{ignored:true});
+  assert.deepEqual(await rpc("hold",["chk_first","pay_verify01"]),{held:true});
+  const result=await db.query("select user_id,starting_minutes,suspended_at from public.asaas_detached_promo_lots order by user_id");
+  assert.deepEqual(result.rows.map(x=>[x.user_id,x.starting_minutes,!!x.suspended_at]),[
+    [first.user_id,820,true],[creator.user_id,1630,false],
+  ]);
+  console.log("PASS: canonical binding, once-only settlement, amount and payment-identity checks, two scoped lots and targeted hold");
   console.log("PASS: restricted writes, stable ticket, two fixed prices, cap shared across tiers, Pro blocked");
 } finally { await db.close(); }
