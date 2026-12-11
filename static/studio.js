@@ -5,16 +5,39 @@ const ClipStudio = (() => {
     processing:"Em edição",awaiting_review:"Aguardando sua aprovação",completed:"Concluído",partial:"Parcial",failed:"Falhou",cancelled:"Cancelado"};
   const ratings = {narrative:"Narrativa",framing:"Enquadramento",audio:"Áudio",captions:"Legendas",quality:"Qualidade técnica",creativity:"Criatividade"};
   const fallback = {layout:"solo",webcam:"auto",focus:"auto",profile:"Principal",caption:"adaptive",instruction:"",normalize_audio:true,
-    research:false,review_first:false,keep_whole:false,opening_title:false,requested_clips:1,clip_duration_target:80};
+    research:false,review_first:false,keep_whole:false,opening_title:false,manual_title:"",fixed_camera:false,export_profile:"standard",requested_clips:1,clip_duration_target:80};
   const controls = {layout:"project-layout",webcam:"webcam",focus:"focus",profile:"editor-profile",caption:"caption",instruction:"instruction",
-    research:"research",review_first:"review-first",keep_whole:"keep-whole",opening_title:"opening-title",
+    research:"research",review_first:"review-first",keep_whole:"keep-whole",opening_title:"opening-title",manual_title:"manual-title",fixed_camera:"fixed-camera",export_profile:"export-profile",
     normalize_audio:"normalize",requested_clips:"clip-count",clip_duration_target:"duration"};
+  const soundtrackFields = {
+    start_seconds:["soundtrack-start",0,89,0],
+    end_seconds:["soundtrack-end",1,90,null],
+    volume_percent:["soundtrack-volume",0,50,12],
+    fade_in_seconds:["soundtrack-fade-in",0,5,0],
+    fade_out_seconds:["soundtrack-fade-out",0,5,0]
+  };
+  function readSoundtrack(){
+    if(!el("music")?.files?.length)return null;
+    const settings={};
+    for(const [key,[id,min,max,value]] of Object.entries(soundtrackFields)){
+      const raw=el(id).value.trim();
+      if(!raw && value===null){settings[key]=null;continue;}
+      const number=Number(raw);
+      if(!raw || !Number.isInteger(number) || number<min || number>max)throw Error("Confira os segundos e o volume nos ajustes da trilha.");
+      settings[key]=number;
+    }
+    if(settings.end_seconds!==null && settings.end_seconds<=settings.start_seconds)
+      throw Error("O fim da trilha precisa ser depois do início.");
+    return settings;
+  }
   function readSettings(){
     const values={};
     for(const [key,id] of Object.entries(controls)){
       const input=el(id), type=typeof fallback[key];
       values[key]=type==="boolean"?input.checked:type==="number"?Number(input.value):input.value.trim();
     }
+    const soundtrack=readSoundtrack();
+    if(soundtrack)values.soundtrack=soundtrack;
     if(typeof ClipSocial!=="undefined")values.publication_connection=ClipSocial.picked();
     return values;
   }
@@ -24,6 +47,9 @@ const ClipStudio = (() => {
       const value=saved?.[key]??fallback[key];
       if(typeof value==="boolean")el(id).checked=value;
       else el(id).value=value;
+    }
+    for(const [key,[id,,,value]] of Object.entries(soundtrackFields)){
+      el(id).value=saved?.soundtrack?.[key]??value??"";
     }
     el("project-layout").dispatchEvent(new Event("change"));
     el("keep-whole").dispatchEvent(new Event("change"));
@@ -68,7 +94,10 @@ const ClipStudio = (() => {
     const syncWhole=()=>{if(whole.checked)el("clip-count").value=1;
       el("clip-count").disabled=el("duration").disabled=whole.checked};
     whole.onchange=syncWhole;
-    el("project-form").addEventListener("reset",()=>setTimeout(()=>{preview();syncWhole()},0));
+    const music=el("music"), soundtrack=el("soundtrack-controls");
+    const syncSoundtrack=()=>{soundtrack.disabled=soundtrack.hidden=!music.files.length};
+    music.addEventListener("change",syncSoundtrack);syncSoundtrack();
+    el("project-form").addEventListener("reset",()=>setTimeout(()=>{preview();syncWhole();syncSoundtrack()},0));
     window.addEventListener("pagehide",release);
   }
   let revision=0;

@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=publication-upload-1"><script src="/static/social.js?v=private-pilot-1" defer></script><script src="/static/studio.js?v=unique-exports-1" defer></script><script src="/static/app.js?v=publication-upload-1" defer></script><script src="/static/chat.js" defer></script></head>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=publication-upload-1"><script src="/static/social.js?v=private-pilot-1" defer></script><script src="/static/studio.js?v=editor-controls-20261211-1" defer></script><script src="/static/app.js?v=publication-upload-1" defer></script><script src="/static/chat.js" defer></script></head>
 <body data-page="studio"><header class="header"><div class="wrap header-inner"><a href="/" class="brand"><span class="mark">R</span><span>Rabbit <strong>Design</strong></span></a><nav class="nav" aria-label="Navegação do estúdio"><a href="/dashboard">Meu painel</a><a href="/#planos">Planos</a><button class="btn ghost sm" id="logout">Sair</button></nav></div></header>
 <main class="wrap app-layout"><aside class="sidebar"><div class="panel-kicker">WORKSPACE</div><a href="/dashboard">▦ Visão geral</a><a href="/studio" class="active">✦ Estúdio e conversas</a><a href="#publicacao">Publicação</a><a href="/#planos">✦ Planos</a></aside>
 <div class="main-panel stack">
@@ -14,6 +14,7 @@
 <p class="mini-caption" id="layout-hint">O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.</p>
 <div class="field" id="lower-field" hidden><label for="lower-file">Vídeo ou imagem para a parte de baixo</label><input id="lower-file" type="file" accept="video/mp4,image/jpeg,image/png,image/webp" disabled><p class="mini-caption">MP4, JPG, PNG ou WebP, até 200 MB. A imagem permanece durante o corte e o vídeo curto se repete. O áudio vem do vídeo principal.</p></div>
 <div class="field" id="webcam-field" hidden><label for="webcam">Posição da webcam na gravação</label><select id="webcam"><option value="auto">Detectar automaticamente</option><option value="tl">Superior esquerda</option><option value="tr">Superior direita</option><option value="bl">Inferior esquerda</option><option value="br">Inferior direita</option></select></div>
+<label class="studio-check"><input type="checkbox" id="fixed-camera">Manter câmera central fixa na tela cheia</label>
 <div id="studio-preview" aria-label="Prévia dos arquivos selecionados" hidden></div>
 <label class="studio-check"><input type="checkbox" id="keep-whole">Meu vídeo já é um corte de 70 a 90 segundos. Manter a duração inteira.</label>
 <div class="studio-fields"><div class="field"><label for="clip-count">Máximo de cortes</label><input id="clip-count" type="number" value="1" min="1" max="10" required></div>
@@ -24,8 +25,21 @@
 <details class="studio-options"><summary>Trilha, voz e pesquisa de apoio</summary>
 <div class="field"><label for="editor-profile">Perfil editorial</label><input id="editor-profile" maxlength="64" value="Principal" required><small>Avaliações e preferências de legenda são aprendidas por perfil e tipo de conteúdo.</small></div>
 <div class="field"><label for="music">Trilha sonora opcional (MP3, até 32 MB)</label><input type="file" id="music" accept=".mp3,audio/mpeg"><small>Use uma faixa que você tenha direito de publicar.</small></div>
+<fieldset id="soundtrack-controls" hidden disabled>
+<legend>Ajustes da trilha por corte</legend>
+<p class="mini-caption">Conte os segundos a partir do início de cada corte. Deixe o fim em branco para tocar até onde o corte terminar. Se o corte terminar antes do início escolhido, ele sairá sem trilha.</p>
+<div class="studio-fields">
+  <div class="field"><label for="soundtrack-start">Começar em (s)</label><input id="soundtrack-start" type="number" min="0" max="89" step="1" value="0" required></div>
+  <div class="field"><label for="soundtrack-end">Terminar em (s)</label><input id="soundtrack-end" type="number" min="1" max="90" step="1" placeholder="Até o fim"></div>
+  <div class="field"><label for="soundtrack-volume">Volume da trilha (%)</label><input id="soundtrack-volume" type="number" min="0" max="50" step="1" value="12" required></div>
+  <div class="field"><label for="soundtrack-fade-in">Entrada gradual (s)</label><input id="soundtrack-fade-in" type="number" min="0" max="5" step="1" value="0" required></div>
+  <div class="field"><label for="soundtrack-fade-out">Saída gradual (s)</label><input id="soundtrack-fade-out" type="number" min="0" max="5" step="1" value="0" required></div>
+</div>
+</fieldset>
 <label class="studio-check"><input type="checkbox" id="normalize" checked>Equilibrar o volume da voz</label>
-<label class="studio-check"><input type="checkbox" id="opening-title">Abrir com um título retirado da fala</label>
+<label class="studio-check"><input type="checkbox" id="opening-title">Usar um título retirado da fala quando não houver título manual</label>
+<div class="field"><label for="manual-title">Título de abertura manual (opcional)</label><input id="manual-title" maxlength="62" placeholder="Ex.: O detalhe que mudou tudo"><small>Quando preenchido, aparece nos primeiros 3 segundos de cada corte do projeto.</small></div>
+<div class="field"><label for="export-profile">Tamanho da exportação</label><select id="export-profile"><option value="standard">1080p padrão</option><option value="compact">1080p compacto</option></select><small>O compacto usa menos dados por segundo; pode perder detalhes em cenas com muito movimento.</small></div>
 <label class="studio-check"><input type="checkbox" id="research">Pesquisar referências na Wikipédia e no Wikimedia Commons usando palavras do projeto</label></details>
 <label class="studio-check"><input id="review-first" type="checkbox">Revisar os trechos escolhidos antes de gerar os vídeos. Você terá 48 horas para aprovar ou cancelar e liberar os minutos reservados.</label>
 <label class="studio-check" id="auto-post-field" hidden><input id="auto-post" type="checkbox">Publicar automaticamente os cortes finalizados deste projeto em <span id="social-destination"></span></label>

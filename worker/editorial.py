@@ -13,6 +13,8 @@ import math
 import os
 import re
 import subprocess
+from array import array
+from bisect import bisect_right
 from functools import lru_cache
 from itertools import chain, islice
 from pathlib import Path
@@ -221,6 +223,10 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
             })
     candidates.sort(key=lambda x:(-x["score"],x["start"]))
     baseline = _pick_non_overlapping(candidates, count)
+    if len(baseline) < count and len(candidates) > len(baseline):
+        better = _best_non_overlapping_batch(candidates, count)
+        if len(better) > len(baseline):
+            baseline = better
     if not baseline:
         raise RuntimeError("Não há diálogo completo de 70–90 segundos; não criar corte artificial")
     chosen = baseline
@@ -256,11 +262,51 @@ def _pick_non_overlapping(candidates, count):
     return chosen
 
 
+def _best_non_overlapping_batch(candidates, limit):
+    """Repair a greedy underfill using only the existing admissible windows.
+
+    Find the greatest feasible count up to limit, then maximize total editorial
+    score at that count. O(n log n + n * limit) time, bounded by the 10-clip cap
+    at the caller. Scores roll over two compact rows; byte flags reconstruct
+    the result. Equal scores favor the earlier finish deterministically.
+    """
+    ordered = sorted(candidates, key=lambda c: (c["end"], c["start"], -c["score"]))
+    ends = [c["end"] for c in ordered]
+    predecessors = [bisect_right(ends, c["start"], 0, i) for i, c in enumerate(ordered)]
+    points = [round(c["score"] * 100) for c in ordered]
+    size = len(ordered)
+    previous = array("d", [0]) * (size + 1)
+    decisions = []
+    for _ in range(min(limit, size)):
+        unreachable = -math.inf
+        current = array("d", [unreachable]) * (size + 1)
+        take = bytearray(size + 1)
+        for i, (predecessor, score) in enumerate(zip(predecessors, points), 1):
+            with_item = previous[predecessor] + score
+            if with_item > current[i - 1]:
+                current[i] = with_item
+                take[i] = 1
+            else:
+                current[i] = current[i - 1]
+        if current[-1] == unreachable:
+            break
+        previous = current
+        decisions.append(take)
+    selected = []
+    i = size
+    for take in reversed(decisions):
+        while not take[i]:
+            i -= 1
+        selected.append(ordered[i - 1])
+        i = predecessors[i - 1]
+    return sorted(selected, key=lambda c: (-c["score"], c["start"]))
+
+
 def _shortlist(candidates, baseline):
-    # Always include heuristic winners, then admit alternatives only if at
+    # Include highest-scoring heuristic winners, then admit alternatives only if at
     # least 45% of each compared excerpt is different. Without diversity, the
     # shortlist can fill with nearly identical shifts of a single passage.
-    shortlist = list(baseline)
+    shortlist = list(baseline[:_MAX_GPT_CANDIDATES])
     for item in candidates:
         if len(shortlist) >= _MAX_GPT_CANDIDATES:
             break
