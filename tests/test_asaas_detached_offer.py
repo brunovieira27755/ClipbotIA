@@ -16,12 +16,14 @@ class DetachedOfferTests(TestCase):
         self.assertNotIn("installment", p)
         self.assertNotIn("subscription", p)
         self.assertEqual(p["items"][0]["value"], 150)
-        self.assertIn("1630 minutos", p["items"][0]["description"])
+        self.assertIn("1.630 min · equivalente a 13 podcasts de 2h + 70 min", p["items"][0]["description"])
+        self.assertIn("até 10 cortes por podcast (130 nos episódios completos)", p["items"][0]["description"])
 
     def test_essencial_fixed_price_and_allowance(self):
         p = detached_checkout_payload(dict(self.order,offer_code="essencial",amount_cents=10000,granted_minutes=820))
         self.assertEqual(p["items"][0]["value"],100)
-        self.assertIn("820 minutos",p["items"][0]["description"])
+        self.assertIn("820 min · equivalente a 6 podcasts de 2h + 100 min",p["items"][0]["description"])
+        self.assertIn("até 10 cortes por podcast (60 nos episódios completos)",p["items"][0]["description"])
 
     def test_rejects_pro_and_mutated_quota(self):
         with self.assertRaises(ValueError):

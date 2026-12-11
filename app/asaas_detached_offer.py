@@ -7,6 +7,7 @@ REFERENCE = re.compile(r"rabbit-asaas-oneoff-[0-9a-f]{32}")
 PROVIDER_ID = re.compile(r"[A-Za-z0-9_-]{4,90}")
 PAYMENT_ID = re.compile(r"pay_[A-Za-z0-9_-]{4,86}")
 DASHBOARD = "https://app.rabbitdesign.com.br/dashboard"
+CUTS_PER_PODCAST = 10
 
 
 def verify_offer(order):
@@ -18,6 +19,17 @@ def verify_offer(order):
     return quote
 
 
+def podcast_equivalence(total_minutes):
+    return divmod(total_minutes, 120)
+
+
+def offer_copy(minutes):
+    podcasts, remaining = podcast_equivalence(minutes)
+    display = f"{minutes:,}".replace(",", ".")
+    return (f"{display} min · equivalente a {podcasts} podcasts de 2h + {remaining} min"
+            f" · até {CUTS_PER_PODCAST} cortes por podcast ({podcasts * CUTS_PER_PODCAST} nos episódios completos)")
+
+
 def detached_checkout_payload(order):
     cents, minutes, name = verify_offer(order)
     return {
@@ -26,7 +38,7 @@ def detached_checkout_payload(order):
         "minutesToExpire": 30,
         "callback": {k: DASHBOARD for k in ("successUrl", "cancelUrl", "expiredUrl")},
         "items": [{"name": f"Rabbit Design · Pacote Avulso {name}",
-                   "description": f"{minutes} minutos em pagamento único, sem renovação.",
+                   "description": offer_copy(minutes) + ". Pagamento único, sem renovação.",
                    "quantity": 1, "value": cents // 100}],
     }
 

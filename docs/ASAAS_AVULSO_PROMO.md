@@ -1,8 +1,11 @@
 # Rabbit: promoção avulsa Asaas, sem recorrência
-- Essencial: R$ 100,00 e 820 minutos no total.
-- Creator: R$ 150,00 e 1.630 minutos no total.
+- Essencial: R$ 100,00 · 820 min (equivalente a **6 podcasts de 2h + 100 min**; até **60 cortes** nos episódios completos).
+- Creator: R$ 150,00 · 1.630 min (equivalente a **13 podcasts de 2h + 70 min**; até **130 cortes** nos episódios completos).
 - 20 compradores no total, não 20 por pacote. Uma vaga por conta verificada. Pro não elegível.
-- Não alterar as assinaturas existentes nem o catálogo recorrente. Validade dos créditos deve aparecer antes da compra.
+- Não alterar as assinaturas existentes nem o catálogo recorrente. Validade dos créditos deve aparecer antes da compra. A equivalência usa a duração de
+120 minutos do original e não garante que qualquer arquivo de 2h caiba no limite
+de upload. O Studio pode gerar até 10 cortes por podcast quando o conteúdo
+comporta trechos distintos. O limite não garante o total nem a duração de cada corte.
 
 A reserva de vagas desta proposta é isolada e não emite cobranças ou habilita vendas.
 Integrar pelo checkout Asaas `DETACHED` para cada conta autenticada, com referência e ID
