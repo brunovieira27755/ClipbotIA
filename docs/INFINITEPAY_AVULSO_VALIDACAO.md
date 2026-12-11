@@ -33,3 +33,44 @@ verificada na promoção de 20 clientes no total. Pro e mensalidades fechados.
   cortes já prontos após o vencimento. Exibir os termos no checkout, no recibo e
   no Estúdio e testar que o débito obedece ao vencimento. Não confundir o prazo
   de exemplo dos testes com condição comercial.
+
+## Aceite no Estúdio: conta comum, sem assinatura
+
+Rodar em ambiente descartável, começando pelo site no celular. Usar uma
+conta comum e pagamento confirmado por resposta simulada, sem cortesia, sem
+assinatura e sem carteira legada. O crédito deve aparecer como avulso. Para a
+mídia estrutural de teste, usar `build_fixture(path)` em
+`tests/test_infinitepay_studio_fixture.py` (50,5 MB, MP4 com vídeo e áudio).
+O arquivo tem barras animadas e tom, não conversa: para avaliar seleção de
+cortes/legendas, troque o tom por fala sintética com texto conhecido ou use
+transcrição determinística e marque a etapa substituída.
+
+1. Abra o Estúdio pela conta comum e envie o arquivo pela rota multipart
+   normal: 32.000.000 e 18.500.000 bytes. Confira a declaração e os dois
+   objetos privados. Uma segunda conta deve continuar sem acesso a partes,
+   plano de revisão e aos resultados pertencentes à primeira.
+2. Faça um projeto com revisão antes de renderizar. Confira a primeira
+   reserva de 1,37 min (fonte de 82s), aprove a revisão, e valide o MP4
+   e o SRT. O saldo deve cair uma vez e apenas no lote do pedido. Não criar
+   assinatura, débito na carteira legada nem publicação social.
+3. Rode a mesma jornada com assinatura normal; ela deve continuar usando
+   a regra anterior. Simule notificação de pagamento duplicada, erro de
+   render e recuperação de reserva, verificando a conta, o lote e o job.
+   Nunca restaurar para o saldo mensal nem liberar saldo expirado/estornado.
+4. Teste enfileiramento sem reserva antes do vencimento (não debita depois)
+   separado de uma revisão que já reservou e cruza o vencimento. Para a
+   última, aplique apenas a política de conclusão/download acordada e
+   publicada, sem confundir vencimento com estorno.
+
+Ainda pendente ponta a ponta: sessão do cliente, API Projects, política de
+inserção das partes, reserva do worker, aprovação/retomada e exportações
+têm barreiras distintas. O teste local do arquivo valida reconstituição
+byte a byte, áudio/vídeo decodificável no fim e recusa de parte truncada;
+não valida Storage hospedado, cobrança, compra ou permissão avulsa.
+
+O diagnóstico reproduzível `tests/infinitepay_studio_baseline.mjs` usa as
+definições do repositório em PGlite com um lote avulso simulado. Hoje o lote
+sozinho **não** passa na inserção multipart, na reserva ou na retomada; a
+assinatura de controle passa e não altera o lote. Isso é linha de base,
+não teste de aceite. Substituir esses resultados esperados por casos
+positivos quando a integração de acesso for implementada.
