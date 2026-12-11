@@ -79,19 +79,57 @@ const ClipStudio = (() => {
       const url="/api/jobs/"+job.id+"/plan",plan=await request(url);
       if(turn!==revision)return;
       body.replaceChildren(node("h3","Escolha os trechos para renderizar"));
+      body.append(node("p","Opcional: ajuste o começo e o fim dentro de cada sugestão, deixando de 15 a 90 segundos. Os tempos são do vídeo original."));
       const choices=[];
-      for(const clip of plan.candidates){
+      function bounds(value,min,max,labelText){
+        const field=node("div","");field.className="field";
+        const label=node("label",labelText+" ");
+        const input=node("input","");
+        input.type="number";input.inputMode="decimal";input.step="0.001";input.min=min;input.max=max;
+        input.value=value;input.required=true;label.append(input);
+        field.append(label);return [field,input];
+      }
+      for(const [index,clip] of plan.candidates.entries()){
         const label=node("label","");label.className="studio-check";const input=node("input","");
-        input.type="checkbox";input.checked=true;choices.push(input);
-        label.append(input,stamp(clip.start)+"–"+stamp(clip.end)+" · "+clip.reason);body.append(label,node("p",clip.text));
+        input.type="checkbox";input.checked=true;
+        label.append(input,stamp(clip.start)+"–"+stamp(clip.end)+" · "+clip.reason);
+        body.append(label,node("p",clip.text));
+        const min=Math.ceil(clip.start*1000-1e-6),max=Math.floor(clip.end*1000+1e-6);
+        if(!Number.isSafeInteger(min)||!Number.isSafeInteger(max)||max-min<15000){
+          choices.push({input,index});continue;
+        }
+        const options=node("details","");options.className="studio-options";
+        options.append(node("summary","Ajustar início e fim do trecho "+(index+1)));
+        const [startLabel,from]=bounds(min/1000,min/1000,(max-15000)/1000,"Início (segundos)");
+        const [endLabel,to]=bounds(max/1000,(min+15000)/1000,max/1000,"Fim (segundos)");
+        const reset=button("Voltar ao trecho sugerido",()=>{from.value=min/1000;to.value=max/1000;});
+        const fields=node("div","");fields.className="studio-fields";fields.append(startLabel,endLabel);
+        options.append(fields,reset);body.append(options);
+        choices.push({input,index,from,to,min,max,options});
       }
       const status=node("p","");status.setAttribute("role","status");
-      const apply=async selected=>{ok.disabled=true;cancel.disabled=true;
-        try{await request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({choices:selected})});
-          body.replaceChildren(node("p",selected?"Trechos aprovados para renderização.":"Plano cancelado. Reserva liberada."));await refresh()}
-        catch(e){status.textContent=e.message;ok.disabled=false;cancel.disabled=false}};
-      const ok=button("Aprovar e gerar MP4",()=>{const picked=choices.flatMap((c,i)=>c.checked?[i]:[]);
-        if(picked.length)apply(picked);else status.textContent="Selecione pelo menos um trecho."});
+      const apply=async (selected,trims)=>{ok.disabled=true;cancel.disabled=true;
+        try{await request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(trims?.length?{choices:selected,trims}:{choices:selected})});}
+        catch(e){if(turn===revision){status.textContent=e.message;ok.disabled=false;cancel.disabled=false}return}
+        if(turn===revision)body.replaceChildren(node("p",selected?"Trechos aprovados para renderização.":"Plano cancelado. Reserva liberada."));
+        try{await refresh()}catch(_){/* Approval is already persisted; a refresh failure must not unlock it. */}
+      };
+      const ok=button("Aprovar e gerar MP4",()=>{
+        const picked=choices.filter(c=>c.input.checked);
+        if(!picked.length){status.textContent="Selecione pelo menos um trecho.";return}
+        const trims=[];
+        for(const row of picked){
+          if(!row.from||(row.from.valueAsNumber===row.min/1000&&row.to.valueAsNumber===row.max/1000))continue;
+          const start_ms=Math.round(row.from.valueAsNumber*1000),end_ms=Math.round(row.to.valueAsNumber*1000);
+          if(!row.from.checkValidity()||!row.to.checkValidity()||!Number.isSafeInteger(start_ms)||!Number.isSafeInteger(end_ms)
+              ||start_ms<row.min||end_ms>row.max||end_ms-start_ms<15000||end_ms-start_ms>90000){
+            row.options.open=true;row.from.focus();
+            status.textContent="Trecho "+(row.index+1)+": mantenha de 15 a 90 segundos dentro da sugestão.";return;
+          }
+          if(start_ms!==row.min||end_ms!==row.max)trims.push({index:row.index,start_ms,end_ms});
+        }
+        status.textContent="";apply(picked.map(c=>c.index),trims);
+      });
       const cancel=button("Descartar plano e liberar minutos",()=>apply(null));body.append(ok,cancel,status);
     }catch(e){if(turn===revision)body.textContent=e.message}
   }
