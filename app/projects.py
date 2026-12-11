@@ -7,7 +7,7 @@ from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
 from urllib.parse import urlencode,quote
 from fastapi import APIRouter,Header,HTTPException
-from pydantic import BaseModel,Field,StrictInt,StrictStr,model_validator
+from pydantic import BaseModel,ConfigDict,Field,StrictInt,StrictStr,model_validator
 from media_uploads import MAX_FILE_BYTES, PART_BUCKET, storage_objects
 router=APIRouter()
 MIN_SOURCE_BYTES=1024
@@ -228,8 +228,16 @@ def outputs(authorization:str|None=Header(default=None)):
     rows=service("/rest/v1/video_outputs",{"select":"id,project_id,job_id,duration_seconds,created_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
     return {"outputs":rows}
 
+class PlanTrim(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    index:StrictInt=Field(ge=0,le=9)
+    start_ms:StrictInt=Field(ge=0,le=9_007_199_254_740_991)
+    end_ms:StrictInt=Field(ge=0,le=9_007_199_254_740_991)
+
 class PlanDecision(BaseModel):
-    choices:list[StrictInt]|None=Field(default=None,min_length=1,max_length=10)
+    model_config=ConfigDict(extra="forbid")
+    choices:list[StrictInt]|None=Field(min_length=1,max_length=10)
+    trims:list[PlanTrim]|None=Field(default=None,min_length=1,max_length=10)
 
 @router.get("/api/jobs/{job_id}/plan")
 def plan(job_id:uuid.UUID,authorization:str|None=Header(default=None)):
@@ -242,8 +250,17 @@ def plan(job_id:uuid.UUID,authorization:str|None=Header(default=None)):
 @router.post("/api/jobs/{job_id}/plan")
 def decide(job_id:uuid.UUID,data:PlanDecision,authorization:str|None=Header(default=None)):
     user,_=customer(authorization)
-    accepted=service("/rest/v1/rpc/studio_decide_plan",payload={"p_user":user["id"],"p_job":str(job_id),
-                     "p_choices":data.choices},method="POST")
+    if data.trims:
+        if (not data.choices or len(set(data.choices))!=len(data.choices)
+                or len({t.index for t in data.trims})!=len(data.trims)
+                or any(t.index not in data.choices or not 15_000<=t.end_ms-t.start_ms<=90_000 for t in data.trims)):
+            raise HTTPException(422,"Escolha recortes válidos de 15 a 90 segundos.")
+        accepted=service("/rest/v1/rpc/studio_decide_trimmed_plan",payload={
+            "p_user":user["id"],"p_job":str(job_id),"p_choices":data.choices,
+            "p_trims":[trim.model_dump() for trim in data.trims]},method="POST")
+    else:
+        accepted=service("/rest/v1/rpc/studio_decide_plan",payload={"p_user":user["id"],"p_job":str(job_id),
+                         "p_choices":data.choices},method="POST")
     if not accepted:raise HTTPException(409,"O plano expirou, mudou ou contém uma escolha inválida")
     return {"saved":True}
 
