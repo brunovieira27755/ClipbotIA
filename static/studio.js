@@ -95,6 +95,65 @@ const ClipStudio = (() => {
       const cancel=button("Descartar plano e liberar minutos",()=>apply(null));body.append(ok,cancel,status);
     }catch(e){if(turn===revision)body.textContent=e.message}
   }
+  // SRT edits stay in this rendition's browser view. The server report, source,
+  // MP4, and any publication remain untouched; only the local sidecar is exported.
+  function captionCues(srt) {
+    if(typeof srt!=="string"||srt.length>=55000)return null; // reports at cap may be truncated
+    const chunks=srt.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n").trim().split(/\n[ \t]*\n+/);
+    const timing=/^(\d{2,}:\d{2}:\d{2},\d{3})[ \t]+-->[ \t]+(\d{2,}:\d{2}:\d{2},\d{3})$/;
+    function millis(stamp){
+      const [h,m,sec,ms]=stamp.split(/[:,]/).map(Number);
+      const t=((h*60+m)*60+sec)*1000+ms;
+      return m<60&&sec<60&&Number.isSafeInteger(t)?t:NaN;
+    }
+    const cues=[];
+    for(const chunk of chunks){
+      const [index,time,...lines]=chunk.split("\n");
+      const match=timing.exec(time||"");
+      const text=lines.join("\n").trim();
+      if(index.trim()!==String(cues.length+1)||!match||!text||!(millis(match[2])>millis(match[1])))return null;
+      cues.push({timing:time,original:text,text});
+    }
+    return cues;
+  }
+  function captionEditor(cues,clipName){
+    const panel=node("details","");panel.className="studio-options caption-sidecar";
+    const explanation=node("p","Corrija o texto e baixe um novo SRT com os mesmos tempos. As alterações ficam neste navegador enquanto o corte estiver aberto; não mudam o MP4, as legendas gravadas nele nem o conteúdo publicado.");
+    const form=node("form",""),choice=node("select","");
+    const choiceLabel=node("label","Trecho da legenda");choiceLabel.append(choice);
+    for(let i=0;i<cues.length;i++)choice.add(new Option((i+1)+" · "+cues[i].timing,i));
+    const edit=node("textarea","");edit.rows=4;edit.maxLength=2000;edit.value=cues[0].text;
+    const editLabel=node("label","Texto do trecho");editLabel.append(edit);
+    const feedback=node("p","");feedback.setAttribute("role","status");
+    const actions=node("div","");actions.className="studio-actions";
+    const prev=button("Anterior",()=>show(active-1)),next=button("Próximo",()=>show(active+1));
+    const restore=button("Restaurar trecho",()=>{edit.value=cues[active].original;record();edit.focus()});
+    const save=node("button","Baixar SRT corrigido");save.type="submit";save.className="btn primary sm";
+    let active=0;
+    function record(){
+      cues[active].text=edit.value.replace(/\r/g,"").split("\n").map(line=>line.trim()).filter(Boolean).join("\n");
+      feedback.textContent="";
+    }
+    function controls(){prev.disabled=active===0;next.disabled=active===cues.length-1}
+    function show(index){
+      if(index<0||index>=cues.length)return;
+      record();active=index;choice.value=String(index);edit.value=cues[index].text;controls();
+    }
+    choice.onchange=()=>show(Number(choice.value));
+    edit.oninput=record;controls();
+    form.onsubmit=ev=>{
+      ev.preventDefault();record();
+      const empty=cues.findIndex(c=>!c.text);
+      if(empty!==-1){show(empty);feedback.textContent="Preencha o texto deste trecho antes de baixar.";edit.focus();return;}
+      const srt=cues.map((c,i)=>(i+1)+"\n"+c.timing+"\n"+c.text).join("\n\n")+"\n";
+      downloadText(srt,clipName+"-legendas-corrigidas.srt","application/x-subrip");
+      feedback.textContent="SRT corrigido preparado para download. O MP4 permanece igual.";
+    };
+    actions.append(prev,next,restore,save);
+    form.append(choiceLabel,editLabel,actions,feedback);
+    panel.append(node("summary","Corrigir texto das legendas (SRT)"),explanation,form);
+    return panel;
+  }
   async function openOutput(item,request){
     const turn=++revision, section=el("review-panel"),body=el("review-body");
     section.hidden=false;section.scrollIntoView({block:"start"});body.textContent="Abrindo o corte…";
@@ -129,6 +188,8 @@ const ClipStudio = (() => {
       if(report.transcript)tools.append(button("Baixar texto",()=>downloadText(title+"\n\n"+report.transcript,clipName+".txt","text/plain")));
       if(data.editorial_report)tools.append(button("Relatório de edição",()=>downloadText(JSON.stringify(report,null,2),clipName+"-edicao.json","application/json")));
       body.append(tools);
+      const cues=captionCues(report.subtitles);
+      if(cues)body.append(captionEditor(cues,clipName));
       if(typeof ClipSocial!=="undefined")ClipSocial.schedule(item,body);
       if(report.reason)body.append(node("p",stamp(report.start)+"–"+stamp(report.end)+" no original · "+report.reason+"."));
       if(report.director)body.append(node("p",(report.director==="applied"?"Direção com GPT":"Direção local")+" · "+layouts[report.layout]+"."));
