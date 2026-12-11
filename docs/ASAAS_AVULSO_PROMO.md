@@ -1,0 +1,17 @@
+# Rabbit: promoção avulsa Asaas, sem recorrência
+- Essencial: R$ 100,00 e 820 minutos no total.
+- Creator: R$ 150,00 e 1.630 minutos no total.
+- 20 compradores no total, não 20 por pacote. Uma vaga por conta verificada. Pro não elegível.
+- Não alterar as assinaturas existentes nem o catálogo recorrente. Validade dos créditos deve aparecer antes da compra.
+
+A reserva de vagas desta proposta é isolada e não emite cobranças ou habilita vendas.
+Integrar pelo checkout Asaas `DETACHED` para cada conta autenticada, com referência e ID
+do checkout no pedido interno. Não enviar links genéricos, nem vincular a conta pelo e-mail
+que o pagador digitou. Nunca liberar crédito pelo redirecionamento de volta.
+Exigir prova canônica da mesma conta Asaas, pedido, checkout, pagamento único e valor.
+Crédito, recibo idempotente e acesso temporário ao Studio devem ser registrados na
+mesma transação; não somar minutos promocionais a saldos futuros se o lote expirou.
+Receber cancelamento, estorno e contestação sem duplicar nem remover créditos de outros
+pedidos. Vaga com resultado incerto não pode ser reutilizada; prover um caminho para
+cancelamento/expiração confirmados pelo provedor. Testar o 21º cliente, pagamentos repetidos
+e notificações tardias, reembolsos e expiração antes de gerar qualquer link real.
