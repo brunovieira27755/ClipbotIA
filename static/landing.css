@@ -227,3 +227,13 @@ html:has(.landing-auth[open]) { overflow: hidden; }
 }
 .rabbit-runner img { position: absolute; width: 106%; height: 106%; max-width: none; object-fit: contain; transform: scaleX(-1); }
 @media (prefers-reduced-motion: reduce) { .rabbit-runner { display: none; } }
+
+/* Public preview of the one-off campaign. No payment controls are rendered. */
+.landing-plans .launch-offers { grid-template-columns: repeat(2,minmax(0,1fr)); max-width: 870px; margin-inline: auto; }
+.landing-plans .launch-offers .features-list { margin-bottom: 0; }
+.landing-plans .launch-offers .minutes strong { color: var(--ink); }
+.landing-launch-status { max-width: 870px; margin: 20px auto 0; color: var(--muted); font-size: 13px; }
+.landing-launch-status p { margin: 5px 0; }
+.landing-launch-status strong { color: var(--ink); }
+.landing-launch-status a { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 650px) { .landing-plans .launch-offers { grid-template-columns: 1fr; } }
