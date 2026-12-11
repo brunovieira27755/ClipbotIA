@@ -214,3 +214,16 @@ html:has(.landing-auth[open]) { overflow: hidden; }
 @keyframes rabbit-progress { from { transform: scaleX(.15); } to { transform: scaleX(1); } }
 @keyframes rabbit-playhead { 0% { left: 0%; opacity: 0; } 12% { opacity: .9; } 80% { opacity: .9; } 100% { left: 92%; opacity: 0; } }
 @keyframes rabbit-section { from { opacity: .72; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+
+/* The uploaded mascot keeps its own plum color on the lavender brand tile. */
+.landing-mark.rabbit-brand-image { position: relative; background: #ddc6ff; border-color: #e3ceff; overflow: hidden; }
+.rabbit-brand-image img { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 116%; height: 116%; max-width: none; object-fit: contain; user-select: none; }
+.rabbit-runner {
+  position: fixed; left: 0; top: 0; width: var(--rabbit-size); height: var(--rabbit-size);
+  z-index: 22; display: grid; place-items: center; pointer-events: none;
+  will-change: transform, opacity; border-radius: 24%;
+  background: radial-gradient(circle at 40% 33%, #f6eaff, #c491ff 85%);
+  box-shadow: 0 0 18px 4px #b378fa90;
+}
+.rabbit-runner img { position: absolute; width: 106%; height: 106%; max-width: none; object-fit: contain; transform: scaleX(-1); }
+@media (prefers-reduced-motion: reduce) { .rabbit-runner { display: none; } }
