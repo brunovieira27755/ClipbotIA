@@ -7,7 +7,7 @@
   <meta name="description" content="Conheça o Rabbit Design, o estúdio de edição com IA para transformar podcasts e gravações em cortes para redes sociais.">
   <title>Rabbit Design | Estúdio inteligente de vídeos</title>
   <link rel="stylesheet" href="/static/styles.css">
-  <link rel="stylesheet" href="/static/landing.css?v=rabbit-logo-run-1">
+  <link rel="stylesheet" href="/static/landing.css?v=avulso-preview-1">
   <script src="/static/landing-rabbit.js?v=1" defer></script>
   <script src="/static/app.js?v=publication-upload-1" defer></script>
 </head>
@@ -29,7 +29,7 @@
       <div class="hero-copy">
         <p class="preview-badge">Em desenvolvimento</p>
         <h1 id="hero-title">Transforme vídeos longos em cortes <em>para suas redes.</em></h1>
-        <p>Estamos criando um estúdio com IA para transformar podcasts, lives e gravações em conteúdo curto, com seleção de trechos, legendas e formato vertical.</p>
+        <p>Um podcast de 2 horas pode render até 10 cortes. Envie o episódio, revise os trechos e exporte vídeos verticais com legendas.</p>
         <div class="landing-actions">
           <button class="btn primary" type="button" id="hero-login" aria-haspopup="dialog">Criar conta <svg class="landing-cta-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 12.5 12 4m-5 0h5v5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <a href="#como-funciona"><span aria-hidden="true">▷</span> Ver como vai funcionar</a>
@@ -92,7 +92,7 @@
       <div>
         <h2 id="landing-publication-title">Automação da publicação</h2>
         <p>Envie uma gravação, gere os cortes e revise o resultado no Estúdio. O upload não publica nada nas suas redes.</p>
-        <p>Quando a automação estiver disponível na sua conta, escolha a rede conectada e autorize o envio.</p>
+        <p>Estamos testando o envio direto para o canal do criador. Os primeiros testes foram privados, no YouTube; a publicação automática ainda não está disponível para clientes.</p>
       </div>
       <a class="btn primary" href="https://app.rabbitdesign.com.br/studio#project-form">Ir para o upload</a>
     </section>
@@ -100,13 +100,36 @@
     <section class="section landing-plans" id="planos" aria-labelledby="plans-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="plans-title">Seu volume, seu plano.</h2>
-          <p>A franquia mensal considera a duração dos vídeos originais.</p>
-          <p id="upload-note">Prévia do editor com vídeos MP4 de até 200 MB por arquivo.</p>
+          <p class="preview-badge">Pré-lançamento</p>
+          <h2 id="plans-title">Pacotes de lançamento</h2>
+          <p>Pagamento único, sem renovação. As condições de lançamento valem para os primeiros 20 clientes, somando os dois pacotes, quando as vendas abrirem.</p>
         </div>
-        <div class="cards" id="plan-grid"></div>
-        <p class="landing-sales-note"><a href="/ajuda#vendedor">Dados do vendedor e atendimento</a></p>
-        <p class="landing-sales-note" id="sales-note">Vendas fechadas durante a validação do editor.</p>
+        <div class="cards launch-offers">
+          <article class="card" aria-labelledby="offer-essential">
+            <h3 class="card-label" id="offer-essential">Essencial avulso</h3>
+            <p class="price">R$ 100 <small>pagamento único</small></p>
+            <p class="minutes"><strong>820 min</strong> · 6 podcasts de 2h + 100 min</p>
+            <ul class="features-list">
+              <li>Até 10 cortes por podcast</li>
+              <li>Até 60 cortes nos 6 episódios completos</li>
+            </ul>
+          </article>
+          <article class="card featured" aria-labelledby="offer-creator">
+            <h3 class="card-label" id="offer-creator">Creator avulso</h3>
+            <p class="price">R$ 150 <small>pagamento único</small></p>
+            <p class="minutes"><strong>1.630 min</strong> · 13 podcasts de 2h + 70 min</p>
+            <ul class="features-list">
+              <li>Até 10 cortes por podcast</li>
+              <li>Até 130 cortes nos 13 episódios completos</li>
+            </ul>
+          </article>
+        </div>
+        <div class="landing-launch-status">
+          <p><strong>Vendas fechadas por enquanto.</strong> O Pro ilimitado não faz parte desta oferta.</p>
+          <p>A equivalência usa a duração dos vídeos originais. A quantidade de cortes depende do conteúdo de cada episódio.</p>
+          <p id="upload-note">Prévia do editor com vídeos MP4 de até 200 MB por arquivo.</p>
+          <p><a href="/ajuda">Atendimento</a></p>
+        </div>
       </div>
     </section>
   </main>
