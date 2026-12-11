@@ -1,5 +1,4 @@
 """Cloud adapter for the ClipBot desktop editorial tools."""
-import re
 import hashlib
 import subprocess
 from pathlib import Path
@@ -7,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 from . import ai_visual_editor as visual
 from . import clean_framing, gpt_editorial_director, webcam_detector
+from .captions import context_in_cut, portrait_cues
 from .editorial import face_positions, pane_filter, validate_rendered_clip, write_camera, write_srt
 from .quality import probe_source
 from .research import ResearchEngine
@@ -28,25 +28,6 @@ def direct(clips, segments, settings, feedback):
     gpt_editorial_director.apply_to_plan(plan)
     status = plan.get("gpt_editorial", {}).get("status", "local")
     return plan["clips"], status
-
-
-def captions(segments, style):
-    if style != "dynamic":
-        return segments
-    cues = []
-    for segment in segments:
-        words = segment.get("words") or []
-        if not words:
-            cues.append(segment)
-            continue
-        group = []
-        for word in words:
-            group.append(word)
-            if len(group) == 4 or re.search(r"[!?.,…]$", word["text"]) or word is words[-1]:
-                cues.append({"start": group[0]["start"], "end": group[-1]["end"],
-                             "text": " ".join(w["text"] for w in group)})
-                group = []
-    return cues
 
 
 def research_sources(settings, segments, folder):
@@ -136,11 +117,12 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
     broll = layout=="broll" and lower is not None
     height = 864 if (lower and not broll) or webcam else 1920
     actions = []
+    in_cut = list(context_in_cut(segments,start,end))
     if settings["caption"] == "dynamic":
-        actions = visual.validate_actions(visual.plan_visual_actions(clip,segments,meta["display_width"],
+        actions = visual.validate_actions(visual.plan_visual_actions(clip,in_cut,meta["display_width"],
                                           meta["display_height"],settings["focus"]),length)
     graph = []
-    passage = [s["text"] for s in segments if s["end"]>start and s["start"]<end]
+    passage = [s["text"] for s in in_cut]
     manual_title = clean_title(settings.get("manual_title", ""))
     title = manual_title or generate_title(" ".join(passage)) or "Corte"
     fixed_camera = layout == "solo" and settings.get("fixed_camera") is True
@@ -148,7 +130,7 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
         actions = [action for action in actions if action.get("type") != "camera_cut"]
     export_profile = "compact" if settings.get("export_profile") == "compact" else "standard"
     crf,maxrate,bufsize = ("23","2400k","4800k") if export_profile == "compact" else ("19","3800k","7600k")
-    audit=audit_clip({**clip,"ai_edit_actions":actions},segments)
+    audit=audit_clip({**clip,"ai_edit_actions":actions},in_cut)
     with TemporaryDirectory(prefix="rabbit_studio_") as tmp:
         folder = Path(tmp)
         cmd = ["ffmpeg","-v","error","-nostdin","-y","-ss",str(start),"-threads","2","-f","mov","-i",str(source.resolve())]
@@ -190,7 +172,8 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             graph.append(label+"[bottom]vstack=shortest=1[composed]")
             label = "[composed]"
         srt = folder/"captions.srt"
-        write_srt(captions(segments,settings["caption"]), start,end,srt)
+        caption_segments = portrait_cues(segments, start, end) if settings["caption"] == "dynamic" else in_cut
+        write_srt(caption_segments, start,end,srt)
         filters = ["format=yuv420p"]
         if settings["caption"] != "clean" and srt.stat().st_size:
             filters.append("subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=18,Outline=2,MarginV=28'")

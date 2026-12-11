@@ -27,7 +27,7 @@ class PortraitRenderTests(unittest.TestCase):
             report=studio.render(source,None,music,out,{"start":0,"end":3,"reason":"Pergunta"},segments,settings,
                                  studio.probe_source(source),"local",{})
             self.assertEqual(report["layout"],"gameplay")
-            self.assertIn("00:00:02,000",report["subtitles"])
+            self.assertIn("00:00:00,000 --> 00:00:03,000\nComo foi a grande final?",report["subtitles"])
             video=studio.probe_source(out)
             self.assertEqual((video["display_width"],video["display_height"],video["fps_ratio"]),(1080,1920,"24/1"))
             self.assertTrue(video["audio_present"])

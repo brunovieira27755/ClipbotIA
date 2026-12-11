@@ -167,7 +167,8 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
                          if pattern.search(text)) for text in texts]
     cue_scores = {}
     switches = [bool(_TOPIC_SWITCH.search(text)) for text in texts]
-    sentence_ends = [bool(_SENTENCE_END.search(text.strip())) for text in texts]
+    sentence_ends = [bool(_SENTENCE_END.search(text.strip())) and not cue["dangling"]
+                     for text, cue in zip(texts, cues)]
     terms = set(re.findall(r"\b\w{4,}\b",norm(brief))) - {"cortes","corte","video","sobre","parte","quero","fazer","falas","favor","para","mais","completo"}
     candidates = []
     for i, first in enumerate(valid):
@@ -195,8 +196,13 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
             if not sentence_ends[j]:
                 continue
             block = valid[i:j+1]
-            coverage = sum(max(0.0, min(end,x["end"])-max(start,x["start"]))
-                           for x in block)
+            # Measure the union of speech intervals; overlapping ASR timestamps
+            # must not make long stretches of silence look like continuous dialogue.
+            coverage, covered_until = 0.0, start
+            for seg in block:
+                stop = min(end, seg["end"])
+                coverage += max(0.0, stop - max(covered_until, seg["start"]))
+                covered_until = max(covered_until, stop)
             if coverage/max(length,1) < 0.45:
                 continue
             full = " ".join(texts[i:j+1])
@@ -213,7 +219,8 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
             relevance = len(terms.intersection(norm(full).split())) if terms else 0
             score = round(25 + cue*1.7 + coverage/length*35 - length_penalty
                           + 8*exchange + 9*outcome + 4*closing["conclusion"]
-                          - 6*closing["question"] + min(18, 5*relevance), 2)
+                          - 6*closing["question"] - 12*opening["weak_start"]
+                          + min(18, 5*relevance), 2)
             candidates.append({
                 "start":round(start,3),"end":round(end,3),"score":score,
                 "reason":("Pergunta seguida de resposta" if exchange else "Preparação e desfecho" if outcome
@@ -415,7 +422,8 @@ def write_srt(segments, start, end, dest):
         a, b = max(start, seg["start"]), min(end, seg["end"])
         if b <= a:
             continue
-        txt = seg["text"].replace("\n", " ").strip()
+        # Only the controlled caption builder supplies line boundaries.
+        txt = ("\n".join(seg["lines"]) if "lines" in seg else seg["text"].replace("\n", " ")).strip()
         if not txt:
             continue
         captions.append(f"{len(captions)+1}\n{timecode(a-start)} --> {timecode(b-start)}\n{txt}\n")
