@@ -10,7 +10,7 @@ from . import clean_framing, gpt_editorial_director, webcam_detector
 from .editorial import face_positions, pane_filter, validate_rendered_clip, write_camera, write_srt
 from .quality import probe_source
 from .research import ResearchEngine
-from .titles import generate_title,make_title_ass
+from .titles import clean_title,generate_title,make_title_ass
 from .professional_audit import audit_clip
 
 
@@ -75,12 +75,56 @@ def crop(region):
     return webcam_detector.Rect(**region).as_crop()
 
 
+def soundtrack_window(options, length):
+    """Bound optional controls read from project JSON, then resolve clip-relative timings."""
+    options = options or {}
+    start = options.get("start_seconds", 0)
+    end = options.get("end_seconds")
+    volume = options.get("volume_percent", 12)
+    fade_in = options.get("fade_in_seconds", 0)
+    fade_out = options.get("fade_out_seconds", 0)
+    checks = [(start,0,89), (volume,0,50), (fade_in,0,5), (fade_out,0,5)]
+    if end is not None:
+        checks.append((end,1,90))
+    if (any(type(v) is not int or not lo<=v<=hi for v,lo,hi in checks)
+        or (end is not None and end<=start)):
+        raise ValueError("Ajustes de trilha inválidos.")
+    stop = min(length,end) if end is not None else length
+    if stop<=start or not volume:
+        return None
+    return {"start_seconds":start,"end_seconds":stop,"volume_percent":volume,
+            "fade_in_seconds":min(fade_in,(stop-start)/2),
+            "fade_out_seconds":min(fade_out,(stop-start)/2),
+            "legacy_shape":start==0 and end is None and not fade_in and not fade_out}
+
+
+def soundtrack_filter(input_index, window):
+    gain=window["volume_percent"]/100
+    if window["legacy_shape"]:
+        # Keep the original full-length mix when no timing or fade is requested.
+        return f"[{input_index}:a:0]volume={gain:.2f}[bed]"
+    start=window["start_seconds"]
+    duration=window["end_seconds"]-start
+    filters=[f"atrim=duration={duration:.6f}","asetpts=PTS-STARTPTS",f"volume={gain:.2f}"]
+    if window["fade_in_seconds"]:
+        filters.append(f"afade=t=in:st=0:d={window['fade_in_seconds']:.6f}")
+    if window["fade_out_seconds"]:
+        fade=window["fade_out_seconds"]
+        filters.append(f"afade=t=out:st={duration-fade:.6f}:d={fade:.6f}")
+    if start:
+        filters.append(f"adelay={start*1000}:all=1")
+    return f"[{input_index}:a:0]"+",".join(filters)+"[bed]"
+
+
 def render(source, lower, music, dest, clip, segments, settings, meta, director, research):
     start, end = clip["start"], clip["end"]
     length = end-start
     fps = meta["fps_ratio"] if 1 <= meta["fps"] <= 60 else "60" if meta["fps"] > 60 else "30"
     layout = settings["layout"]
     warnings = []
+    soundtrack = soundtrack_window(settings.get("soundtrack"),length) if music else None
+    if music and not soundtrack and (settings.get("soundtrack") or {}).get("volume_percent",12):
+        warnings.append("O início da trilha ficou fora deste corte.")
     webcam = None
     if layout == "gameplay":
         try:
@@ -97,7 +141,13 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
                                           meta["display_height"],settings["focus"]),length)
     graph = []
     passage = [s["text"] for s in segments if s["end"]>start and s["start"]<end]
-    title = generate_title(" ".join(passage)) or "Corte"
+    manual_title = clean_title(settings.get("manual_title", ""))
+    title = manual_title or generate_title(" ".join(passage)) or "Corte"
+    fixed_camera = layout == "solo" and settings.get("fixed_camera") is True
+    if fixed_camera:
+        actions = [action for action in actions if action.get("type") != "camera_cut"]
+    export_profile = "compact" if settings.get("export_profile") == "compact" else "standard"
+    crf,maxrate,bufsize = ("23","2400k","4800k") if export_profile == "compact" else ("19","3800k","7600k")
     audit=audit_clip({**clip,"ai_edit_actions":actions},segments)
     with TemporaryDirectory(prefix="rabbit_studio_") as tmp:
         folder = Path(tmp)
@@ -110,6 +160,8 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             graph.append(clean_framing.pane_filter("[play]","bottom",1080,1920-height,fps,lower_plan))
         elif layout == "screen":
             top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+",scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1"
+        elif fixed_camera:
+            top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+","+pane_filter(height)
         else:
             write_camera(face_positions(source,start,length,folder),length,folder/"camera.txt")
             top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+",sendcmd=f=camera.txt,"+pane_filter(height,track=True)
@@ -144,22 +196,22 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             filters.append("subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=18,Outline=2,MarginV=28'")
         if visual.write_highlight_ass(actions,folder/"highlights.ass"):
             filters.append("ass=highlights.ass")
-        if settings.get("opening_title") and passage:
+        if manual_title or (settings.get("opening_title") and passage):
             make_title_ass(title,min(length,3),folder/"title.ass")
             filters.append("ass=title.ass")
         graph.append(label+",".join(filters)+"[video]")
         audio = "[0:a:0]asetpts=PTS-STARTPTS"
         if settings["normalize_audio"]:
             audio += ",highpass=f=65,loudnorm=I=-16:TP=-1.5:LRA=11"
-        if music:
+        if soundtrack:
             cmd += ["-stream_loop","-1","-f","mp3","-i",str(music.resolve())]
-            graph.extend([audio+"[voice]",f"[{2 if lower else 1}:a:0]volume=0.12[bed]",
+            graph.extend([audio+"[voice]",soundtrack_filter(2 if lower else 1,soundtrack),
                           "[voice][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.94[audio]"])
         else:
             graph.append(audio+"[audio]")
         cmd += ["-filter_complex_threads","2","-filter_complex",";".join(graph),"-map","[video]","-map","[audio]",
-                "-t",str(length),"-r:v",fps,"-fps_mode:v","cfr","-c:v","libx264","-threads:v","2","-preset","veryfast","-crf","19",
-                "-maxrate","3800k","-bufsize","7600k","-pix_fmt","yuv420p","-c:a","aac","-ar","48000",
+                "-t",str(length),"-r:v",fps,"-fps_mode:v","cfr","-c:v","libx264","-threads:v","2","-preset","veryfast","-crf",crf,
+                "-maxrate",maxrate,"-bufsize",bufsize,"-pix_fmt","yuv420p","-c:a","aac","-ar","48000",
                 "-b:a","192k","-movflags","+faststart",str(dest.resolve())]
         subprocess.run(cmd,cwd=folder,capture_output=True,check=True,timeout=1800)
         validate_rendered_clip(dest,length)
@@ -167,6 +219,7 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             checksum=hashlib.file_digest(output,"sha256").hexdigest()
         return {"title":title,"start":start,"end":end,"reason":clip["reason"],"focus":settings["focus"],
                 "profile":settings.get("profile","Principal"),"caption":settings["caption"],
-                "layout":layout,"fps":fps,"warnings":warnings,"director":director,"notes":clip.get("gpt_editorial_note",{}),
+                "layout":layout,"fps":fps,"export_profile":export_profile,"fixed_camera":fixed_camera,"warnings":warnings,"director":director,"notes":clip.get("gpt_editorial_note",{}),
                 "transcript":" ".join(passage)[:14000],"subtitles":srt.read_text("utf-8")[:55000],
-                "actions":actions,"research":research,"sha256":checksum,"audit":audit}
+                "actions":actions,"research":research,"sha256":checksum,"audit":audit,
+                **({"soundtrack":{k:v for k,v in soundtrack.items() if k!="legacy_shape"}} if soundtrack else {})}

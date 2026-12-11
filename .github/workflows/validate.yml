@@ -43,6 +43,6 @@ jobs:
       - name: Build Linux editorial worker
         run: docker build --file Dockerfile.worker --tag rabbit-editor-worker:ci .
       - name: Validate Linux clip renders and windowed transcription
-        run: docker run --rm -v "$PWD/tests:/app/tests:ro" rabbit-editor-worker:ci python -m unittest tests.test_portrait_render tests.test_windowed_transcription -v
+        run: docker run --rm -v "$PWD/tests:/app/tests:ro" rabbit-editor-worker:ci python -m unittest tests.test_portrait_render tests.test_soundtrack_window tests.test_windowed_transcription -v
       - name: Smoke test FastAPI imports and routes
         run: docker run --rm rabbit-design-cloud:ci python -c "from app.main import app; paths={r.path for r in app.routes}; assert {'/api/health','/auth/callback','/api/assistant/status','/api/projects'}.issubset(paths), paths"

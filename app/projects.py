@@ -7,7 +7,7 @@ from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
 from urllib.parse import urlencode,quote
 from fastapi import APIRouter,Header,HTTPException
-from pydantic import BaseModel,Field,StrictInt
+from pydantic import BaseModel,Field,StrictInt,StrictStr,model_validator
 from media_uploads import MAX_FILE_BYTES, PART_BUCKET, storage_objects
 router=APIRouter()
 MIN_SOURCE_BYTES=1024
@@ -51,10 +51,27 @@ def customer(auth):
         raise HTTPException(403,"Assinatura ativa necessária")
     return user,account
 
+class SoundtrackSettings(BaseModel):
+    start_seconds:StrictInt=Field(default=0,ge=0,lt=90)
+    end_seconds:StrictInt|None=Field(default=None,gt=0,le=90)
+    volume_percent:StrictInt=Field(default=12,ge=0,le=50)
+    fade_in_seconds:StrictInt=Field(default=0,ge=0,le=5)
+    fade_out_seconds:StrictInt=Field(default=0,ge=0,le=5)
+
+    @model_validator(mode="after")
+    def valid_window(self):
+        if self.end_seconds is not None and self.end_seconds<=self.start_seconds:
+            raise ValueError("O fim da trilha precisa ser depois do início.")
+        return self
+
 class StudioSettings(BaseModel):
+    soundtrack:SoundtrackSettings|None=None
     review_first:bool=False
     keep_whole:bool=False
     opening_title:bool=False
+    manual_title:StrictStr=Field(default="",max_length=62)
+    fixed_camera:bool=False
+    export_profile:Literal["standard","compact"]="standard"
     publication_connection:uuid.UUID|None=None
     layout:Literal["solo","split","gameplay","broll"]="solo"
     webcam:Literal["auto","tl","tr","bl","br"]="auto"
@@ -74,6 +91,12 @@ class NewProject(BaseModel):
     lower_size_bytes:StrictInt|None=Field(default=None,gt=0,le=MAX_SOURCE_BYTES)
     studio_settings:StudioSettings|None=None
     music_bytes:StrictInt|None=Field(default=None,gt=0,le=32000000)
+
+    @model_validator(mode="after")
+    def soundtrack_requires_file(self):
+        if self.studio_settings and self.studio_settings.soundtrack and not self.music_bytes:
+            raise ValueError("Escolha um MP3 para aplicar os ajustes da trilha.")
+        return self
 
 class UploadedSource(BaseModel):
     source_size_bytes:StrictInt|None=None
