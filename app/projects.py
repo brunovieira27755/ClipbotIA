@@ -7,7 +7,7 @@ from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
 from urllib.parse import urlencode,quote
 from fastapi import APIRouter,Header,HTTPException
-from pydantic import BaseModel,Field,StrictInt
+from pydantic import BaseModel,Field,StrictInt,StrictStr
 from media_uploads import MAX_FILE_BYTES, PART_BUCKET, storage_objects
 router=APIRouter()
 MIN_SOURCE_BYTES=1024
@@ -55,6 +55,9 @@ class StudioSettings(BaseModel):
     review_first:bool=False
     keep_whole:bool=False
     opening_title:bool=False
+    manual_title:StrictStr=Field(default="",max_length=62)
+    fixed_camera:bool=False
+    export_profile:Literal["standard","compact"]="standard"
     publication_connection:uuid.UUID|None=None
     layout:Literal["solo","split","gameplay","broll"]="solo"
     webcam:Literal["auto","tl","tr","bl","br"]="auto"
