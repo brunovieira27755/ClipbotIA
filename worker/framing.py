@@ -5,6 +5,10 @@ from pathlib import Path
 
 SAMPLE_FPS = 4
 OUTPUT_FPS = 30
+# Ignore tiny Haar bbox jitter and limit pans; real scene cuts still snap.
+_DEADBAND = .012
+_MAX_PAN_PER_SECOND = .68
+
 
 
 def face_positions(source, start, length, folder):
@@ -78,7 +82,9 @@ def write_camera(points, length, destination):
         if cut and (frame - 1) * SAMPLE_FPS // OUTPUT_FPS < index:
             current = target
         else:
-            current = tuple(a + (b - a) * 0.17 if abs(b - a) > 0.002 else a
+            limit = _MAX_PAN_PER_SECOND / OUTPUT_FPS
+            current = tuple(a + max(-limit, min(limit, (b - a) * .13))
+                            if abs(b - a) > _DEADBAND else a
                             for a, b in zip(current, target))
         x, y, anchor = current
         expression = f"crop@face x iw*{x:.5f}-ow*0.5, crop@face y ih*{y:.5f}-oh*{anchor:.5f}"
