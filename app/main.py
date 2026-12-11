@@ -206,14 +206,20 @@ def oauth_callback_page():
 
 @app.get("/ajuda",response_class=HTMLResponse)
 def help_page():
-    from .seller_identity import published_identity, seller_address
+    from .seller_identity import published_company, published_identity, seller_address, seller_kind
     page=(BASE_DIR/"static"/"ajuda.html").read_text(encoding="utf-8")
-    address=seller_address()
+    kind=seller_kind()
+    company=published_company() if kind=="company" else None
+    address=company["address"] if company else seller_address() if kind=="person" else None
     section=""
     if address:
-        identity=published_identity()
+        identity=published_identity() if kind=="person" else None
         details=""
-        if identity:
+        if company:
+            cnpj=company["cnpj"]
+            shown=cnpj[:2]+"."+cnpj[2:5]+"."+cnpj[5:8]+"/"+cnpj[8:12]+"-"+cnpj[12:]
+            details='<p><strong>Razão social:</strong> '+escape(company["legal_name"])+'</p><p><strong>CNPJ:</strong> '+escape(shown)+'</p>'
+        elif identity:
             cpf=identity["cpf"]
             shown=cpf[:3]+"."+cpf[3:6]+"."+cpf[6:9]+"-"+cpf[9:]
             details='<p><strong>Responsável:</strong> '+escape(identity["full_name"])+'</p><p><strong>CPF:</strong> '+escape(shown)+'</p>'
@@ -311,6 +317,14 @@ async def admin_publish_seller(request: HTTPRequest, authorization: str | None =
     user,_=await run_in_threadpool(verified_user,authorization)
     require_owner(user)
     return await run_in_threadpool(publish_identity,await bounded_seller_body(request))
+
+
+@app.get("/api/admin/asaas-production-company-check")
+def admin_asaas_production_company_check(authorization: str | None = Header(default=None)):
+    from .asaas_live import company_account_check
+    user,_=verified_user(authorization)
+    require_owner(user)
+    return company_account_check()
 
 
 @app.get("/api/admin/seller-company-draft")

@@ -50,8 +50,10 @@ def webhook_token():
 
 
 def asaas(path, payload=None, *, filters=None):
-    if not re.fullmatch(r"(?:myAccount/status|checkouts|payments|payments/pay_[A-Za-z0-9_-]{4,90}|subscriptions/sub_[A-Za-z0-9_-]{4,90})",path):
+    if not re.fullmatch(r"(?:myAccount/status|myAccount/commercialInfo/|checkouts|payments|payments/pay_[A-Za-z0-9_-]{4,90}|subscriptions/sub_[A-Za-z0-9_-]{4,90})",path):
         raise ValueError("Rota Asaas não autorizada")
+    if path=="myAccount/commercialInfo/" and payload is not None:
+        raise ValueError("Consulta comercial deve ser somente leitura")
     if path=="payments":
         if payload is not None or not isinstance(filters,dict) or set(filters) not in (
                 {"checkoutSession","subscription","customer","billingType","limit"},
@@ -88,6 +90,21 @@ def account_check():
     states={k:(row[k] if isinstance(row.get(k),str) and re.fullmatch("[A-Z_]{2,40}",row[k]) else "UNKNOWN") for k in fields}
     states["ready"]=states["general"]==states["documentation"]==states["commercialInfo"]=="APPROVED"
     return states
+
+
+def company_account_matches(candidate):
+    from .seller_identity import valid_numeric_cnpj
+    commercial = asaas("myAccount/commercialInfo/")
+    registered = valid_numeric_cnpj(commercial.get("cpfCnpj"))
+    return bool(registered and registered == candidate["cnpj"])
+
+
+def company_account_check():
+    from .seller_identity import company_candidate
+    candidate = company_candidate()
+    states = account_check()
+    matches = bool(candidate and states["ready"] and company_account_matches(candidate))
+    return {"account": states, "company_saved": bool(candidate), "company_matches": matches}
 
 
 def is_live():
@@ -175,6 +192,15 @@ def create_public_checkout(data:CheckoutPlan,authorization:str|None=Header(defau
 def start_checkout(user_id,plan_code,*,pilot):
     if not account_check()["ready"]:
         raise HTTPException(503,"A aprovação da conta Asaas de produção ainda não foi confirmada")
+    if not pilot:
+        from .seller_identity import published_company, seller_kind
+        kind = seller_kind()
+        if kind == "company":
+            company = published_company()
+            if not company or not company_account_matches(company):
+                raise HTTPException(503,"O CNPJ do vendedor ainda não foi confirmado no Asaas de produção")
+        elif kind != "person":
+            raise HTTPException(503,"Modalidade de vendedor indisponível")
     ref="rabbit-asaas-live-"+uuid.uuid4().hex
     amount=PLAN_PRICES[plan_code]
     order=db("rpc/asaas_live_begin" if pilot else "rpc/asaas_public_begin",body={"p_user":user_id,"p_plan":plan_code,
