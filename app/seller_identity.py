@@ -1,4 +1,7 @@
 """Owner-controlled publication of exactly the seller data entered on the site."""
+import hashlib
+import hmac
+import json
 import os
 import re
 from datetime import datetime, timezone
@@ -56,8 +59,14 @@ def published_identity(*,strict=False):
     return {"full_name":name,"cpf":cpf}
 
 
+def seller_kind():
+    return os.getenv("RABBIT_PUBLIC_SELLER_KIND", "person")
+
+
 def public_disclosure_ready():
-    return seller_address() is not None and published_identity() is not None
+    if seller_kind() == "company":
+        return published_company() is not None
+    return seller_kind() == "person" and seller_address() is not None and published_identity() is not None
 
 
 def publish_identity(body):
@@ -138,3 +147,39 @@ def remove_company_draft():
     except HTTPException:
         raise HTTPException(503,"Não foi possível verificar a remoção do rascunho") from None
     return {"saved":False}
+
+
+def company_candidate():
+    """Read only the private singleton explicitly saved by the owner."""
+    rows = db(COMPANY_DRAFT_TABLE, {"select": "legal_name,cnpj", "id": "eq.1", "limit": "1"})
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        return None
+    row = rows[0]
+    name = row.get("legal_name")
+    name = " ".join(name.split()) if isinstance(name, str) else ""
+    cnpj = valid_numeric_cnpj(row.get("cnpj"))
+    address = seller_address()
+    if not cnpj or not 2 <= len(name) <= 180 or not name.isprintable() or not address:
+        return None
+    return {"legal_name": name, "cnpj": cnpj, "address": address}
+
+
+def company_release_digest(candidate):
+    payload = json.dumps(candidate, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def published_company():
+    """A saved draft alone can never satisfy the public disclosure guard."""
+    if seller_kind() != "company":
+        return None
+    expected = os.getenv("RABBIT_PUBLIC_SELLER_COMPANY_SHA256", "")
+    if not re.fullmatch("[a-f0-9]{64}", expected):
+        return None
+    try:
+        candidate = company_candidate()
+    except HTTPException:
+        return None
+    if not candidate or not hmac.compare_digest(expected, company_release_digest(candidate)):
+        return None
+    return candidate
