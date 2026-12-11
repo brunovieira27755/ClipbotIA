@@ -43,7 +43,7 @@ def request_payload(quote):
     amount, minutes, name = OFFERS[quote.offer]
     podcasts, remaining = divmod(minutes, 120)
     label = f"Rabbit Design · {name} avulso · {minutes:,} min".replace(",",".")
-    label += f" · {podcasts} podcasts de 2h + {remaining} min · até 10 cortes por podcast"
+    label += f" · créditos equivalentes a {podcasts} podcasts de 2h + {remaining} min · até 10 cortes por podcast"
     return {"handle":quote.handle,"order_nsu":quote.order_ref,
             "items":[{"description":label,"quantity":1,"price":amount}],
             "redirect_url":DASHBOARD,"webhook_url":NOTIFY,
