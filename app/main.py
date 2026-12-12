@@ -39,7 +39,7 @@ async def security_headers(request,call_next):
         "connect-src 'self' "+SUPABASE_URL+"; form-action 'self'"
     )
     if request.url.path.startswith("/api/") or request.url.path in (
-        "/auth/callback","/auth/reset","/dashboard","/studio","/admin"
+        "/auth/callback","/auth/reset","/auth/confirmed","/dashboard","/studio","/admin"
     ):
         response.headers["Cache-Control"]="no-store"
     if request.url.scheme=="https":
@@ -119,7 +119,7 @@ def config():
     from .asaas_live import public_checkout_ready
     billing_mode="asaas_public_subscription"
     sales_enabled=public_checkout_ready()
-    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":sales_enabled,"billing_mode":billing_mode,"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
+    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":sales_enabled,"billing_mode":billing_mode,"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","upload_confirmation_return":os.getenv("RABBIT_UPLOAD_CONFIRMATION_RETURN")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
 
 @app.get("/api/plans")
 def plans():
@@ -199,6 +199,11 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 @app.get("/auth/reset",response_class=HTMLResponse)
 def reset_password_page():
     return (BASE_DIR/"static"/"auth-reset.html").read_text(encoding="utf-8")
+
+@app.get("/auth/confirmed",response_class=HTMLResponse)
+def signup_continue_page():
+    # This page doesn't consume Supabase auth tokens or create a session.
+    return (BASE_DIR/"static"/"auth-confirmed.html").read_text(encoding="utf-8")
 
 @app.get("/auth/callback",response_class=HTMLResponse)
 def oauth_callback_page():

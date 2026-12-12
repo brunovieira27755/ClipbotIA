@@ -209,7 +209,10 @@ const Rabbit = (() => {
   }
   async function signIn(email,password,signup=false){
     if(!config)await initConfig();
-    const path=signup?"/auth/v1/signup":"/auth/v1/token?grant_type=password";
+    let path=signup?"/auth/v1/signup":"/auth/v1/token?grant_type=password";
+    if(signup && isUploadLogin() && config.upload_confirmation_return===true){
+      path+="?redirect_to="+encodeURIComponent(location.origin+"/auth/confirmed");
+    }
     const response=await fetch(config.supabase_url+path,{method:"POST",headers:{apikey:config.supabase_publishable_key,"Content-Type":"application/json"},body:JSON.stringify({email,password})});
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw Error(result.msg||result.error_description||result.message||"Não foi possível autenticar");
@@ -325,7 +328,9 @@ const Rabbit = (() => {
         if(dialog.open && mode===submittedMode){
           setMode("login");
           email.focus();
-          authMessage("Confira seu e-mail de confirmação e depois entre.","good");
+          authMessage(isUploadLogin()
+            ?"Confirme seu e-mail, volte ao link do Rabbit no Chrome ou Safari e entre com o mesmo e-mail."
+            :"Confira seu e-mail de confirmação e depois entre.","good");
         }
       }catch(err){
         if(dialog.open && mode===submittedMode)authMessage(err.message,"error");
@@ -374,7 +379,8 @@ const Rabbit = (() => {
   async function initLanding(){
     mountAuth();
     token=getSaved();
-    if(token?.access_token&&isUploadLogin()){location.replace(STUDIO_UPLOAD);return;}
+    const confirmationReturn=isUploadLogin()&&new URLSearchParams(location.search).get("confirm")==="1";
+    if(token?.access_token&&isUploadLogin()&&!confirmationReturn){location.replace(STUDIO_UPLOAD);return;}
     for(const [id,authMode] of [["header-login","login"],["hero-login","signup"]]){
       const button=el(id);
       if(!button)continue;
@@ -388,6 +394,7 @@ const Rabbit = (() => {
     }
     if(el("login-card") && new URLSearchParams(location.search).get("auth")==="login"){
       showAuth("login",el("header-login"));
+      if(confirmationReturn)authMessage("Entre com o mesmo e-mail usado no cadastro para continuar.","good");
     }
     renderPlans(PLANS);
     let plans=PLANS;

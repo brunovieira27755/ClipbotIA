@@ -9,7 +9,7 @@ const keep="rabbit_subscription_return";
 const route="/dashboard";
 const store=(entries={})=>new Map(Object.entries(entries));
 async function run(fn,params={}){
- const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200}=params;
+ const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200,confirmation=false}=params;
  const calls=[],nav=[],replaced=[];
  const make=()=>({hidden:true,textContent:"",value:"",dataset:{},firstChild:{},classList:{toggle(){}},children:[],setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},reset(){},showModal(){this.open=true;},replaceChildren(...children){this.children=children},append(...children){this.children.push(...children)}});
  const dom={"studio-entry":make()};
@@ -22,8 +22,9 @@ async function run(fn,params={}){
   document:{getElementById:get,createElement:make,addEventListener(){}},
   fetch:async(p,opts)=>{
    calls.push([p,opts?.method||"GET"]);
-   if(p==="/api/config")return ok({...cfg,billing_mode:mode});
+   if(p==="/api/config")return ok({...cfg,billing_mode:mode,upload_confirmation_return:confirmation});
    if(p==="/api/plans"||p==="/api/projects/upload-limits")return ok({});
+   if(p.startsWith(cfg.supabase_url+"/auth/v1/signup"))return ok({user:{id:"fixture-ordinary"}});
    if(p.startsWith(cfg.supabase_url+"/auth/v1/token?"))return ok({access_token:"new",refresh_token:"new-refresh"});
    if(p==="/api/payment-claims")return ok({claims:[]});
    if(p==="/api/projects")return ok({projects},projectsCode);
@@ -181,4 +182,37 @@ test("both publication sections point to the same upload form, not a posting act
  assert.match(studio,/<form id="project-form">/);
  assert.match(studio,/id="auto-post-field" hidden/);
  assert.doesNotMatch(studio,/<input id="auto-post"[^>]* checked/);
+});
+
+test("upload signup requests only the fixed confirmation return when enabled",async()=>{
+ for(const [search,confirmation,target] of [
+   ["?auth=login&entry=studio-upload&next=https://evil.invalid",true,"https://example.invalid/auth/v1/signup?redirect_to=https%3A%2F%2Frabbit.example%2Fauth%2Fconfirmed"],
+   ["?auth=login&entry=studio-upload",false,"https://example.invalid/auth/v1/signup"],
+   ["?auth=login&entry=unknown",true,"https://example.invalid/auth/v1/signup"]
+ ]){
+   const landing=await run("initLanding",{pathname:"/",search,confirmation});
+   landing.dom["tab-signup"].onclick();
+   await landing.dom["auth-form"].onsubmit({preventDefault(){}});
+   assert.ok(landing.calls.some(([path,method])=>path===target&&method==="POST"));
+   assert.deepEqual(landing.nav,[]);
+ }
+});
+test("upload confirmation shows login even if this tab had a different Rabbit session",async()=>{
+ const saved=store({rabbit_session:'{"access_token":"different-fixture-user"}'});
+ const result=await run("initLanding",{pathname:"/",search:"?auth=login&entry=studio-upload&confirm=1",saved});
+ assert.deepEqual(result.nav,[]);
+ assert.equal(result.dom["login-card"].open,true);
+ assert.match(result.dom["auth-message"].textContent,/mesmo e-mail/);
+ assert.match(saved.get("rabbit_session"),/different-fixture-user/);
+ await result.dom["auth-form"].onsubmit({preventDefault(){}});
+ assert.deepEqual(result.nav,["/studio#project-form"]);
+ assert.equal(JSON.parse(saved.get("rabbit_session")).access_token,"new");
+});
+test("mail step drops tokens and query without consuming a session",()=>{
+ const source=readFileSync("static/auth-confirmed.js","utf8");
+ const nav=[],doc={addEventListener(_e,fn){fn()},getElementById(){return this.message??={}}};
+ const loc={hash:"#access_token=fixture&refresh_token=fixture&error=expired",search:"?next=https://evil.invalid"};
+ runInNewContext(source,{location:loc,document:doc,URLSearchParams,history:{replaceState(_a,_b,url){nav.push(url)}}});
+ assert.deepEqual(nav,["/auth/confirmed"]);
+ assert.match(doc.message.textContent,/Não deu/);
 });
