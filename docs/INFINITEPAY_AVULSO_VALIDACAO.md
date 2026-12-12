@@ -168,9 +168,19 @@ mensal. O teste isolado confirma repetição segura, bloqueio por saldo,
 validade e suspensão, e devolução ao mesmo lote em caso de falha sem
 renovar o prazo. Não está ligado ao Estúdio.
 
-Antes de liberar: escolha a fonte de minutos uma vez por job sob a mesma
-trava compartilhada com a lógica antiga, sem permitir débito duplo no
-caminho mensal. Ligue autenticação, API, Storage, fila, revisão, worker,
+A primeira reserva avulsa fixa o lote e move o job a processing na mesma
+transação, sob a trava já usada pela reserva da assinatura. Um trigger
+recusa marcadores da assinatura se o job estiver vinculado a um lote
+avulso, inclusive quando reclamado após a revisão. A carteira e o
+lançamento mensal revertem juntos. O teste local instala a função mensal
+do repositório e confirma as duas ordens com 320 minutos mensais e 820
+avulsos, inclusive com rollback antes do commit, repetição após o commit
+e bloqueio do caminho Pro. Nada foi aplicado a um banco compartilhado.
+
+Antes de liberar: faça o dispatcher escolher a fonte uma vez por job sem
+mudar a precedência para assinantes nem trocar a fonte após erro incerto.
+O replay da reserva não é uma retomada de revisão. Ligue autenticação,
+API, Storage, fila, revisão, worker,
 finalização e recuperação em transações compatíveis. Não chame o débito
 em uma execução de produção isolada: as rotas antigas ainda não conhecem
 a reserva. Finalização e reparo precisam preservar os estados parciais,

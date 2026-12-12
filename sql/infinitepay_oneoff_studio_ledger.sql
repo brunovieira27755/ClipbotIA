@@ -1,5 +1,5 @@
 -- Draft only; depends on infinitepay_oneoff_campaign.sql. Never run standalone
--- in production. Does not change the worker, existing jobs, grants, or wallets.
+-- in production. Does not wire the worker or mutate any existing balance.
 begin;
 create table public.infinitepay_oneoff_job_debits (
  job_id uuid primary key,
@@ -13,6 +13,25 @@ create table public.infinitepay_oneoff_job_debits (
 alter table public.infinitepay_oneoff_job_debits enable row level security;
 revoke all on public.infinitepay_oneoff_job_debits from public,anon,authenticated,service_role;
 grant select on public.infinitepay_oneoff_job_debits to service_role;
+
+-- Legacy reserve uses the same job lock but unaware callers can reach it after
+-- a review job is claimed again. Reject legacy wallet/unlimited markers when
+-- the one-off ledger already pins the source. The legacy wallet and journal
+-- writes are in the same transaction and roll back with this guard.
+create function public.infinitepay_guard_job_funding()
+returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if (new.unlimited_minutes is true or coalesce(new.reserved_minutes,0)<>0)
+   and exists(select 1 from public.infinitepay_oneoff_job_debits d where d.job_id=new.id)
+ then
+  raise exception 'job funding already pinned to one-off credit' using errcode='23514';
+ end if;
+ return new;
+end $$;
+revoke all on function public.infinitepay_guard_job_funding() from public,anon,authenticated,service_role;
+create trigger infinitepay_guard_job_funding
+ before update of reserved_minutes,unlimited_minutes on public.edit_jobs
+ for each row execute function public.infinitepay_guard_job_funding();
 
 create function public.infinitepay_oneoff_debit_job(p_job uuid,p_minutes numeric)
 returns jsonb language plpgsql security definer set search_path='' as $$
@@ -43,6 +62,9 @@ begin
   set remaining_minutes=remaining_minutes-p_minutes where order_id=l.order_id;
  insert into public.infinitepay_oneoff_job_debits(job_id,order_id,minutes)
   values (j.id,l.order_id,p_minutes);
+ -- Match the legacy reserve's atomic claim-to-processing transition without
+ -- touching the legacy markers (their refund path credits the monthly wallet).
+ update public.edit_jobs set status='processing',started_at=now(),progress=5 where id=j.id;
  return jsonb_build_object('status','reserved','replayed',false);
 end $$;
 
