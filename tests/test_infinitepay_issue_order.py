@@ -54,7 +54,7 @@ class IssuanceTest(TestCase):
         self.assertEqual(payload["handle"],HANDLE)
         self.assertEqual(payload["items"][0]["price"],10000)
         self.assertEqual(payload["options"],{"single_payment":True,"valid_until":self.row["valid_until"]})
-        self.assertEqual(self.issue(now=NOW+timedelta(hours=1)),{"status":"expired"})
+        self.assertEqual(self.issue(now=NOW+timedelta(hours=1)),{"status":"verification_required"})
 
     def test_timeout_or_wrong_link_does_not_retry(self):
         for effect in (TimeoutError(),lambda *_: {"url":"https://example.invalid/checkout"}):
@@ -78,7 +78,7 @@ class IssuanceTest(TestCase):
         self.provider.assert_not_called()
 
     def test_campaign_limit_or_missing_terms_never_creates_link(self):
-        for status in ("conflict","sold_out","terms_unavailable"):
+        for status in ("conflict","sold_out","capacity_held","terms_unavailable"):
             self.rpc.side_effect=None
             self.rpc.return_value={status:True}
             self.assertEqual(self.issue(),{"status":status})
