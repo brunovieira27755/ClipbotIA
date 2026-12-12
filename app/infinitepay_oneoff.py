@@ -107,7 +107,7 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
     })
     if not isinstance(row,dict):
         raise ValueError("Resposta da reserva inválida")
-    for flag in ("conflict","sold_out","terms_unavailable"):
+    for flag in ("conflict","sold_out","capacity_held","terms_unavailable"):
         if row.get(flag) is True:
             return {"status": flag}
     amount,mins,_ = OFFERS[offer]
@@ -125,7 +125,7 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
     if state == "issuing":
         return {"status":"verification_required"}
     if quote.valid_until <= now:
-        return {"status":"expired"}
+        return {"status":"verification_required" if state=="pending" else "expired"}
     if state == "pending":
         return {"status":"pending","checkout_url":validate_link_url(row.get("link_url")),
                 "valid_until":quote.valid_until.isoformat()}
