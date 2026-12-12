@@ -2,6 +2,7 @@
 Workers are disabled by default until a dedicated worker is configured.
 """
 import json,os,uuid
+from datetime import datetime
 from typing import Literal
 from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
@@ -223,10 +224,26 @@ def jobs(authorization:str|None=Header(default=None)):
     return {"jobs":rows}
 
 @router.get("/api/outputs")
-def outputs(authorization:str|None=Header(default=None)):
+def outputs(authorization:str|None=Header(default=None),after:uuid.UUID|None=None):
     user,_=customer(authorization)
-    rows=service("/rest/v1/video_outputs",{"select":"id,project_id,job_id,duration_seconds,created_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
-    return {"outputs":rows}
+    path="/rest/v1/video_outputs"
+    owner="eq."+user["id"]
+    params={"select":"id,project_id,job_id,duration_seconds,created_at","user_id":owner,
+            "order":"created_at.desc,id.desc","limit":"41"}
+    if after is not None:
+        anchor=service(path,{"select":"created_at","user_id":owner,"id":"eq."+str(after),"limit":"1"})
+        if len(anchor)!=1:
+            raise HTTPException(404,"Esta posição não está disponível. Atualize o Estúdio ou volte aos cortes recentes.")
+        stamp=datetime.fromisoformat(anchor[0]["created_at"]).isoformat()
+        params["or"]=f"(created_at.lt.{stamp},and(created_at.eq.{stamp},id.lt.{after}))"
+    rows=service(path,params)
+    page=rows[:40]
+    result={"outputs":page,"next_after":page[-1]["id"] if len(rows)>40 else None}
+    if after is not None and page:
+        ids=",".join(sorted({str(uuid.UUID(row["project_id"])) for row in page}))
+        projects=service("/rest/v1/projects",{"select":"id,title","user_id":owner,"id":"in.("+ids+")"})
+        result["project_titles"]={row["id"]:row["title"] for row in projects}
+    return result
 
 class PlanTrim(BaseModel):
     model_config=ConfigDict(extra="forbid")

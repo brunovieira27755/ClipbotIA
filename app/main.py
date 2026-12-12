@@ -36,6 +36,7 @@ async def security_headers(request,call_next):
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
         "script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: https:; font-src 'self' data:; "
+        "media-src 'self' blob: "+SUPABASE_URL+"; "
         "connect-src 'self' "+SUPABASE_URL+"; form-action 'self'"
     )
     if request.url.path.startswith("/api/") or request.url.path in (
