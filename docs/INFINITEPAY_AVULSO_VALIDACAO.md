@@ -118,3 +118,21 @@ como minutos de worker nem transformar resultado local em SLA.
 
 Sem esta medição, nenhum compromisso de velocidade, custo ou lotação. Testar
 também o acesso ao episódio mais antigo após cinco projetos (ver rascunho #54).
+
+### Linha de base local, não SLA
+
+Mesmo MP4 sintético de 832 s e 55,40 MB, 24 fps; transcrição fornecida, layout
+Tela inteira, legenda clássica. Seleção e renderização FFmpeg reais, em
+revisão mais retomada do mesmo trabalho. Sem rede, Storage ou carteira reais.
+
+| Cortes de 80 s | Tempo após aprovação | CPU acumulada | MP4s produzidos |
+| --- | ---: | ---: | ---: |
+| 1 | 15,1 s | 52,1 s | 18,55 MB |
+| 10 | 148,2 s | 515,9 s | 190,14 MB |
+
+Os dois casos leram a fonte duas vezes no fixture (110,80 MB) e chamaram
+uma reserva e uma retomada sem segunda reserva. O caso de dez gerou
+dez janelas distintas; este resultado mede renderização de uma entrada,
+não cobertura editorial, ASR, pico de memória do serviço ou desempenho
+em Railway. Repetir na infraestrutura do piloto e medir custos e limites
+efetivos antes de escolher lotação.
