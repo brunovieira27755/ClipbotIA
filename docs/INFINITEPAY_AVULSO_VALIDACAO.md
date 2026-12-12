@@ -74,3 +74,47 @@ sozinho **não** passa na inserção multipart, na reserva ou na retomada; a
 assinatura de controle passa e não altera o lote. Isso é linha de base,
 não teste de aceite. Substituir esses resultados esperados por casos
 positivos quando a integração de acesso for implementada.
+
+## Conferência de um pagamento único (sem renovação)
+
+- A opção `single_payment` limita o link a um pagamento bem-sucedido, não às
+  parcelas do cartão. No [Checkout Integrado](https://www.infinitepay.io/checkout-documentacao),
+  o cartão fica habilitado; o Pix é configurável. `assured_installments`
+  trata de quem assume a taxa, não de quantas parcelas aparecem. Não prometer
+  Pix exclusivo, 1x nem ausência de acréscimo sem evidência.
+- Depois de verificar PJ e sem acionar “Testar API”, inspecionar as configurações
+  de métodos e de taxas do lojista em modo leitura. No aceite autorizado,
+  registrar separadamente: pacote/valor-base, método, parcelas, total que o
+  comprador vê antes de concluir, taxa de cada parte, líquido e prazo para
+  o vendedor. Se qualquer campo depender do cartão ou perfil, não inventar
+  valor. Não dobrar a taxa no site nem registrar comprovantes com dados pessoais.
+- Conferir o valor-base (`amount`) na confirmação e manter `paid_amount`
+  separado quando incluir acréscimo. O caso simulado de R$ 100,00 versus
+  R$ 105,25 serve para a integração; não é tarifa ou cotação do provedor.
+
+## Capacidade de processamento e custo antes de abrir
+
+O limite de vinte compradores não limita volume de processamento. Como
+estresse de uso integral, todos Essencial somam 16.400 min/R$ 2.000 brutos;
+dez de cada somam 24.500 min/R$ 2.500 brutos; todos Creator somam
+32.600 min/R$ 3.000 brutos. Cada Creator acrescenta 810 min e R$ 50 brutos,
+ou R$ 0,0617 por minuto incremental em uso integral, antes de taxas, tributos,
+reembolso e suporte. É cenário matemático, não previsão ou proposta de preço.
+
+No mesmo original de teste e na mesma configuração, comparar 1 e até 10 cortes,
+incluindo review + retomada e uma repetição representativa. Guardar colunas:
+minutos/bytes de entrada; cortes solicitados, elegíveis e exportados; tempo
+em fila, transcrição, aprovação e renderização (separados); CPU-segundos,
+GB-minutos e pico acima do ocioso; downloads da fonte, retomadas e retries;
+bytes dos MP4/SRT retidos ou baixados; egress cacheado e não cacheado.
+Incluir teste com mídia PT-BR de uso autorizado; transcrição simulada não
+mede custo do ASR. Checar o cap de arquivo e a retenção sem apagar mídia.
+Usar o plano e os consumos reais da infraestrutura; aplicar preços vigentes
+([Railway](https://docs.railway.com/pricing/plans),
+[Storage](https://supabase.com/docs/guides/storage/pricing) e
+[egress](https://supabase.com/docs/guides/platform/manage-your-usage/egress))
+só ao que estiver fora dos limites já incluídos. Não usar minutos de crédito
+como minutos de worker nem transformar resultado local em SLA.
+
+Sem esta medição, nenhum compromisso de velocidade, custo ou lotação. Testar
+também o acesso ao episódio mais antigo após cinco projetos (ver rascunho #54).
