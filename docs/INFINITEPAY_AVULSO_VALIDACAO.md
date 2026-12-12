@@ -136,3 +136,26 @@ dez janelas distintas; este resultado mede renderização de uma entrada,
 não cobertura editorial, ASR, pico de memória do serviço ou desempenho
 em Railway. Repetir na infraestrutura do piloto e medir custos e limites
 efetivos antes de escolher lotação.
+
+## Vagas da promoção: compra confirmada não é reserva
+
+- Sem 20 compras confirmadas, a campanha não deve dizer “Esgotado”. O caso
+  `capacity_held` significa que as vagas restantes estão temporariamente
+  ocupadas por pedidos ainda não liquidados; não autoriza emitir outro link.
+- Uma reserva de 40 min expirada sem nenhuma tentativa de emissão pode ceder
+  sua vaga. A tentativa antiga permanece como `expired_unissued`; novo
+  pedido usa nova referência, inclusive para a mesma pessoa. A reserva e a
+  tomada da emissão usam a mesma trava; um pedido antigo jamais pode emitir
+  ou conceder crédito depois de ter cedido a vaga.
+- Se a emissão foi tomada, o link pode existir mesmo sem resposta. Se está
+  pendente, o comprador pode ter pago no prazo e a confirmação chegar tarde.
+  Nenhum dos dois casos libera vaga só porque o relógio avançou. Antes da
+  abertura ainda é necessário fechar o procedimento de reconciliação com o
+  provedor (identidade, transação e fatura, quando disponíveis, e evidência
+  de estado terminal); sem evidência, preserve a vaga e a trilha. Não tente
+  corrigir a incerteza emitindo outro link ou estornando automaticamente.
+- O teste local confirma vinte abandonos nunca emitidos, troca de tentativa
+  para a mesma pessoa, dois solicitantes para a última vaga, confirmação
+  atrasada sem duplicar crédito e esgotamento com vinte pagamentos. Repetir a
+  corrida entre claim e expiração em duas sessões PostgreSQL na homologação;
+  PGlite serializa operações de uma mesma conexão.
