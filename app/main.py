@@ -386,3 +386,6 @@ app.include_router(assistant_router)
 
 app.include_router(asaas_sandbox_router)
 app.include_router(asaas_live_router)
+
+from .infinitepay_confirmation import router as infinitepay_confirmation_router
+app.include_router(infinitepay_confirmation_router)

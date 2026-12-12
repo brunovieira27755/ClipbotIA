@@ -186,3 +186,26 @@ em uma execução de produção isolada: as rotas antigas ainda não conhecem
 a reserva. Finalização e reparo precisam preservar os estados parciais,
 créditos expirados/suspensos e evidência de reserva. Teste duas contas e
 trabalhos concorrentes em homologação; PGlite é só o contrato local.
+
+## Confirmação automática (rotas em rascunho; emissão continua fechada)
+
+- Cada link integrado usa `webhook_url`, conforme a documentação oficial
+  da InfinitePay. A confirmação independe da volta do comprador ao site.
+  A notificação não é assinada: ela fornece referências, nunca aprovação,
+  valor ou minutos. A API aceita só pedidos avulsos conhecidos, vinculados à
+  loja PJ configurada, e consulta `/payment_check` via HTTPS sem redirecionar.
+- A função de liquidação confere o valor original de R$100 ou R$150, não
+  as taxas do cartão, e grava pedido e crédito de 820 ou 1.630 min na mesma
+  transação. Respostas não confirmadas não são tratadas como sucesso;
+  avisos repetidos e a reconciliação com a conta logada não creditam de novo.
+  HTTP 200 só após confirmação gravada ou repetição idêntica já gravada.
+- `RABBIT_INFINITEPAY_ONEOFF_CONFIRMATIONS` não tem valor permissivo por
+  padrão; requer `RABBIT_INFINITEPAY_PJ_HANDLE` e
+  `RABBIT_INFINITEPAY_PJ_KEY` do perfil PJ verificado. Não reutilizar a
+  chave do perfil pessoal nem expor chave em navegador ou logs. Desativar
+  a emissão não deve desativar a confirmação de pedidos já vinculados.
+- O endpoint autenticado `/verify` serve para conferir pedido próprio se
+  o aviso não chegar; não está conectado ao painel. Antes da produção:
+  homologar com DB e provedor simulado juntos, definir como reconciliar
+  estornos e pedidos incertos, medir atraso e repetição, validar os termos,
+  configurar o perfil PJ, e ligar o lote à tela e ao Estúdio. Sem compra real.
