@@ -189,16 +189,26 @@ def process(job):
         update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":35})
         if settings:
             from . import studio
-            reviews=table("video_outputs",{"select":"editorial_feedback","user_id":"eq."+uid,
+            settings = dict(settings)
+            selected = saved_plan["approved"] if saved_plan else None
+            allowed_captions = ("classic", "dynamic", "clean")
+            # Approved plans carry the style present when candidates were created.
+            # Plans made by older workers retain their prior adaptive behavior.
+            frozen = selected[0].get("effective_caption") if selected else None
+            feedback = []
+            if settings["caption"] == "adaptive" and frozen in allowed_captions:
+                settings["caption"] = frozen
+            elif not saved_plan or settings["caption"] == "adaptive":
+                reviews=table("video_outputs",{"select":"editorial_feedback","user_id":"eq."+uid,
                           "editorial_report->>focus":"eq."+settings["focus"],
                           "editorial_report->>profile":"eq."+settings.get("profile","Principal"),"editorial_feedback":"not.is.null",
                           "order":"created_at.desc","limit":"3"})
-            feedback=[r["editorial_feedback"] for r in reviews]
-            if settings["caption"]=="adaptive":
-                settings["caption"]=next((f["next_caption"] for f in feedback if f.get("next_caption")),"dynamic")
+                feedback=[r["editorial_feedback"] for r in reviews]
+                if settings["caption"]=="adaptive":
+                    settings["caption"]=next((f["next_caption"] for f in feedback
+                                              if f.get("next_caption") in allowed_captions),"dynamic")
             brief=" ".join([settings["instruction"],settings["focus"]])
             if saved_plan:
-                selected=saved_plan["approved"]
                 director=selected[0]["director"]
             else:
                 if settings.get("keep_whole"):
@@ -210,7 +220,7 @@ def process(job):
                 selected,director=studio.direct(selected,segments,settings,feedback)
                 if settings.get("review_first"):
                     candidates=[{k:v for k,v in clip.items() if k in ("start","end","text","reason","gpt_editorial_note")}
-                                | {"director":director} for clip in selected]
+                                | {"director":director,"effective_caption":settings["caption"]} for clip in selected]
                     transcript=[s for s in segments if any(s["end"]>c["start"] and s["start"]<c["end"] for c in selected)]
                     rpc("studio_hold_for_review",{"p_job":jid,"p_candidates":candidates,"p_segments":transcript})
                     return
