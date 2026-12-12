@@ -622,6 +622,40 @@ const Rabbit = (() => {
     if(el("logout"))el("logout").onclick=signOut;
   }
   let studioBusy=false, studioRefresh=0;
+  let historyPage=0, historyBusy=false, recentOutputs=null, outputNames=new Map(), olderCursor=null;
+  function showOutputs(data){
+    const o=el("studio-outputs");o.replaceChildren();
+    if(!data.outputs.length)o.textContent="Nenhum corte disponível.";
+    for(const item of data.outputs){
+      const line=document.createElement("div");line.className="list-item";
+      const title=data.project_titles?.[item.project_id]||outputNames.get(item.project_id)||"Corte";
+      const label=document.createElement("strong");
+      label.textContent=title+" · "+Math.round(item.duration_seconds)+" s";
+      line.append(label,ClipStudio.button("Revisar e baixar",()=>ClipStudio.openOutput(item,request)));o.append(line);
+    }
+    const pages=el("studio-output-pages");
+    if(!pages)return;
+    olderCursor=data.next_after||null;
+    const recent=el("studio-output-recent"), older=el("studio-output-older");
+    recent.hidden=historyPage===0;older.hidden=!olderCursor;
+    pages.hidden=recent.hidden&&older.hidden;
+    if(historyPage)feedback("studio-output-status","Histórico de cortes · página "+(historyPage+1)+".");
+    else clear("studio-output-status");
+    recent.onclick=()=>{
+      if(historyBusy||!recentOutputs)return;
+      historyPage=0;showOutputs(recentOutputs);el("studio-outputs-heading").focus();
+    };
+    older.onclick=async()=>{
+      if(historyBusy||!olderCursor)return;
+      historyBusy=true;older.disabled=recent.disabled=true;
+      feedback("studio-output-status","Buscando cortes mais antigos…");
+      try{
+        const result=await request("/api/outputs?after="+encodeURIComponent(olderCursor));
+        historyPage+=1;showOutputs(result);el("studio-outputs-heading").focus();
+      }catch(err){feedback("studio-output-status",err.message,"error")}
+      finally{historyBusy=false;older.disabled=recent.disabled=false}
+    };
+  }
   async function refreshStudio(){
     const turn=++studioRefresh;
     const p=await request("/api/projects");
@@ -659,13 +693,8 @@ const Rabbit = (() => {
       if(item.status==="awaiting_review")line.append(ClipStudio.button("Revisar trechos",()=>ClipStudio.openPlan(item,request,refreshStudio)));
       j.append(line);
     }
-    const o=el("studio-outputs");o.replaceChildren();
-    if(!outputs.outputs.length)o.textContent="Nenhum corte disponível.";
-    for(const item of outputs.outputs){
-      const line=document.createElement("div");line.className="list-item";
-      const label=document.createElement("strong");label.textContent=(names.get(item.project_id)||"Corte")+" · "+Math.round(item.duration_seconds)+" s";
-      line.append(label, ClipStudio.button("Revisar e baixar",()=>ClipStudio.openOutput(item,request)));o.append(line);
-    }
+    recentOutputs=outputs;outputNames=names;
+    if(!historyPage&&!historyBusy)showOutputs(outputs);
   }
   async function initAdmin(){
     const status=el("admin-status"), overview=el("admin-overview"), login=el("admin-login");
