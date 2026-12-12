@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=editor-review-20261211-2"><script src="/static/social.js?v=private-pilot-1" defer></script><script src="/static/studio.js?v=editor-review-20261211-2" defer></script><script src="/static/app.js?v=publication-upload-1" defer></script><script src="/static/chat.js" defer></script></head>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=editor-review-20261211-2"><script src="/static/social.js?v=private-pilot-1" defer></script><script src="/static/studio.js?v=editor-review-20261211-2" defer></script><script src="/static/app.js?v=studio-output-history-1" defer></script><script src="/static/chat.js" defer></script></head>
 <body data-page="studio"><header class="header"><div class="wrap header-inner"><a href="/" class="brand"><span class="mark">R</span><span>Rabbit <strong>Design</strong></span></a><nav class="nav" aria-label="Navegação do estúdio"><a href="/dashboard">Meu painel</a><a href="/#planos">Planos</a><button class="btn ghost sm" id="logout">Sair</button></nav></div></header>
 <main class="wrap app-layout"><aside class="sidebar"><div class="panel-kicker">WORKSPACE</div><a href="/dashboard">▦ Visão geral</a><a href="/studio" class="active">✦ Estúdio e conversas</a><a href="#publicacao">Publicação</a><a href="/#planos">✦ Planos</a></aside>
 <div class="main-panel stack">
@@ -48,7 +48,12 @@
 <p class="mini-caption">O envio não cobra minutos. A duração do vídeo será validada pelo worker antes de reservar créditos. Depois do envio, clique em Gerar cortes com IA. A quantidade entregue depende das falas completas que o editor encontrar.</p></section>
 <section class="dashboard-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>Projetos recentes</h2><button class="btn ghost sm" id="refresh-studio">Atualizar</button></div><div id="studio-projects" class="muted">Consultando seus projetos...</div></section>
 <section class="dashboard-card"><h2>Trabalhos de edição</h2><div id="studio-jobs" class="muted">Sem trabalhos</div></section>
-<section class="dashboard-card"><h2>Cortes produzidos</h2><div id="studio-outputs" class="muted">Sem arquivos</div></section>
+<section class="dashboard-card"><h2 id="studio-outputs-heading" tabindex="-1">Cortes produzidos</h2><div id="studio-outputs" class="muted">Sem arquivos</div>
+<div id="studio-output-pages" class="list-item" hidden>
+<button class="btn ghost sm" id="studio-output-recent" type="button" hidden>Voltar aos recentes</button>
+<button class="btn ghost sm" id="studio-output-older" type="button" hidden>Ver cortes mais antigos</button>
+<p class="mini-caption" id="studio-output-status" role="status"></p>
+</div></section>
 <section id="review-panel" class="dashboard-card" hidden><h2>Revisar e exportar</h2><div id="review-body"></div><p id="review-message" role="status"></p></section>
 <section class="dashboard-card" id="publicacao" aria-labelledby="publication-title">
 <h2 id="publication-title">Automação da publicação</h2>
