@@ -159,3 +159,20 @@ efetivos antes de escolher lotação.
   atrasada sem duplicar crédito e esgotamento com vinte pagamentos. Repetir a
   corrida entre claim e expiração em duas sessões PostgreSQL na homologação;
   PGlite serializa operações de uma mesma conexão.
+
+## Débito avulso separado (rascunho)
+
+O SQL de `infinitepay_oneoff_studio_ledger.sql` guarda uma reserva por job
+e usa apenas seu lote original, sem criar assinatura ou tocar na carteira
+mensal. O teste isolado confirma repetição segura, bloqueio por saldo,
+validade e suspensão, e devolução ao mesmo lote em caso de falha sem
+renovar o prazo. Não está ligado ao Estúdio.
+
+Antes de liberar: escolha a fonte de minutos uma vez por job sob a mesma
+trava compartilhada com a lógica antiga, sem permitir débito duplo no
+caminho mensal. Ligue autenticação, API, Storage, fila, revisão, worker,
+finalização e recuperação em transações compatíveis. Não chame o débito
+em uma execução de produção isolada: as rotas antigas ainda não conhecem
+a reserva. Finalização e reparo precisam preservar os estados parciais,
+créditos expirados/suspensos e evidência de reserva. Teste duas contas e
+trabalhos concorrentes em homologação; PGlite é só o contrato local.
