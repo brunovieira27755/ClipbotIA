@@ -5,8 +5,19 @@ begin;
 create table public.infinitepay_oneoff_terms (
  version text primary key check(version ~ '^[a-z0-9][a-z0-9-]{2,63}$'),
  credit_days integer not null check(credit_days between 1 and 365),
+ terms_text text not null check(char_length(btrim(terms_text)) between 20 and 12000),
+ post_expiry_text text not null check(char_length(btrim(post_expiry_text)) between 10 and 1500),
  constraint infinitepay_oneoff_terms_snapshot unique(version,credit_days)
 );
+-- Publish corrections as another version; never change what an order saw.
+create function public.infinitepay_terms_append_only()
+returns trigger language plpgsql set search_path='' as $$
+begin
+ raise exception 'create a new immutable checkout terms version' using errcode='23514';
+end $$;
+revoke all on function public.infinitepay_terms_append_only() from public,anon,authenticated,service_role;
+create trigger infinitepay_terms_append_only before update or delete or truncate
+ on public.infinitepay_oneoff_terms for each statement execute function public.infinitepay_terms_append_only();
 create table public.infinitepay_oneoff_orders (
  id uuid primary key default gen_random_uuid(),
  user_id uuid not null,
@@ -25,6 +36,8 @@ create table public.infinitepay_oneoff_orders (
  link_url text,
  transaction_nsu text unique,
  invoice_slug text unique,
+ confirmed_at timestamptz,
+ check ((state='settled')=(confirmed_at is not null)),
  check ((offer='essencial' and amount_cents=10000 and minutes=820) or
         (offer='creator' and amount_cents=15000 and minutes=1630)),
  check(state not in ('pending','settled') or link_url is not null),
@@ -120,7 +133,7 @@ end $$;
 create function public.infinitepay_oneoff_settle(p_ref text,p_handle text,p_transaction text,
   p_invoice text,p_amount integer)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare o public.infinitepay_oneoff_orders%rowtype;
+declare o public.infinitepay_oneoff_orders%rowtype; verified_at timestamptz;
 begin
  if auth.role() is distinct from 'service_role' then raise exception 'not authorized'; end if;
  if p_transaction is null or p_transaction !~ '^[A-Za-z0-9_-]{3,160}$'
@@ -134,15 +147,35 @@ begin
  end if;
  if o.state='expired_unissued' then return jsonb_build_object('ignored',true); end if;
  if o.state<>'pending' then return jsonb_build_object('review',true); end if;
- update public.infinitepay_oneoff_orders set state='settled',transaction_nsu=p_transaction,invoice_slug=p_invoice where id=o.id;
+ verified_at := pg_catalog.clock_timestamp();
+ update public.infinitepay_oneoff_orders set state='settled',transaction_nsu=p_transaction,
+  invoice_slug=p_invoice,confirmed_at=verified_at where id=o.id;
  insert into public.infinitepay_oneoff_credit_lots(order_id,user_id,starting_minutes,remaining_minutes,expires_at)
- values(o.id,o.user_id,o.minutes,o.minutes,now()+o.credit_days*interval '24 hours');
+ values(o.id,o.user_id,o.minutes,o.minutes,verified_at+o.credit_days*interval '24 hours');
  return jsonb_build_object('granted',true,'minutes',o.minutes);
+end $$;
+-- An owner's copy remains retrievable after the checkout link or credits
+-- expire. Never emit provider tokens, URLs, identifiers or other buyer data.
+create function public.infinitepay_oneoff_summary(p_user uuid,p_ref text)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare summary jsonb;
+begin
+ if auth.role() is distinct from 'service_role' then raise exception 'not authorized' using errcode='42501'; end if;
+ select jsonb_build_object('order_ref',o.order_ref,'offer',o.offer,'state',o.state,
+  'price_cents',o.amount_cents,'minutes',o.minutes,'terms_version',o.terms_version,
+  'terms_text',t.terms_text,'post_expiry_text',t.post_expiry_text,'credit_days',o.credit_days,
+  'confirmed_at',o.confirmed_at,'expires_at',o.confirmed_at+o.credit_days*interval '24 hours')
+ into summary from public.infinitepay_oneoff_orders o
+ join public.infinitepay_oneoff_terms t on t.version=o.terms_version
+ where o.user_id=p_user and o.order_ref=p_ref;
+ return summary;
 end $$;
 revoke execute on function public.infinitepay_oneoff_reserve(uuid,text,text,text),
  public.infinitepay_oneoff_claim_issue(uuid,uuid),public.infinitepay_oneoff_bind_link(uuid,uuid,text),
- public.infinitepay_oneoff_settle(text,text,text,text,integer) from public,anon,authenticated;
+ public.infinitepay_oneoff_settle(text,text,text,text,integer),
+ public.infinitepay_oneoff_summary(uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.infinitepay_oneoff_reserve(uuid,text,text,text),
  public.infinitepay_oneoff_claim_issue(uuid,uuid),public.infinitepay_oneoff_bind_link(uuid,uuid,text),
- public.infinitepay_oneoff_settle(text,text,text,text,integer) to service_role;
+ public.infinitepay_oneoff_settle(text,text,text,text,integer),
+ public.infinitepay_oneoff_summary(uuid,text) to service_role;
 commit;

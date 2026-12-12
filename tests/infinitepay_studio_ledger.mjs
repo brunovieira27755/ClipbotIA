@@ -23,7 +23,7 @@ try {
    await db.exec(await readFile(new URL("../sql/"+f,import.meta.url),"utf8"));
  const rpc=async(name,args)=>(await db.query(
   `select public.infinitepay_oneoff_${name}(${args.map((_,i)=>"$"+(i+1)).join(",")}) as r`,args)).rows[0].r;
- await db.exec("select set_config('req.role','service_role',false); insert into public.infinitepay_oneoff_terms values ('fixture-30',30)");
+ await db.exec("select set_config('req.role','service_role',false); insert into public.infinitepay_oneoff_terms values ('fixture-30',30,'Condições fictícias da oferta V1.','Política fictícia de download V1.')");
  const mint=async (user,offer,n)=>{
   const o=await rpc("reserve",[user,offer,"rabbit-pj-fixture","fixture-30"]);
   assert.equal(await rpc("claim_issue",[o.id,user]),true);

@@ -190,3 +190,47 @@ async def verify_from_return(request: HTTPRequest, authorization: str | None = H
     user, _ = await run_in_threadpool(verified_user, authorization)
     body = await notice_json(request)
     return await run_in_threadpool(process_notice, body, user_id=user["id"])
+
+
+@router.get("/pedidos/{order_ref}/resumo.txt")
+def order_summary(order_ref: str, authorization: str | None = Header(default=None)):
+    from .main import verified_user
+    from fastapi.responses import PlainTextResponse
+    from zoneinfo import ZoneInfo
+
+    # Access to a purchaser's copy is independent of whether new links or
+    # incoming confirmations are enabled, and does not require Studio access.
+    if os.getenv("RABBIT_INFINITEPAY_ONEOFF_SUMMARIES") != "1":
+        raise HTTPException(404, "Resumo indisponível")
+    user, _ = verified_user(authorization)
+    ref = plain_ref({"order_nsu":order_ref})
+    summary = service("/rest/v1/rpc/infinitepay_oneoff_summary", payload={
+        "p_user":str(uuid.UUID(str(user["id"]))), "p_ref":ref,
+    }, method="POST")
+    if not summary:
+        raise HTTPException(404, "Pedido não encontrado")
+
+    def local_date(value):
+        return datetime.fromisoformat(value).astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y, %H:%M:%S %z")
+
+    amount, minutes = summary["price_cents"], summary["minutes"]
+    name = {"essencial":"Essencial", "creator":"Creator"}.get(summary["offer"])
+    if not name or summary["order_ref"] != ref:
+        raise HTTPException(409, "Resumo precisa de conferência")
+    lines = ["RABBIT DESIGN | RESUMO DO PEDIDO AVULSO", f"Pedido: {ref}",
+             f"{name} avulso: R$ {amount//100},{amount%100:02d} | " + f"{minutes:,}".replace(",",".") + " minutos",
+             "Compra única, sem renovação.", "", f"Condições: versão {summary['terms_version']}",
+             f"Prazo: {summary['credit_days']} dias a partir do registro da confirmação no Rabbit."]
+    if summary["state"] == "settled":
+        lines += [f"Confirmação registrada em {local_date(summary['confirmed_at'])}.",
+                  f"Validade dos minutos até {local_date(summary['expires_at'])}."]
+    else:
+        lines += ["Pagamento não confirmado no Rabbit. Esta cópia não é um comprovante.",
+                  "Se você já pagou, não faça outro pagamento enquanto o pedido estiver em conferência."]
+    lines += ["", summary["terms_text"], "", "Depois do vencimento: "+summary["post_expiry_text"], "",
+              "Atendimento, reembolso ou arrependimento: https://app.rabbitdesign.com.br/ajuda#help-refund",
+              "Este resumo não substitui o comprovante de pagamento da InfinitePay."]
+    return PlainTextResponse("\n".join(lines)+"\n", headers={
+        "Content-Disposition":'attachment; filename="rabbit-resumo-avulso.txt"',
+        "Cache-Control":"private, no-store",
+    })

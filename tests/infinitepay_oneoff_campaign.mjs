@@ -16,14 +16,14 @@ try {
   await db.exec("select set_config('req.role','service_role',false)");
   await assert.rejects(rpc("reserve",[id(1),"studio",merchant,"fixture-30"]),/invalid one-off offer/);
   assert.deepEqual(await rpc("reserve",[id(1),"essencial",merchant,"fixture-30"]),{terms_unavailable:true});
-  await db.exec("insert into public.infinitepay_oneoff_terms values ('fixture-30',30),('fixture-60',60)");
+  await db.exec("insert into public.infinitepay_oneoff_terms values ('fixture-30',30,'Condições fictícias da oferta V1.','Política fictícia de download V1.'),('fixture-60',60,'Condições fictícias da oferta V2.','Política fictícia de download V2.')");
   const a=await rpc("reserve",[id(1),"essencial",merchant,"fixture-30"]);
   const b=await rpc("reserve",[id(2),"creator",merchant,"fixture-30"]);
   assert.deepEqual([a.amount_cents,a.minutes,b.amount_cents,b.minutes],[10000,820,15000,1630]);
   assert.deepEqual(await rpc("reserve",[id(1),"essencial","other-pj","fixture-30"]),{conflict:true});
   assert.equal(a.credit_days,30);
   assert.deepEqual(await rpc("reserve",[id(1),"essencial",merchant,"fixture-60"]),{conflict:true});
-  await assert.rejects(db.exec("update public.infinitepay_oneoff_terms set credit_days=60 where version='fixture-30'"),/foreign key constraint/);
+  await assert.rejects(db.exec("update public.infinitepay_oneoff_terms set credit_days=60 where version='fixture-30'"),/immutable checkout terms/);
   assert.equal(await rpc("claim_issue",[a.id,id(2)]),false);
   assert.equal(await rpc("claim_issue",[a.id,id(1)]),true);
   assert.equal(await rpc("claim_issue",[a.id,id(1)]),false);

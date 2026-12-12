@@ -33,7 +33,7 @@ try {
  insert into public.studio_edit_plans values('${job}','[{}]');
  `);
  await db.exec(await read("infinitepay_oneoff_campaign.sql"));
- await db.exec("insert into public.infinitepay_oneoff_terms values ('fixture-30',30)");
+ await db.exec("insert into public.infinitepay_oneoff_terms values ('fixture-30',30,'Condições fictícias da oferta V1.','Política fictícia de download V1.')");
  const sql=await read("pro_minutes_and_large_uploads.sql");
  const review=await read("clipbot_plan_review.sql");
  await db.exec(sql.match(/create policy upload_declared_project_parts[\s\S]*?\n\);/i)[0]);

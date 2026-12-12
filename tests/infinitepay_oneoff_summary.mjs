@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {pathToFileURL} from "node:url";
+const {PGlite}=await import(pathToFileURL(process.env.RABBIT_PGLITE_MODULE));
+const db=new PGlite();
+const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+try {
+ await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth;
+ create function auth.role() returns text language sql as $$select current_setting('req.role',true)$$;`);
+ await db.exec(await readFile(new URL("../sql/infinitepay_oneoff_campaign.sql",import.meta.url),"utf8"));
+ await db.exec("select set_config('req.role','service_role',false)");
+ const rpc=async(name,args)=>(await db.query(
+  `select public.infinitepay_oneoff_${name}(${args.map((_,i)=>"$"+(i+1)).join(",")}) as r`,args)).rows[0].r;
+ const add=async(version,days,text,rule)=>db.query("insert into public.infinitepay_oneoff_terms values ($1,$2,$3,$4)",[version,days,text,rule]);
+ const text1="Versão fictícia inicial, sem condições reais.", rule1="Regra fictícia para exportação antiga.";
+ await add("fixture-v1",21,text1,rule1);
+ const a=await rpc("reserve",[id(1),"essencial","rabbit-pj","fixture-v1"]);
+ await rpc("claim_issue",[a.id,id(1)]);
+ await rpc("bind_link",[a.id,id(1),"https://buy.infinitepay.io/demo-a"]);
+ const before=await rpc("summary",[id(1),a.order_ref]);
+ assert.equal(before.confirmed_at,null);
+ assert.equal(before.expires_at,null);
+ assert.equal(before.terms_text,text1);
+ await add("fixture-v2",45,"Versão fictícia nova, sem condições reais.","Nova regra fictícia para exportação.");
+ await assert.rejects(db.exec("update public.infinitepay_oneoff_terms set terms_text='alterado sem nova versão'"),/immutable/);
+ await assert.rejects(db.exec("delete from public.infinitepay_oneoff_terms where version='fixture-v2'"),/immutable/);
+ const b=await rpc("reserve",[id(2),"creator","rabbit-pj","fixture-v2"]);
+ const bcopy=await rpc("summary",[id(2),b.order_ref]);
+ assert.equal(bcopy.credit_days,45);
+ assert.notEqual(bcopy.terms_text,text1);
+ await db.query("update public.infinitepay_oneoff_orders set valid_until=now()-interval '1 second' where id=$1",[a.id]);
+ assert.deepEqual(await rpc("settle",[a.order_ref,"rabbit-pj","late-transaction","late-invoice",10000]),{granted:true,minutes:820});
+ const after=await rpc("summary",[id(1),a.order_ref]);
+ assert.deepEqual(after,{...before,state:"settled",confirmed_at:after.confirmed_at,expires_at:after.expires_at});
+ assert.equal(after.post_expiry_text,rule1);
+ assert.equal(Date.parse(after.expires_at)-Date.parse(after.confirmed_at),21*86_400_000);
+ assert.equal((await db.query("select expires_at from public.infinitepay_oneoff_credit_lots where order_id=$1",[a.id])).rows[0].expires_at.valueOf(),Date.parse(after.expires_at));
+ assert.equal(await rpc("summary",[id(2),a.order_ref]),null);
+ for(const hidden of ["transaction_nsu","invoice_slug","link_url","handle","user_id"])assert.ok(!(hidden in after));
+ await db.exec("set role authenticated");
+ await assert.rejects(rpc("summary",[id(1),a.order_ref]),/permission denied/);
+ console.log("PASS: buyer-only V1 terms retained after V2 and late settlement; expiry starts at confirmation");
+} finally {await db.close();}

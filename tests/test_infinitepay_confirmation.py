@@ -138,3 +138,25 @@ class ConfirmationTest(unittest.TestCase):
         self.assertEqual(self.client.post(self.url+"/webhook",content="{",headers={"Content-Type":"application/json"}).status_code,400)
         self.db.assert_not_called()
         self.provider.assert_not_called()
+
+    def test_summary_download_is_private_and_has_original_terms(self):
+        self.db.side_effect = None
+        self.db.return_value = {
+            "order_ref":self.ref,"offer":"creator","state":"settled","price_cents":15000,"minutes":1630,
+            "terms_version":"fixture-v1","terms_text":"Texto fictício V1.","post_expiry_text":"Regra fictícia V1.",
+            "credit_days":21,"confirmed_at":"2026-12-12T20:00:00Z","expires_at":"2027-01-02T20:00:00Z",
+        }
+        route = self.url + "/pedidos/" + self.ref + "/resumo.txt"
+        with patch.dict("os.environ",{"RABBIT_INFINITEPAY_ONEOFF_SUMMARIES":"1", "RABBIT_INFINITEPAY_ONEOFF_CONFIRMATIONS":"0"}):
+            response = self.client.get(route)
+            self.assertEqual(response.status_code,200)
+            self.assertIn("attachment",response.headers["content-disposition"])
+            self.assertIn("no-store",response.headers["cache-control"])
+            self.assertIn("R$ 150,00 | 1.630 minutos",response.text)
+            self.assertIn("Texto fictício V1.",response.text)
+            self.assertIn("02/01/2027, 17:00:00 -0300",response.text)
+            self.db.assert_called_once_with("/rest/v1/rpc/infinitepay_oneoff_summary",
+                payload={"p_user":self.user,"p_ref":self.ref},method="POST")
+            self.db.return_value = None
+            self.assertEqual(self.client.get(route).status_code,404)
+        self.provider.assert_not_called()

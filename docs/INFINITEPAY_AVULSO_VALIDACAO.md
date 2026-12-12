@@ -230,3 +230,20 @@ na conta. Se algum faltar, encaminhar a conferência ao provedor pela
 referência do pedido. Nunca conciliar só por valor ou pedir novo pagamento.
 Medir separadamente aprovação, registro do crédito e primeiro uso no
 Estúdio antes de prometer um prazo.
+
+### Cópia do pedido
+
+O schema de campanha agora retém o texto do termo e a regra de downloads
+por versão, com proibição de edição e exclusão de versões existentes.
+A mesma data registrada na confirmação calcula o vencimento inicial do
+lote e da cópia. No teste local: V1 foi reservado, V2 ficou disponível a
+outro comprador, e a confirmação atrasada preservou a cópia da V1. Os
+prazos usados nos testes são fictícios.
+
+A rota de download autenticada só abre se `RABBIT_INFINITEPAY_ONEOFF_SUMMARIES`
+for ativada depois da migração. Não depende de emissão ativa, renovação ou
+saldo para consultar o histórico. A integração com o painel e o aceite
+pré-pagamento ainda não estão ligados. Use o [resumo interno
+rascunhado](RABBIT_AVULSO_RESUMO_RASCUNHO.md) para revisar, sem semear ou
+publicar condições não aprovadas. Não retirar a cópia de compradores
+anteriores ao fechar novas vendas.

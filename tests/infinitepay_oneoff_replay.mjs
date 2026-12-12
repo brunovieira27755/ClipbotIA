@@ -9,7 +9,7 @@ try {
  create function auth.role() returns text language sql as $$select current_setting('req.role',true)$$;`);
  for (const f of ["infinitepay_oneoff_campaign.sql","infinitepay_oneoff_replay.sql"])
    await db.exec(await readFile(new URL("../sql/"+f,import.meta.url),"utf8"));
- await db.exec("select set_config('req.role','service_role',false); insert into public.infinitepay_oneoff_terms values ('fixture-30',30)");
+ await db.exec("select set_config('req.role','service_role',false); insert into public.infinitepay_oneoff_terms values ('fixture-30',30,'Condições fictícias da oferta V1.','Política fictícia de download V1.')");
  const rpc=async(name,args)=>(await db.query(
   `select public.infinitepay_${name}(${args.map((_,i)=>"$"+(i+1)).join(",")}) as r`,args)).rows[0].r;
  const merchant="rabbit-pj";
