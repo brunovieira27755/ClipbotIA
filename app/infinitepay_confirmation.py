@@ -1,5 +1,7 @@
 """Confirm a one-off payment without trusting browser/webhook claims or legacy orders."""
+import asyncio
 import json
+import logging
 import os
 import uuid
 from datetime import datetime
@@ -124,13 +126,61 @@ async def notice_json(request):
     return body
 
 
+def notice_rpc(action, payload):
+    return service("/rest/v1/rpc/infinitepay_" + action + "_notice", payload=payload, method="POST")
+
+
+def record_notice(body):
+    merchant, _ = verified_merchant()
+    ref = plain_ref(body)
+    txn, slug = body.get("transaction_nsu"), body.get("invoice_slug")
+    if not all(isinstance(x,str) and IDENTIFIER.fullmatch(x) for x in (txn, slug)):
+        raise HTTPException(400, "Identificadores da transação inválidos")
+    state = notice_rpc("record", {"p_ref":ref, "p_handle":merchant, "p_transaction":txn, "p_invoice":slug})
+    if state == "done":
+        return {"status":"credited"}
+    if state == "queued":
+        return {"status":"received"}
+    if state == "not_found":
+        raise HTTPException(404, "Pedido não encontrado")
+    raise HTTPException(409, "Pagamento precisa de conferência")
+
+
+def replay_one_notice():
+    merchant, _ = verified_merchant()
+    notice = notice_rpc("claim", {"p_handle":merchant})
+    if not notice:
+        return False
+    try:
+        credited = process_notice(notice).get("status") == "credited"
+    except HTTPException:
+        credited = False
+    # A transient failure here leaves the lease in place. After expiry the
+    # successor checks the provider again or observes the already-settled order.
+    finished = notice_rpc("finish", {"p_id":notice["id"],"p_lease":notice["lease_id"],"p_ok":credited})
+    if finished is not True:
+        logging.getLogger(__name__).warning("infinitepay_notice_stale_lease")
+    return True
+
+
+async def replay_loop():
+    while True:
+        try:
+            handled = await run_in_threadpool(replay_one_notice)
+            await asyncio.sleep(1 if handled else 3)
+        except Exception as exc:
+            # Never log callback bodies, provider responses or credentials.
+            logging.getLogger(__name__).warning("infinitepay_notice_replay_deferred %s", type(exc).__name__)
+            await asyncio.sleep(10)
+
+
 @router.post("/webhook")
 async def webhook(request: HTTPRequest):
-    # The simple webhook is only a hint for a payment approval; no event from
-    # the browser or provider can directly write a balance.
+    # Acknowledge only after durable acceptance. No payment or balance is
+    # accepted on the strength of this unsigned notification.
     verified_merchant()
     body = await notice_json(request)
-    return await run_in_threadpool(process_notice, body)
+    return await run_in_threadpool(record_notice, body)
 
 
 @router.post("/verify")

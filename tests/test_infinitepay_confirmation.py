@@ -19,6 +19,8 @@ class ConfirmationTest(unittest.TestCase):
                       "valid_until":"2026-12-10T12:40:00Z","created_at":"2026-12-10T12:00:00Z",
                       "transaction_nsu":None,"invoice_slug":None}
         self.count = 0
+        self.notice = None
+        self.outage_on_finish = False
         self.client = TestClient(app)
         self.url = ip.router.prefix
         with ExitStack() as stack:
@@ -35,6 +37,23 @@ class ConfirmationTest(unittest.TestCase):
             self.addCleanup(stack.pop_all().close)
 
     def service(self, path, query=None, *, payload=None, method="GET"):
+        if path.endswith("/rpc/infinitepay_record_notice"):
+            if payload["p_ref"] != self.ref or self.order["handle"] != payload["p_handle"]:
+                return "not_found"
+            if self.order["state"] == "settled":
+                return "done"
+            if self.order["state"] != "pending":
+                return "review"
+            self.notice = self.event | {"id":self.user,"lease_id":self.other}
+            return "queued"
+        if path.endswith("/rpc/infinitepay_claim_notice"):
+            return self.notice
+        if path.endswith("/rpc/infinitepay_finish_notice"):
+            if self.outage_on_finish:
+                raise ip.HTTPException(502,"Simulated persistence outage")
+            if payload["p_ok"]:
+                self.notice = None
+            return True
         if path.endswith("/infinitepay_oneoff_orders"):
             if query["order_ref"] == "eq."+self.order["order_ref"] and query.get("user_id","eq."+self.user) == "eq."+self.user:
                 return [dict(self.order)]
@@ -51,7 +70,9 @@ class ConfirmationTest(unittest.TestCase):
         return self.client.post(self.url+"/webhook",json=self.event if body is None else body)
 
     def test_approval_then_duplicate_does_not_need_customer_return(self):
-        self.assertEqual(self.webhook().json(),{"status":"credited"})
+        self.assertEqual(self.webhook().json(),{"status":"received"})
+        self.provider.assert_not_called()
+        self.assertTrue(ip.replay_one_notice())
         self.assertEqual(self.webhook().json(),{"status":"credited"})
         self.assertEqual(self.count,1)
         self.provider.assert_called_once()
@@ -63,16 +84,17 @@ class ConfirmationTest(unittest.TestCase):
         for details in ({"paid":False},{"amount":10000},{"amount":"15000"},{"handle":"other-pj"}):
             with self.subTest(details=details):
                 self.provider.return_value = {"success":True,"paid":True,"amount":15000,"capture_method":"pix",**details}
-                self.assertEqual(self.webhook().status_code,409)
+                self.assertEqual(self.webhook().status_code,200)
+                self.assertTrue(ip.replay_one_notice())
         self.provider.side_effect = ip.HTTPException(502,"Simulated outage")
-        self.assertEqual(self.webhook().status_code,502)
+        self.assertTrue(ip.replay_one_notice())
         self.assertEqual(self.count,0)
 
     def test_wrong_reference_store_and_unbound_order_fail_closed(self):
         self.assertEqual(self.webhook(self.event|{"order_nsu":"legacy"}).status_code,400)
         self.assertEqual(self.webhook(self.event|{"order_nsu":"rabbit-infinite-oneoff-"+"b"*32}).status_code,404)
         self.order["handle"]="another-pj"
-        self.assertEqual(self.webhook().status_code,409)
+        self.assertEqual(self.webhook().status_code,404)
         self.order.update(handle="rabbit-pj",state="issuing")
         self.assertEqual(self.webhook().status_code,409)
         self.provider.assert_not_called()
@@ -85,6 +107,28 @@ class ConfirmationTest(unittest.TestCase):
         self.auth.return_value=({"id":self.user},"local")
         self.assertEqual(self.client.post(self.url+"/verify",json=body).json(),{"status":"credited"})
         self.assertEqual(self.count,1)
+
+    def test_durable_receipt_survives_failure_and_replay_after_grant(self):
+        self.assertEqual(self.webhook().json(),{"status":"received"})
+        self.provider.side_effect = ip.HTTPException(502,"Upstream offline")
+        self.assertTrue(ip.replay_one_notice())
+        self.assertIsNotNone(self.notice)
+        self.assertEqual(self.count,0)
+        self.provider.side_effect = None
+        self.outage_on_finish = True
+        with self.assertRaises(ip.HTTPException):
+            ip.replay_one_notice()
+        self.assertEqual(self.count,1)
+        self.outage_on_finish = False
+        self.assertTrue(ip.replay_one_notice())
+        self.assertIsNone(self.notice)
+        self.assertEqual(self.count,1)
+        self.assertEqual(self.provider.call_count,2)
+
+    def test_db_outage_before_durable_receipt_never_acks(self):
+        self.db.side_effect = ip.HTTPException(502,"DB offline")
+        self.assertEqual(self.webhook().status_code,502)
+        self.provider.assert_not_called()
 
     def test_guard_and_bounded_body(self):
         with patch.dict("os.environ",{"RABBIT_INFINITEPAY_ONEOFF_CONFIRMATIONS":"0"}):

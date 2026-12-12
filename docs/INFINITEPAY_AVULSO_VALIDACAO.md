@@ -198,7 +198,9 @@ trabalhos concorrentes em homologação; PGlite é só o contrato local.
   as taxas do cartão, e grava pedido e crédito de 820 ou 1.630 min na mesma
   transação. Respostas não confirmadas não são tratadas como sucesso;
   avisos repetidos e a reconciliação com a conta logada não creditam de novo.
-  HTTP 200 só após confirmação gravada ou repetição idêntica já gravada.
+  O webhook só responde HTTP 200 após o aviso mínimo estar gravado ou
+  a repetição idêntica de um pagamento já confirmado. Um aviso gravado
+  não é saldo confirmado: a fila recupera falhas sem exigir que o comprador volte.
 - `RABBIT_INFINITEPAY_ONEOFF_CONFIRMATIONS` não tem valor permissivo por
   padrão; requer `RABBIT_INFINITEPAY_PJ_HANDLE` e
   `RABBIT_INFINITEPAY_PJ_KEY` do perfil PJ verificado. Não reutilizar a
@@ -209,3 +211,22 @@ trabalhos concorrentes em homologação; PGlite é só o contrato local.
   homologar com DB e provedor simulado juntos, definir como reconciliar
   estornos e pedidos incertos, medir atraso e repetição, validar os termos,
   configurar o perfil PJ, e ligar o lote à tela e ao Estúdio. Sem compra real.
+
+
+### Reprocessamento sem nova cobrança
+
+Aplicar, após o schema da campanha, `sql/infinitepay_oneoff_replay.sql`
+na homologação. Se a flag de confirmações estiver ligada, o servidor retoma
+a fila persistida ao iniciar; espera por novas tentativas com intervalos
+crescentes e limites por pedido. Uma interrupção após a confirmação não
+cria outro lote. A lista de exceções para o operador, restrita ao servidor,
+mostra pedidos vinculados sem aviso após o prazo ou sem confirmação após
+as tentativas; não cancela pedidos nem libera vagas.
+
+Para uma exceção sem aviso e sem retorno, consultar **Suas vendas →
+Checkout integrado** no perfil PJ. Conferir se a tela fornece a referência
+do Rabbit, o identificador da transação e o slug exatos; ainda não verificado
+na conta. Se algum faltar, encaminhar a conferência ao provedor pela
+referência do pedido. Nunca conciliar só por valor ou pedir novo pagamento.
+Medir separadamente aprovação, registro do crédito e primeiro uso no
+Estúdio antes de prometer um prazo.

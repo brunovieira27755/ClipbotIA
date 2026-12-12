@@ -1,8 +1,10 @@
 """Rabbit Design Cloud: public plans + Supabase Auth entitlement checks.
 Asaas is the only public checkout; links never activate subscriptions by themselves.
 """
+import asyncio
 import json
 import os
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
@@ -22,7 +24,22 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SUPABASE_URL = os.getenv("SUPABASE_URL", "https://cyijeviwqusrgpoqbugx.supabase.co").rstrip("/")
 # Publishable keys are intended for browser distribution; never use service_role here.
 SUPABASE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_k34sBQNOO7V9IAZV77lpQQ_CS2bj6ze")
-app = FastAPI(title="Rabbit Design Cloud", version="0.2.0", docs_url=None, redoc_url=None)
+@asynccontextmanager
+async def lifespan(_app):
+    task = None
+    if os.getenv("RABBIT_INFINITEPAY_ONEOFF_CONFIRMATIONS") == "1":
+        from .infinitepay_confirmation import replay_loop
+        task = asyncio.create_task(replay_loop())
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+
+app = FastAPI(title="Rabbit Design Cloud", version="0.2.0", docs_url=None, redoc_url=None, lifespan=lifespan)
 
 @app.middleware("http")
 async def security_headers(request,call_next):
