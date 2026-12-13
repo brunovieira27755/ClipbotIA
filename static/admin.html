@@ -7,6 +7,7 @@
   <title>Administração | Rabbit Design</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js?v=rabbit-owner-console-4" defer></script>
+  <script src="/static/admin-seller.js?v=1" defer></script>
 </head>
 <body data-page="admin">
   <header class="header"><div class="wrap header-inner">
@@ -27,6 +28,18 @@
           <div class="metric"><div class="muted">Processamento de vídeos</div><div class="big" id="admin-worker">—</div></div>
           <div class="metric"><div class="muted">Novas vendas</div><div class="big" id="admin-sales">—</div></div>
         </div>
+      </section>
+      <section class="dashboard-card" id="cadastro-cpf" aria-labelledby="seller-cpf-heading" hidden>
+        <h2 id="seller-cpf-heading">Identificação do vendedor (CPF)</h2>
+        <p>Use os dados da pessoa que recebe os pagamentos na InfinitePay. O nome completo e o CPF ficarão visíveis na página de ajuda se você confirmar. Isso não abre as vendas automaticamente.</p>
+        <p class="status" id="seller-cpf-status" role="status">Consultando publicação…</p>
+        <form id="seller-cpf-form" method="post" autocomplete="off" hidden>
+          <div class="field"><label for="seller-cpf-name">Nome completo</label><input id="seller-cpf-name" type="text" maxlength="120" required></div>
+          <div class="field"><label for="seller-cpf-number">CPF</label><input id="seller-cpf-number" type="text" inputmode="numeric" maxlength="14" required></div>
+          <p><label><input id="seller-cpf-consent" type="checkbox" required> Autorizo publicar meu nome completo e meu CPF na página de ajuda do Rabbit.</label></p>
+          <button class="btn primary" id="seller-cpf-submit" type="submit" disabled>Publicar identificação do vendedor</button>
+        </form>
+        <p><a href="/ajuda#vendedor">Conferir dados públicos do vendedor</a></p>
       </section>
       <span id="dados-vendedor" aria-hidden="true"></span>
       <section class="dashboard-card" id="cadastro-empresa" aria-labelledby="company-heading" hidden>

@@ -58,7 +58,10 @@ const Rabbit = (() => {
     const query=new URLSearchParams(location.search);
     return query.get("auth")==="login"&&query.get("entry")==="studio-upload";
   }
-  const postLoginPath=()=>isUploadLogin()?STUDIO_UPLOAD:"/dashboard";
+  const ONEOFF_ENTRY="/dashboard#oneoff-checkout";
+  const ONEOFF_LOGIN="/?auth=login&entry=oneoff";
+  const isOneoffLogin=()=>new URLSearchParams(location.search).get("auth")==="login"&&new URLSearchParams(location.search).get("entry")==="oneoff";
+  const postLoginPath=()=>isUploadLogin()?STUDIO_UPLOAD:isOneoffLogin()?ONEOFF_ENTRY:"/dashboard";
   let config=null, token=null,mode="login";
   let authTrigger=null, authPending=false, authEpoch=0;
   function sessionFields(x){
@@ -170,6 +173,8 @@ const Rabbit = (() => {
     sessionStorage.setItem("rabbit_oauth_started",String(Date.now()));
     if(isUploadLogin())sessionStorage.setItem("rabbit_oauth_studio_upload","1");
     else sessionStorage.removeItem("rabbit_oauth_studio_upload");
+    if(isOneoffLogin())sessionStorage.setItem("rabbit_oauth_oneoff","1");
+    else sessionStorage.removeItem("rabbit_oauth_oneoff");
     const url=new URL(config.supabase_url+"/auth/v1/authorize");
     url.searchParams.set("provider","google");
     url.searchParams.set("redirect_to",location.origin+"/auth/callback");
@@ -187,7 +192,10 @@ const Rabbit = (() => {
     sessionStorage.removeItem("rabbit_oauth_started");
     const upload=sessionStorage.getItem("rabbit_oauth_studio_upload")==="1";
     sessionStorage.removeItem("rabbit_oauth_studio_upload");
+    const oneoff=sessionStorage.getItem("rabbit_oauth_oneoff")==="1";
+    sessionStorage.removeItem("rabbit_oauth_oneoff");
     if(error){
+      if(oneoff&&el("callback-login"))el("callback-login").href=ONEOFF_LOGIN;
       if(upload&&el("callback-login"))el("callback-login").href=UPLOAD_LOGIN;
       throw Error("Google não autorizou o login: "+error);
     }
@@ -206,7 +214,7 @@ const Rabbit = (() => {
     }
     if(!data.expires_at && data.expires_in)data.expires_at=Math.floor(Date.now()/1000)+data.expires_in;
     save(data);
-    location.replace(upload?STUDIO_UPLOAD:"/dashboard");
+    location.replace(upload?STUDIO_UPLOAD:oneoff?ONEOFF_ENTRY:"/dashboard");
   }
   async function signIn(email,password,signup=false){
     if(!config)await initConfig();
@@ -375,7 +383,7 @@ const Rabbit = (() => {
   async function initLanding(){
     mountAuth();
     token=getSaved();
-    if(token?.access_token&&isUploadLogin()){location.replace(STUDIO_UPLOAD);return;}
+    if(token?.access_token&&(isUploadLogin()||isOneoffLogin())){location.replace(postLoginPath());return;}
     for(const [id,authMode] of [["header-login","login"],["hero-login","signup"]]){
       const button=el(id);
       if(!button)continue;
@@ -398,6 +406,12 @@ const Rabbit = (() => {
       (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)publicLimitsVerified=readUploadLimits(await r.json())===true}catch(_){}})(),
       initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";}).catch(()=>{}),
     ]);
+    if(config?.oneoff_sales_enabled===true){
+      if(el("oneoff-launch-actions"))el("oneoff-launch-actions").hidden=false;
+      if(el("oneoff-launch-description"))el("oneoff-launch-description").textContent="Pagamento único, sem renovação. Oferta para os primeiros 20 clientes, somando os dois pacotes.";
+      if(el("oneoff-launch-badge"))el("oneoff-launch-badge").textContent="Lançamento";
+      if(el("oneoff-launch-status"))el("oneoff-launch-status").textContent="Compras avulsas abertas.";
+    }
     const uploadNote=el("upload-note");
     if(uploadNote)uploadNote.textContent="Prévia do editor com vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
     if(publicLimitsVerified) initLocalFileCheck(uploadLimits);
@@ -481,6 +495,7 @@ const Rabbit = (() => {
     let data=null, epoch=0, issuing=false;
     select.replaceChildren(...available.map(p=>new Option(p.display_name,p.code)));
     root.hidden=false;
+    if(location.hash==="#oneoff-checkout")root.scrollIntoView();
     const display=async()=>{
       const code=select.value, stamp=++epoch;
       data=null;accepted.checked=false;button.disabled=true;terms.hidden=true;
@@ -600,7 +615,7 @@ const Rabbit = (() => {
   async function initDashboard(){
     const oneoffProof=readOneoffReturn();
     const returned=rememberPaymentReturn()||storedPaymentReturn();
-    const login=()=>location.replace(returned?"/?auth=login":"/");
+    const login=()=>location.replace(location.hash==="#oneoff-checkout"?ONEOFF_LOGIN:returned?"/?auth=login":"/");
     token=getSaved();
     if(!token?.access_token){login();return}
     if(returned&&el("dashboard-plan-link"))el("dashboard-plan-link").hidden=true;
