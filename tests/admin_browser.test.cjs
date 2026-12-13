@@ -98,8 +98,14 @@ test("an in-flight refresh cannot restore the session after logout",async()=>{
   assert.equal(location.href,"/");
 });
 
-test("company form replaces CPF and submits private draft only",async()=>{
-  assert.doesNotMatch(html,/admin-seller-cpf|Publicar identificação/);
+test("CPF starts hidden, requires explicit consent, and is not on the public landing",()=>{
+  assert.match(html,/id="cadastro-cpf"[^>]*hidden/);
+  assert.match(html,/id="seller-cpf-form"[^>]*hidden/);
+  assert.match(html,/id="seller-cpf-consent"[^>]*required/);
+  assert.match(html,/id="seller-cpf-submit"[^>]*disabled/);
+  assert.doesNotMatch(readFileSync("static/index.html","utf8"),/seller-cpf-form|admin-seller\.js/);
+});
+test("company form remains separate and submits private draft only",async()=>{
   const {elements,calls,events}=await render({access_token:"qa"});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(elements["company-form"].hidden,false);
