@@ -9,10 +9,10 @@ colchetes precisam ser definidos e conferidos no produto antes do lançamento.
 - Os minutos descontam a duração do vídeo original processado. Um episódio
   de 2h consome cerca de 120 minutos; o arquivo também precisa caber no
   limite de envio. [Exibir o limite confirmado para o ambiente de vendas.]
-- O prazo inclui [número de dias aprovado], contado do registro da confirmação
-  no Rabbit. Veja a data exata no resumo do pedido.
-- Depois do vencimento, [definir e demonstrar se os cortes prontos podem
-  ser baixados e, se puderem, por quanto tempo].
+- Os minutos dos dois pacotes não vencem. O link da InfinitePay expira
+  separadamente e só aceita um pagamento.
+- O saldo não tem prazo, mas isso não garante armazenamento indefinido
+  de vídeos. [Definir e informar a política de retenção e exportações.]
 - Antes de pagar, confira o valor total e as condições do seu meio de pagamento.
 - Vendedor: [identificação fiscal, endereço e canal eletrônico confirmados].
   Para atendimento, reembolso ou arrependimento, use a [página de ajuda do
@@ -27,7 +27,7 @@ pedido aceito; se a versão mudar antes do aceite, mostrar novamente em vez
 de trocar silenciosamente. O botão de download do painel ainda precisa
 chamar o resumo autenticado. O resumo fica acessível sem assinatura ativa,
 não é comprovante financeiro e não implica liberação de exports após vencer.
-Não semear versão fictícia. Revisar comercialmente a validade, pós-vencimento,
+Não semear versão fictícia. Confirmar retenção dos arquivos,
 reembolso, identificação do vendedor e restrições do produto antes de
 publicar, considerando o [Decreto 7.962/2013](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2013/decreto/d7962.htm)
 e o [CDC](https://www.planalto.gov.br/ccivil_03/leis/l8078compilado.htm).

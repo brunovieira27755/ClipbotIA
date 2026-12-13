@@ -15,7 +15,7 @@ create function rabbit_oneoff_private.own_active_credit()
 returns boolean language sql stable security definer set search_path='' as $$
  select exists(select 1 from public.infinitepay_studio_rollout where singleton and enabled)
     and exists(select 1 from public.infinitepay_oneoff_credit_lots l
-      where l.user_id=auth.uid() and l.suspended_at is null and l.expires_at>statement_timestamp() and l.remaining_minutes>0);
+      where l.user_id=auth.uid() and l.suspended_at is null and (l.expires_at is null or l.expires_at>statement_timestamp()) and l.remaining_minutes>0);
 $$;
 revoke all on function rabbit_oneoff_private.own_active_credit() from public,anon,authenticated,service_role;
 grant execute on function rabbit_oneoff_private.own_active_credit() to authenticated;
@@ -42,6 +42,14 @@ create policy oneoff_studio_parts_insert on storage.objects for insert to authen
  where p.user_id=(select auth.uid()) and p.status='draft' and f.bytes>50000000
  and storage.objects.name=p.user_id::text||'/'||p.id::text||'/'||f.filename||'/part-'||i.part::text));
 
+create function public.infinitepay_studio_ready()
+returns boolean language sql stable security definer set search_path='' as $$
+ select auth.role() is not distinct from 'service_role' and
+ exists(select 1 from public.infinitepay_studio_rollout where singleton and enabled);
+$$;
+revoke all on function public.infinitepay_studio_ready() from public,anon,authenticated,service_role;
+grant execute on function public.infinitepay_studio_ready() to service_role;
+
 create function public.infinitepay_studio_balance(p_user uuid)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare result jsonb;
@@ -51,7 +59,7 @@ begin
  select jsonb_build_object('minutes',l.remaining_minutes,'expires_at',l.expires_at,'offer',o.offer)
   into result from public.infinitepay_oneoff_credit_lots l
   join public.infinitepay_oneoff_orders o on o.id=l.order_id and o.user_id=l.user_id
-  where l.user_id=p_user and l.suspended_at is null and l.expires_at>statement_timestamp();
+  where l.user_id=p_user and l.suspended_at is null and (l.expires_at is null or l.expires_at>statement_timestamp());
  return result;
 end $$;
 
@@ -102,7 +110,7 @@ begin
          or exists(select 1 from public.infinitepay_oneoff_job_debits d
             join public.infinitepay_oneoff_credit_lots l on l.order_id=d.order_id
             where d.job_id=j.id and d.state='reserved' and l.user_id=j.user_id
-             and l.expires_at>clock_timestamp() and l.suspended_at is null));
+             and (l.expires_at is null or l.expires_at>clock_timestamp()) and l.suspended_at is null));
   return found;
 end $$;
 

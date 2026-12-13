@@ -1,4 +1,4 @@
-"""Draft adapter for Rabbit's one-off campaign, intentionally not routed live."""
+"""Server-side adapter for Rabbit’s one-off campaign."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import re
@@ -41,12 +41,11 @@ def provider_headers(key):
 
 def request_payload(quote):
     amount, minutes, name = OFFERS[quote.offer]
-    podcasts, remaining = divmod(minutes, 120)
     label = f"Rabbit Design · {name} avulso · {minutes:,} min".replace(",",".")
-    label += f" · créditos equivalentes a {podcasts} podcasts de 2h + {remaining} min · até 10 cortes por podcast"
+    label += " · minutos sem vencimento"
     return {"handle":quote.handle,"order_nsu":quote.order_ref,
             "items":[{"description":label,"quantity":1,"price":amount}],
-            "redirect_url":DASHBOARD,"webhook_url":NOTIFY,
+            "redirect_url":DASHBOARD+"?infinitepay_return=1","webhook_url":NOTIFY,
             "options":{"single_payment":True,"valid_until":quote.valid_until.isoformat()}}
 
 
@@ -128,7 +127,7 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
         return {"status":"verification_required" if state=="pending" else "expired"}
     if state == "pending":
         return {"status":"pending","checkout_url":validate_link_url(row.get("link_url")),
-                "valid_until":quote.valid_until.isoformat()}
+                "valid_until":quote.valid_until.isoformat(),"order_ref":quote.order_ref}
     if state != "reserved":
         raise ValueError("Estado do pedido inválido")
     if quote.valid_until <= now + timedelta(minutes=5):
@@ -145,4 +144,4 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
         # DB has entered issuing. Never offer a retry or return an unbound link.
         # A separate authenticated operator must reconcile the attempt.
         return {"status":"verification_required"}
-    return {"status":"pending","checkout_url":link,"valid_until":quote.valid_until.isoformat()}
+    return {"status":"pending","checkout_url":link,"valid_until":quote.valid_until.isoformat(),"order_ref":quote.order_ref}

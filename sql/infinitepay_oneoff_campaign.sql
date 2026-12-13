@@ -4,7 +4,7 @@ begin;
 -- Application roles can read the version; none can write or backfill it.
 create table public.infinitepay_oneoff_terms (
  version text primary key check(version ~ '^[a-z0-9][a-z0-9-]{2,63}$'),
- credit_days integer not null check(credit_days between 1 and 365),
+ credit_days integer not null check(credit_days between 0 and 365),
  terms_text text not null check(char_length(btrim(terms_text)) between 20 and 12000),
  post_expiry_text text not null check(char_length(btrim(post_expiry_text)) between 10 and 1500),
  constraint infinitepay_oneoff_terms_snapshot unique(version,credit_days)
@@ -56,7 +56,7 @@ create table public.infinitepay_oneoff_credit_lots (
  user_id uuid not null unique,
  starting_minutes integer not null check(starting_minutes in (820,1630)),
  remaining_minutes numeric not null check(remaining_minutes between 0 and starting_minutes),
- expires_at timestamptz not null,
+ expires_at timestamptz, -- NULL = no credit expiry; unrelated to the payment link
  suspended_at timestamptz
 );
 alter table public.infinitepay_oneoff_terms enable row level security;
@@ -151,7 +151,7 @@ begin
  update public.infinitepay_oneoff_orders set state='settled',transaction_nsu=p_transaction,
   invoice_slug=p_invoice,confirmed_at=verified_at where id=o.id;
  insert into public.infinitepay_oneoff_credit_lots(order_id,user_id,starting_minutes,remaining_minutes,expires_at)
- values(o.id,o.user_id,o.minutes,o.minutes,verified_at+o.credit_days*interval '24 hours');
+ values(o.id,o.user_id,o.minutes,o.minutes,verified_at+nullif(o.credit_days,0)*interval '24 hours');
  return jsonb_build_object('granted',true,'minutes',o.minutes);
 end $$;
 -- An owner's copy remains retrievable after the checkout link or credits
@@ -164,7 +164,7 @@ begin
  select jsonb_build_object('order_ref',o.order_ref,'offer',o.offer,'state',o.state,
   'price_cents',o.amount_cents,'minutes',o.minutes,'terms_version',o.terms_version,
   'terms_text',t.terms_text,'post_expiry_text',t.post_expiry_text,'credit_days',o.credit_days,
-  'confirmed_at',o.confirmed_at,'expires_at',o.confirmed_at+o.credit_days*interval '24 hours')
+  'confirmed_at',o.confirmed_at,'expires_at',o.confirmed_at+nullif(o.credit_days,0)*interval '24 hours')
  into summary from public.infinitepay_oneoff_orders o
  join public.infinitepay_oneoff_terms t on t.version=o.terms_version
  where o.user_id=p_user and o.order_ref=p_ref;

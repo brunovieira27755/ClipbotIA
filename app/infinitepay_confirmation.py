@@ -4,15 +4,15 @@ import json
 import logging
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from fastapi import APIRouter, Header, HTTPException, Request as HTTPRequest
 from starlette.concurrency import run_in_threadpool
 
-from .infinitepay_oneoff import API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, SealedQuote, provider_headers, verify_once
-from .projects import service
+from .infinitepay_oneoff import API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, SealedQuote, provider_headers, verify_once, stage_checkout
+from .projects import service, worker_available
 
 router = APIRouter(prefix="/api/checkout/infinitepay/avulso")
 MAX_NOTICE_BYTES = 32_768
@@ -68,6 +68,77 @@ def payment_check(url, payload, headers):
             return json.loads(raw)
     except (HTTPError, URLError, TimeoutError, ValueError):
         raise HTTPException(502, "Não foi possível verificar o pagamento na InfinitePay") from None
+
+
+def create_link(url, payload, headers):
+    if url != API + "/links":
+        raise ValueError("Endpoint de checkout inesperado")
+    req = Request(url, method="POST", data=json.dumps(payload).encode(),
+                  headers={**headers, "Accept":"application/json", "Content-Type":"application/json"})
+    with build_opener(NoRedirect()).open(req, timeout=8) as response:
+        raw = response.read(16_385)
+        if len(raw) > 16_384:
+            raise ValueError("Resposta do checkout excedeu o limite")
+        return json.loads(raw)
+
+
+def offers_for_user(user_id):
+    mode = os.getenv("RABBIT_INFINITEPAY_ONEOFF_SALES")
+    if mode not in ("pilot","public") or os.getenv("RABBIT_INFINITEPAY_STUDIO_ENABLED") != "1" or os.getenv("RABBIT_INFINITEPAY_ONEOFF_SUMMARIES") != "1":
+        raise HTTPException(404, "Compras avulsas ainda fechadas")
+    if mode == "pilot" and str(user_id) not in {x.strip() for x in os.getenv("RABBIT_INFINITEPAY_PILOT_USERS","").split(",") if x.strip()}:
+        raise HTTPException(404, "Compras avulsas ainda fechadas")
+    return ["essencial"] if mode=="pilot" else list(OFFERS)
+
+
+def current_offer(user, code):
+    if code not in offers_for_user(user["id"]):
+        raise HTTPException(404, "Pacote indisponível")
+    handle, key = new_merchant_credentials()
+    version = os.getenv("RABBIT_INFINITEPAY_TERMS_VERSION","")
+    if not HANDLE.fullmatch(version):
+        raise HTTPException(503, "Condições da compra indisponíveis")
+    if not worker_available() or service("/rest/v1/rpc/infinitepay_studio_ready", payload={}, method="POST") is not True:
+        raise HTTPException(503, "Compras temporariamente pausadas. Nenhuma cobrança iniciada.")
+    rows = service("/rest/v1/infinitepay_oneoff_terms", {"version":"eq."+version,"limit":"1",
+        "select":"version,credit_days,terms_text,post_expiry_text"})
+    if not rows or rows[0]["version"] != version or rows[0]["credit_days"] != 0:
+        raise HTTPException(503, "Condições da compra indisponíveis")
+    amount,minutes,name = OFFERS[code]
+    return {"code":code,"amount_cents":amount,"minutes":minutes,"name":name,**rows[0]}, handle, key
+
+
+@router.get("/oferta/{code}")
+def read_offer(code: str, authorization: str | None = Header(default=None)):
+    from .main import verified_user
+    from fastapi.responses import JSONResponse
+    user, _ = verified_user(authorization)
+    offer, _, _ = current_offer(user, code)
+    return JSONResponse(offer, headers={"Cache-Control":"private, no-store"})
+
+
+@router.post("/checkout")
+async def issue_checkout(request: HTTPRequest, authorization: str | None = Header(default=None)):
+    from .main import verified_user
+    from fastapi.responses import JSONResponse
+    user, _ = await run_in_threadpool(verified_user, authorization)
+    # Fail closed for unlisted accounts before parsing input or touching DB.
+    codes = offers_for_user(user["id"])
+    body = await notice_json(request)
+    code = body.get("offer")
+    if set(body) != {"offer","terms_version","accepted"} or type(code) is not str or code not in codes or body.get("accepted") is not True:
+        raise HTTPException(422, "Confira o pacote e aceite as condições da compra")
+    offer, handle, key = await run_in_threadpool(current_offer, user, code)
+    if body.get("terms_version") != offer["version"]:
+        raise HTTPException(409, "As condições foram atualizadas. Confira o novo resumo antes de confirmar.")
+    def rpc(name, data):
+        return service("/rest/v1/rpc/"+name, payload=data, method="POST")
+    def issue():
+        return stage_checkout(user_id=user["id"], offer=code, terms_version=offer["version"],
+                              merchant=handle, key=key, now=datetime.now(timezone.utc),
+                              studio_ready=True, db_rpc=rpc, provider_post=create_link)
+    ret = await run_in_threadpool(issue)
+    return JSONResponse(ret, headers={"Cache-Control":"private, no-store"})
 
 
 def plain_ref(body):
@@ -245,17 +316,20 @@ def order_summary(order_ref: str, authorization: str | None = Header(default=Non
     name = {"essencial":"Essencial", "creator":"Creator"}.get(summary["offer"])
     if not name or summary["order_ref"] != ref:
         raise HTTPException(409, "Resumo precisa de conferência")
+    credits_expire = summary["credit_days"] != 0
     lines = ["RABBIT DESIGN | RESUMO DO PEDIDO AVULSO", f"Pedido: {ref}",
              f"{name} avulso: R$ {amount//100},{amount%100:02d} | " + f"{minutes:,}".replace(",",".") + " minutos",
              "Compra única, sem renovação.", "", f"Condições: versão {summary['terms_version']}",
-             f"Prazo: {summary['credit_days']} dias a partir do registro da confirmação no Rabbit."]
+             (f"Prazo: {summary['credit_days']} dias a partir do registro da confirmação no Rabbit."
+              if credits_expire else "Os minutos comprados não têm prazo de validade.")]
     if summary["state"] == "settled":
-        lines += [f"Confirmação registrada em {local_date(summary['confirmed_at'])}.",
-                  f"Validade dos minutos até {local_date(summary['expires_at'])}."]
+        lines += [f"Confirmação registrada em {local_date(summary['confirmed_at'])}."]
+        if credits_expire:
+            lines += [f"Validade dos minutos até {local_date(summary['expires_at'])}."]
     else:
         lines += ["Pagamento não confirmado no Rabbit. Esta cópia não é um comprovante.",
                   "Se você já pagou, não faça outro pagamento enquanto o pedido estiver em conferência."]
-    lines += ["", summary["terms_text"], "", "Depois do vencimento: "+summary["post_expiry_text"], "",
+    lines += ["", summary["terms_text"], "", ("Depois do vencimento: " if credits_expire else "Arquivos e exportações: ")+summary["post_expiry_text"], "",
               "Atendimento, reembolso ou arrependimento: https://app.rabbitdesign.com.br/ajuda#help-refund",
               "Este resumo não substitui o comprovante de pagamento da InfinitePay."]
     return PlainTextResponse("\n".join(lines)+"\n", headers={

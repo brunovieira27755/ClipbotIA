@@ -26,7 +26,7 @@ class InfiniteOneOffTests(TestCase):
         self.assertEqual(a,request_payload(self.a))
         self.assertEqual(a["options"],{"single_payment":True,"valid_until":"2026-12-11T22:40:00+00:00"})
         self.assertEqual((a["items"][0]["price"],b["items"][0]["price"]),(10000,15000))
-        self.assertIn("6 podcasts",a["items"][0]["description"]); self.assertIn("13 podcasts",b["items"][0]["description"])
+        self.assertIn("sem vencimento",a["items"][0]["description"]); self.assertIn("sem vencimento",b["items"][0]["description"])
         self.assertEqual(a["handle"],"rabbit-test-pj")
         with self.assertRaises(ValueError):
             SealedQuote(self.a.order_ref,self.a.handle,"studio",self.a.valid_until,self.a.created_at)

@@ -168,8 +168,16 @@ def me(authorization: str | None = Header(default=None)):
     is_preview = bool(sub and sub.get("provider") == "owner_preview")
     from .asaas_live import pilot_offer
     offer = pilot_offer(user["id"]) if not sub and not is_owner(user) else None
+    from .infinitepay_confirmation import offers_for_user
+    oneoff_offers = []
+    if not sub and not oneoff and not is_owner(user):
+        try:
+            oneoff_offers = offers_for_user(user["id"])
+        except HTTPException:
+            pass
     return {
-      "asaas_pilot":offer,
+      "asaas_pilot":offer if not oneoff_offers else None,
+      "oneoff_offers":oneoff_offers,
       "id":user["id"],"email":user.get("email"),
       "admin_access":is_owner(user),"owner_preview":is_preview,
       "subscription_active":bool(sub),

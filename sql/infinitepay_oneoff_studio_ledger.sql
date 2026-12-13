@@ -55,7 +55,7 @@ begin
  if j.status<>'claimed' or j.unlimited_minutes is true or coalesce(j.reserved_minutes,0)<>0
  then return jsonb_build_object('status','not_eligible'); end if;
  select * into l from public.infinitepay_oneoff_credit_lots where user_id=j.user_id for update;
- if not found or l.suspended_at is not null or l.expires_at<=pg_catalog.clock_timestamp()
+ if not found or l.suspended_at is not null or (l.expires_at is not null and l.expires_at<=pg_catalog.clock_timestamp())
  then return jsonb_build_object('status','no_active_lot'); end if;
  if l.remaining_minutes<p_minutes then return jsonb_build_object('status','insufficient'); end if;
  update public.infinitepay_oneoff_credit_lots

@@ -161,6 +161,20 @@ class ConfirmationTest(unittest.TestCase):
             self.assertEqual(self.client.get(route).status_code,404)
         self.provider.assert_not_called()
 
+    def test_permanent_credit_summary_without_expiry(self):
+        self.db.side_effect = None
+        self.db.return_value = {
+            "order_ref":self.ref,"offer":"essencial","state":"settled","price_cents":10000,"minutes":820,
+            "terms_version":"fixture-permanent","terms_text":"Condições fictícias.",
+            "post_expiry_text":"Retenção fictícia.","credit_days":0,
+            "confirmed_at":"2026-12-12T20:00:00Z","expires_at":None,
+        }
+        with patch.dict("os.environ",{"RABBIT_INFINITEPAY_ONEOFF_SUMMARIES":"1"}):
+            response = self.client.get(self.url+"/pedidos/"+self.ref+"/resumo.txt")
+        self.assertEqual(response.status_code,200)
+        self.assertIn("Os minutos comprados não têm prazo de validade.",response.text)
+        self.assertNotIn("vencimento",response.text)
+
     def test_switch_new_sales_to_pj_does_not_rebind_inflight_pf(self):
         pf_env = {"RABBIT_INFINITEPAY_PF_HANDLE":"rabbit-pf",
                   "RABBIT_INFINITEPAY_PF_KEY":"inchk_simulated_pf_only",

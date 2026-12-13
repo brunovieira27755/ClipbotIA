@@ -32,7 +32,7 @@ try {
  insert into public.studio_edit_plans values('${job}','${user}','[{}]');
  `);
  await db.exec(await read("infinitepay_oneoff_campaign.sql"));
- await db.exec("insert into public.infinitepay_oneoff_terms values ('fixture-30',30,'Condições fictícias da oferta V1.','Política fictícia de download V1.')");
+ await db.exec("insert into public.infinitepay_oneoff_terms values ('fixture-no-expiry',0,'Condições fictícias da oferta V1.','Política fictícia de download V1.')");
  const sql=await read("pro_minutes_and_large_uploads.sql");
  const review=await read("clipbot_plan_review.sql");
  await db.exec(sql.match(/create policy upload_declared_project_parts[\s\S]*?\n\);/i)[0]);
@@ -40,10 +40,11 @@ try {
  await db.exec(await read("infinitepay_oneoff_studio_ledger.sql"));
  await db.exec(await read("infinitepay_oneoff_studio_enable.sql"));
  const one=async(q,params=[])=>(await db.query(q,params)).rows[0].r;
- const o=await one("select public.infinitepay_oneoff_reserve($1,'essencial','rabbit-pj-fixture','fixture-30') as r",[user]);
+ const o=await one("select public.infinitepay_oneoff_reserve($1,'essencial','rabbit-pj-fixture','fixture-no-expiry') as r",[user]);
  assert.equal(await one("select public.infinitepay_oneoff_claim_issue($1,$2) as r",[o.id,user]),true);
  assert.equal(await one("select public.infinitepay_oneoff_bind_link($1,$2,'https://buy.infinitepay.io/fixtures/only') as r",[o.id,user]),true);
  assert.deepEqual(await one("select public.infinitepay_oneoff_settle($1,'rabbit-pj-fixture','txn-only','inv-only',10000) as r",[o.order_ref]),{granted:true,minutes:820});
+ assert.equal(await one("select expires_at as r from public.infinitepay_oneoff_credit_lots where user_id=$1",[user]),null);
  const wallet=()=>one("select remaining_minutes::float8 as r from public.infinitepay_oneoff_credit_lots where user_id=$1",[user]);
  const reserve=id=>one("select public.reserve_studio_job_funding($1,1.37) as r",[id]);
  const part=(path)=>db.query("insert into storage.objects values ('project-upload-parts',$1)",[path]);
