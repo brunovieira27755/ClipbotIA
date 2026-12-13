@@ -91,9 +91,10 @@ def offers_for_user(user_id):
     return ["essencial"] if mode=="pilot" else list(OFFERS)
 
 
-def current_offer(user, code):
-    if code not in offers_for_user(user["id"]):
-        raise HTTPException(404, "Pacote indisponível")
+def checkout_setup():
+    from .seller_identity import public_disclosure_ready
+    if not public_disclosure_ready():
+        raise HTTPException(503, "Dados do vendedor indisponíveis")
     handle, key = new_merchant_credentials()
     version = os.getenv("RABBIT_INFINITEPAY_TERMS_VERSION","")
     if not HANDLE.fullmatch(version):
@@ -104,8 +105,27 @@ def current_offer(user, code):
         "select":"version,credit_days,terms_text,post_expiry_text"})
     if not rows or rows[0]["version"] != version or rows[0]["credit_days"] != 0:
         raise HTTPException(503, "Condições da compra indisponíveis")
+    return rows[0], handle, key
+
+
+def public_sales_ready():
+    if (os.getenv("RABBIT_INFINITEPAY_ONEOFF_SALES") != "public"
+        or os.getenv("RABBIT_INFINITEPAY_STUDIO_ENABLED") != "1"
+        or os.getenv("RABBIT_INFINITEPAY_ONEOFF_SUMMARIES") != "1"):
+        return False
+    try:
+        checkout_setup()
+    except HTTPException:
+        return False
+    return True
+
+
+def current_offer(user, code):
+    if code not in offers_for_user(user["id"]):
+        raise HTTPException(404, "Pacote indisponível")
+    terms, handle, key = checkout_setup()
     amount,minutes,name = OFFERS[code]
-    return {"code":code,"amount_cents":amount,"minutes":minutes,"name":name,**rows[0]}, handle, key
+    return {"code":code,"amount_cents":amount,"minutes":minutes,"name":name,**terms}, handle, key
 
 
 @router.get("/oferta/{code}")

@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/landing.css?v=avulso-preflight-1">
   <script src="/static/landing-rabbit.js?v=1" defer></script>
-  <script src="/static/app.js?v=avulso-preflight-1" defer></script>
+  <script src="/static/app.js?v=oneoff-release-1" defer></script>
 </head>
 <body data-page="home">
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
@@ -100,9 +100,9 @@
     <section class="section landing-plans" id="planos" aria-labelledby="plans-title">
       <div class="wrap">
         <div class="section-head">
-          <p class="preview-badge">Pré-lançamento</p>
+          <p class="preview-badge" id="oneoff-launch-badge">Pré-lançamento</p>
           <h2 id="plans-title">Pacotes de lançamento</h2>
-          <p>Pagamento único, sem renovação. As condições de lançamento valem para os primeiros 20 clientes, somando os dois pacotes, quando as vendas abrirem.</p>
+          <p id="oneoff-launch-description">Pagamento único, sem renovação. As condições de lançamento valem para os primeiros 20 clientes, somando os dois pacotes, quando as vendas abrirem.</p>
         </div>
         <div class="cards launch-offers">
           <article class="card" aria-labelledby="offer-essential">
@@ -125,7 +125,11 @@
           </article>
         </div>
         <div class="landing-launch-status">
-          <p><strong>Vendas fechadas por enquanto.</strong> O Pro ilimitado não faz parte desta oferta.</p>
+          <p><strong id="oneoff-launch-status">Vendas fechadas por enquanto.</strong> O Pro ilimitado não faz parte desta oferta.</p>
+          <div id="oneoff-launch-actions" hidden>
+            <p>Créditos sem vencimento. Confira as condições antes de pagar.</p>
+            <p><a class="btn primary" href="/dashboard#oneoff-checkout">Escolher pacote avulso</a> <a href="/ajuda#vendedor">Dados do vendedor</a></p>
+          </div>
           <p>A equivalência usa a duração dos vídeos originais. A quantidade de cortes depende do conteúdo de cada episódio.</p>
           <div class="landing-file-check" aria-labelledby="file-check-title">
             <h3 id="file-check-title">Meu arquivo cabe?</h3>

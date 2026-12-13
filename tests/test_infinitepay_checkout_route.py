@@ -31,6 +31,7 @@ class CheckoutRouteTest(TestCase):
         self.client = TestClient(app)
         self.enterContext(patch.dict("os.environ", ENV))
         self.auth = self.enterContext(patch("app.main.verified_user",return_value=({"id":UID},"fixture")))
+        self.identity = self.enterContext(patch("app.seller_identity.public_disclosure_ready",return_value=True))
         self.worker = self.enterContext(patch.object(ip,"worker_available",return_value=True))
         self.provider = self.enterContext(patch.object(ip,"create_link",return_value={"url":LINK}))
         self.db = self.enterContext(patch.object(ip,"service",side_effect=self.fake_service))
@@ -82,6 +83,14 @@ class CheckoutRouteTest(TestCase):
         with patch.dict("os.environ",{"RABBIT_INFINITEPAY_ONEOFF_SALES":"off"}):
             self.assertEqual(self.post().status_code,404)
         self.db.assert_not_called()
+        self.provider.assert_not_called()
+
+    def test_public_checkout_closes_if_seller_withdrawn(self):
+        with patch.dict("os.environ",{"RABBIT_INFINITEPAY_ONEOFF_SALES":"public"}):
+            self.assertTrue(ip.public_sales_ready())
+            self.identity.return_value=False
+            self.assertFalse(ip.public_sales_ready())
+            self.assertEqual(self.post().status_code,503)
         self.provider.assert_not_called()
 
     def test_recovery_after_upstream_error_does_not_create_second_link(self):
