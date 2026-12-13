@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {pathToFileURL} from "node:url";
+const {PGlite}=await import(pathToFileURL(process.env.RABBIT_PGLITE_MODULE));
+const db=new PGlite();
+const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+const sql=f=>readFile(new URL("../sql/"+f+".sql",import.meta.url),"utf8");
+const rpc=async(fn,...args)=>(await db.query("select public."+fn+"("+args.map((_,i)=>"$"+(i+1)).join(",")+") as result",args)).rows[0].result;
+const reserve=(u, code, sku="essencial")=>rpc("rabbit_partner_reserve",uuid(u),sku,"rabbit-pf-fixture","fixture-terms",code);
+const report=(u,admin=false)=>rpc("rabbit_partner_report",uuid(u),admin);
+const manage=(code,email=null,active=null)=>rpc("rabbit_partner_manage",code,email,active);
+const bind=async(o,u)=>{
+ assert.equal(await rpc("infinitepay_oneoff_claim_issue",o.id,uuid(u)),true);
+ assert.equal(await rpc("infinitepay_oneoff_bind_link",o.id,uuid(u),"https://buy.infinitepay.io/fixture/"+u),true);
+};
+const settle=(o,u,amount)=>rpc("infinitepay_oneoff_settle",o.order_ref,o.handle,"txn-"+u,"slug-"+u,amount);
+try{
+ await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;
+   create function auth.role() returns text language sql as $$select current_setting('req.role',true)$$;
+   create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+   insert into auth.users values ('${uuid(1)}','a@example.invalid',now()),('${uuid(2)}','b@example.invalid',now()),('${uuid(3)}','unverified@example.invalid',null);`);
+ await db.exec(await sql("infinitepay_oneoff_campaign"));
+ await db.exec(await sql("rabbit_partner_coupons"));
+ await db.exec("insert into public.infinitepay_oneoff_terms values ('fixture-terms',0,'Condições fictícias da oferta.','Política fictícia de download.')");
+ for(const role of ["anon","authenticated"]){
+  await db.exec("set role "+role);
+  await assert.rejects(report(1,true),/permission denied/);
+  await assert.rejects(db.query("select * from public.rabbit_partner_order_attribution"),/permission denied/);
+  await db.exec("reset role");
+ }
+ await db.exec("set role service_role; select set_config('req.role','service_role',false)");
+ assert.deepEqual(await manage("A20","a@example.invalid"),{result:"saved"});
+ assert.deepEqual(await manage("A99","a@example.invalid"),{result:"saved"});
+ assert.deepEqual(await manage("B20","b@example.invalid"),{result:"saved"});
+ assert.deepEqual(await manage("A20","b@example.invalid"),{result:"exists"});
+ assert.deepEqual(await manage("G20","unverified@example.invalid"),{result:"account_missing"});
+ assert.equal(await report(30),null);
+ assert.deepEqual(await reserve(4,"INVALID"),{coupon_invalid:true});
+ assert.deepEqual(await reserve(1,"A20"),{coupon_invalid:true});
+ const a=await reserve(10,"A20");
+ const b=await reserve(11,"B20","creator");
+ assert.equal((await report(1)).purchases.length,0);
+ assert.deepEqual(await reserve(10,"B20"),{coupon_conflict:true});
+ const direct=await rpc("infinitepay_oneoff_reserve",uuid(15),"essencial","rabbit-pf-fixture","fixture-terms");
+ assert.ok(direct.id);
+ assert.deepEqual(await reserve(15,"A20"),{coupon_conflict:true});
+ await bind(a,10);await bind(b,11);
+ assert.deepEqual(await manage("A20",null,false),{result:"saved"});
+ assert.deepEqual(await reserve(12,"A20"),{coupon_invalid:true});
+ assert.equal((await reserve(10,"A20")).id,a.id);
+ assert.equal((await report(1)).coupons[0].pending,1);
+ assert.equal((await report(1)).coupons[0].buyers,0);
+ assert.deepEqual(await settle(a,10,1),{ignored:true});
+ assert.deepEqual(await settle(a,10,10000),{granted:true,minutes:820});
+ assert.deepEqual(await settle(a,10,10000),{duplicate:true});
+ assert.deepEqual(await settle(b,11,15000),{granted:true,minutes:1630});
+ const ra=await report(1), rb=await report(2), all=await report(1,true);
+ assert.deepEqual(ra.coupons.map(row=>row.code),["A20","A99"]);
+ assert.deepEqual(rb.coupons.map(row=>row.code),["B20"]);
+ assert.deepEqual(all.coupons.map(row=>row.code),["A20","A99","B20"]);
+ assert.deepEqual(ra.coupons[0],{code:"A20",active:false,buyers:1,paid:1,pending:0,gross_cents:10000});
+ assert.equal(rb.coupons[0].gross_cents,15000);
+ assert.deepEqual(Object.keys(ra.purchases[0]).sort(),["amount_cents","code","day","package","state"]);
+ assert.equal(ra.purchases.some(x=>x.code==="B20"),false);
+ assert.equal(await db.query("select 1").then(r=>r.rows.length),1);
+ console.log("PASS: two private panels, immutable attribution, paused retries, distinct paid buyers, no buyer data, duplicate proof and unchanged prices/credits");
+}finally{await db.close();}

@@ -1,0 +1,17 @@
+.partner-workspace .work-main{max-width:1120px;margin:auto}
+.partner-header,.partner-toolbar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.partner-header nav,.partner-toolbar .work-btn{flex:none}
+.partner-workspace .work-card,.partner-metrics{margin-block:16px}
+.partner-workspace .partner-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.partner-coupons,.partner-purchases{display:grid;gap:10px}
+.partner-coupon,.partner-purchases li{border:1px solid #42355c;border-radius:12px;padding:14px;overflow-wrap:anywhere}
+.partner-coupon h3,.partner-coupon p,.partner-purchases{margin:0}
+.partner-coupon input{margin:10px 8px 4px 0;width:min(100%,420px)}
+.partner-coupon button{margin:4px 6px 4px 0}
+.partner-fields{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.partner-fields label{flex:1 1 200px;min-width:0}
+.partner-fields input{display:block;width:100%}
+.partner-purchases{list-style:none;padding:0}
+.partner-purchases li{display:flex;gap:8px 20px;justify-content:space-between;flex-wrap:wrap}
+@media(max-width:720px){.partner-workspace .partner-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:380px){.partner-workspace .partner-metrics{grid-template-columns:1fr}}

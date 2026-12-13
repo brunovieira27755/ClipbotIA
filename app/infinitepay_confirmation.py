@@ -146,8 +146,11 @@ async def issue_checkout(request: HTTPRequest, authorization: str | None = Heade
     codes = offers_for_user(user["id"])
     body = await notice_json(request)
     code = body.get("offer")
-    if set(body) != {"offer","terms_version","accepted"} or type(code) is not str or code not in codes or body.get("accepted") is not True:
+    required = {"offer","terms_version","accepted"}
+    if not required <= set(body) <= required | {"coupon"} or type(code) is not str or code not in codes or body.get("accepted") is not True:
         raise HTTPException(422, "Confira o pacote e aceite as condições da compra")
+    from .partners import normalize_coupon
+    coupon = normalize_coupon(body["coupon"]) if "coupon" in body else None
     offer, handle, key = await run_in_threadpool(current_offer, user, code)
     if body.get("terms_version") != offer["version"]:
         raise HTTPException(409, "As condições foram atualizadas. Confira o novo resumo antes de confirmar.")
@@ -156,7 +159,8 @@ async def issue_checkout(request: HTTPRequest, authorization: str | None = Heade
     def issue():
         return stage_checkout(user_id=user["id"], offer=code, terms_version=offer["version"],
                               merchant=handle, key=key, now=datetime.now(timezone.utc),
-                              studio_ready=True, db_rpc=rpc, provider_post=create_link)
+                              studio_ready=True, db_rpc=rpc, provider_post=create_link,
+                              **({"coupon":coupon} if coupon is not None else {}))
     ret = await run_in_threadpool(issue)
     return JSONResponse(ret, headers={"Cache-Control":"private, no-store"})
 

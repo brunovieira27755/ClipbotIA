@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Influenciadores | Rabbit Design</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/dashboard.css?v=1">
+  <link rel="stylesheet" href="/static/partners.css?v=1">
+  <script src="/static/app.js?v=partner-coupons-1" defer></script>
+</head>
+<body data-page="partners" class="workspace partner-workspace">
+<a class="work-skip" href="#partner-main">Pular para o painel</a>
+<main id="partner-main" class="work-main">
+  <header class="work-top partner-header">
+    <div><a class="work-kicker" href="/dashboard">RABBIT DESIGN</a><h1 id="partner-title">Área do influenciador</h1></div>
+    <nav aria-label="Conta"><a class="work-btn quiet" href="/dashboard">Meu painel</a> <button type="button" id="partner-logout" class="work-btn quiet">Sair</button></nav>
+  </header>
+  <p>O acesso a este painel é gratuito. Veja o desempenho das compras avulsas vinculadas aos seus cupons.</p>
+  <div class="partner-toolbar">
+    <p id="partner-status" role="status">Verificando sua conta…</p>
+    <button type="button" id="partner-refresh" class="work-btn secondary">Atualizar</button>
+    <a id="partner-login" class="work-btn secondary" href="/?auth=login&amp;entry=partners" hidden>Entrar novamente</a>
+  </div>
+  <form id="partner-form" method="post" class="work-card" hidden>
+    <h2>Vincular um cupom</h2>
+    <p>A pessoa precisa ter uma conta Rabbit com e-mail confirmado. O código não altera o preço dos pacotes.</p>
+    <div class="partner-fields">
+      <label>Código <input id="partner-code" maxlength="24" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{2,23}" placeholder="EXEMPLO10" required></label>
+      <label>E-mail da conta Rabbit <input id="partner-email" type="email" maxlength="254" required></label>
+      <button id="partner-add" type="submit" class="work-btn solid">Criar cupom</button>
+    </div>
+  </form>
+  <div id="partner-panel" hidden>
+    <section class="work-metrics partner-metrics" aria-label="Resumo de conversões">
+      <div class="work-metric"><div><div class="work-meta">Pessoas que compraram</div><strong id="partner-buyers">0</strong></div></div>
+      <div class="work-metric"><div><div class="work-meta">Compras pagas</div><strong id="partner-paid">0</strong></div></div>
+      <div class="work-metric"><div><div class="work-meta">Aguardando pagamento</div><strong id="partner-pending">0</strong></div></div>
+      <div class="work-metric"><div><div class="work-meta">Valor bruto dos pacotes pagos</div><strong id="partner-gross">R$ 0,00</strong></div></div>
+    </section>
+    <section class="work-card"><h2>Cupons e links</h2><div id="partner-coupons" class="partner-coupons"></div></section>
+    <section class="work-card"><h2>Compras atribuídas</h2><p>Histórico sem nome, e-mail ou documento dos compradores. O valor bruto não representa comissão nem saldo a receber.</p>
+      <ul id="partner-purchases" class="partner-purchases"></ul>
+    </section>
+  </div>
+  <noscript><p>Ative o JavaScript para visualizar seu painel.</p></noscript>
+</main>
+</body>
+</html>

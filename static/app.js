@@ -61,7 +61,30 @@ const Rabbit = (() => {
   const ONEOFF_ENTRY="/dashboard#oneoff-checkout";
   const ONEOFF_LOGIN="/?auth=login&entry=oneoff";
   const isOneoffLogin=()=>new URLSearchParams(location.search).get("auth")==="login"&&new URLSearchParams(location.search).get("entry")==="oneoff";
-  const postLoginPath=()=>isUploadLogin()?STUDIO_UPLOAD:isOneoffLogin()?ONEOFF_ENTRY:"/dashboard";
+  const PARTNERS_LOGIN="/?auth=login&entry=partners";
+  const isPartnersLogin=()=>new URLSearchParams(location.search).get("auth")==="login"&&new URLSearchParams(location.search).get("entry")==="partners";
+  const PARTNERS_ADMIN_LOGIN="/?auth=login&entry=partners&admin=1";
+  const partnersLoginPath=()=>new URLSearchParams(location.search).get("admin")==="1"?PARTNERS_ADMIN_LOGIN:PARTNERS_LOGIN;
+  const partnersPath=()=>new URLSearchParams(location.search).get("admin")==="1"?"/parceiros?admin=1":"/parceiros";
+  const postLoginPath=()=>isUploadLogin()?STUDIO_UPLOAD:isOneoffLogin()?ONEOFF_ENTRY:isPartnersLogin()?partnersPath():"/dashboard";
+  const COUPON_KEY="rabbit_partner_coupon";
+  function normalizeCoupon(raw){
+    const value=String(raw||"").trim();
+    return /^[A-Za-z0-9][A-Za-z0-9_-]{2,23}$/.test(value)?value.toUpperCase():"";
+  }
+  function captureCoupon(){
+    const query=new URLSearchParams(location.search);
+    const values=query.getAll("cupom"), code=values.length===1?normalizeCoupon(values[0]):"";
+    try{if(code)sessionStorage.setItem(COUPON_KEY,JSON.stringify({code,at:Date.now()}));}catch(_){}
+    return code;
+  }
+  function savedCoupon(){
+    try{
+      const item=JSON.parse(sessionStorage.getItem(COUPON_KEY)||"null");
+      const age=Date.now()-item?.at;
+      return Number.isFinite(age)&&age>=0&&age<=30*60*1000?normalizeCoupon(item.code):"";
+    }catch(_){return "";}
+  }
   let config=null, token=null,mode="login";
   let authTrigger=null, authPending=false, authEpoch=0;
   function sessionFields(x){
@@ -175,6 +198,8 @@ const Rabbit = (() => {
     else sessionStorage.removeItem("rabbit_oauth_studio_upload");
     if(isOneoffLogin())sessionStorage.setItem("rabbit_oauth_oneoff","1");
     else sessionStorage.removeItem("rabbit_oauth_oneoff");
+    if(isPartnersLogin())sessionStorage.setItem("rabbit_oauth_partners",partnersPath()==="/parceiros"?"1":"admin");
+    else sessionStorage.removeItem("rabbit_oauth_partners");
     const url=new URL(config.supabase_url+"/auth/v1/authorize");
     url.searchParams.set("provider","google");
     url.searchParams.set("redirect_to",location.origin+"/auth/callback");
@@ -194,7 +219,11 @@ const Rabbit = (() => {
     sessionStorage.removeItem("rabbit_oauth_studio_upload");
     const oneoff=sessionStorage.getItem("rabbit_oauth_oneoff")==="1";
     sessionStorage.removeItem("rabbit_oauth_oneoff");
+    const partnerIntent=sessionStorage.getItem("rabbit_oauth_partners");
+    const partners=["1","admin"].includes(partnerIntent);
+    sessionStorage.removeItem("rabbit_oauth_partners");
     if(error){
+      if(partners&&el("callback-login"))el("callback-login").href=partnerIntent==="admin"?PARTNERS_ADMIN_LOGIN:PARTNERS_LOGIN;
       if(oneoff&&el("callback-login"))el("callback-login").href=ONEOFF_LOGIN;
       if(upload&&el("callback-login"))el("callback-login").href=UPLOAD_LOGIN;
       throw Error("Google não autorizou o login: "+error);
@@ -214,7 +243,7 @@ const Rabbit = (() => {
     }
     if(!data.expires_at && data.expires_in)data.expires_at=Math.floor(Date.now()/1000)+data.expires_in;
     save(data);
-    location.replace(upload?STUDIO_UPLOAD:oneoff?ONEOFF_ENTRY:"/dashboard");
+    location.replace(upload?STUDIO_UPLOAD:oneoff?ONEOFF_ENTRY:partners?(partnerIntent==="admin"?"/parceiros?admin=1":"/parceiros"):"/dashboard");
   }
   async function signIn(email,password,signup=false){
     if(!config)await initConfig();
@@ -229,7 +258,7 @@ const Rabbit = (() => {
     const current=token?.access_token;
     authEpoch++;
     save(null);
-    try{sessionStorage.removeItem(PAYMENT_RETURN_KEY);}catch(_){}
+    try{sessionStorage.removeItem(PAYMENT_RETURN_KEY);sessionStorage.removeItem(COUPON_KEY);}catch(_){}
     if(config&&current){
       try{await fetch(config.supabase_url+"/auth/v1/logout",{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+current}})}catch(_){}
     }
@@ -383,7 +412,7 @@ const Rabbit = (() => {
   async function initLanding(){
     mountAuth();
     token=getSaved();
-    if(token?.access_token&&(isUploadLogin()||isOneoffLogin())){location.replace(postLoginPath());return;}
+    if(token?.access_token&&(isUploadLogin()||isOneoffLogin()||isPartnersLogin())){location.replace(postLoginPath());return;}
     for(const [id,authMode] of [["header-login","login"],["hero-login","signup"]]){
       const button=el(id);
       if(!button)continue;
@@ -492,6 +521,8 @@ const Rabbit = (() => {
     const available=PLANS.filter(p=>p.code!=="studio"&&codes.includes(p.code));
     if(!available.length)return;
     const button=el("oneoff-pay"), accepted=el("oneoff-accepted"), feedback=el("oneoff-feedback");
+    const couponInput=el("oneoff-coupon");
+    if(couponInput)couponInput.value=savedCoupon();
     let data=null, epoch=0, issuing=false;
     select.replaceChildren(...available.map(p=>new Option(p.display_name,p.code)));
     root.hidden=false;
@@ -517,17 +548,29 @@ const Rabbit = (() => {
     accepted.onchange=()=>{button.disabled=!accepted.checked||!data||issuing;};
     button.onclick=async()=>{
       if(issuing||!accepted.checked||!data)return;
+      const raw=couponInput?.value?.trim()||"", coupon=normalizeCoupon(raw);
+      if(raw&&!coupon){feedback.textContent="Confira o formato do cupom.";couponInput.focus();return;}
       issuing=true;select.disabled=true;accepted.disabled=true;button.disabled=true;
+      if(couponInput)couponInput.disabled=true;
       feedback.textContent="Preparando o seu pedido…";
       try{
         const r=await request(ONEOFF_PATH+"/checkout",{...ONEOFF_REQUEST,
-          body:JSON.stringify({offer:data.code,terms_version:data.version,accepted:true})},false);
+          body:JSON.stringify({offer:data.code,terms_version:data.version,accepted:true,...(coupon?{coupon}:{})})},false);
         if(r.status==="pending"){
           const target=new URL(r.checkout_url);
           if(target.origin!=="https://buy.infinitepay.io"||target.username||target.password||target.hash
             ||target.pathname.length<2||!ONEOFF_REF.test(r.order_ref))throw Error();
-          try{sessionStorage.setItem("rabbit_oneoff_order_"+user,r.order_ref);}catch(_){}
+          try{sessionStorage.setItem("rabbit_oneoff_order_"+user,r.order_ref);sessionStorage.removeItem(COUPON_KEY);}catch(_){}
           location.assign(target.href);
+          return;
+        }
+        if(r.status==="coupon_invalid"||r.status==="coupon_conflict"){
+          feedback.textContent=r.status==="coupon_invalid"
+            ?"Cupom indisponível para esta conta. Corrija o código ou continue sem cupom."
+            :"Este pedido já foi iniciado com outra opção de cupom. Não pague por outro link se já pagou.";
+          issuing=false;select.disabled=false;accepted.disabled=false;
+          if(couponInput)couponInput.disabled=false;
+          button.disabled=!accepted.checked;
           return;
         }
         feedback.textContent=({
@@ -613,9 +656,10 @@ const Rabbit = (() => {
     }
   }
   async function initDashboard(){
+    const referral=captureCoupon();
     const oneoffProof=readOneoffReturn();
     const returned=rememberPaymentReturn()||storedPaymentReturn();
-    const login=()=>location.replace(location.hash==="#oneoff-checkout"?ONEOFF_LOGIN:returned?"/?auth=login":"/");
+    const login=()=>location.replace(location.hash==="#oneoff-checkout"||referral?ONEOFF_LOGIN:returned?"/?auth=login":"/");
     token=getSaved();
     if(!token?.access_token){login();return}
     if(returned&&el("dashboard-plan-link"))el("dashboard-plan-link").hidden=true;
@@ -630,6 +674,8 @@ const Rabbit = (() => {
       const me=await request("/api/me",{cache:"no-store"});
       showOneoffReturn(me.id,oneoffProof,me.oneoff_active===true);
       if(!oneoffProof)showOneoffCheckout(me.oneoff_offers,me.id);
+      const referralClosed=el("oneoff-referral-closed");
+      if(referralClosed&&savedCoupon()&&!me.oneoff_offers?.length)referralClosed.hidden=false;
       if(el("legacy-plan-info"))el("legacy-plan-info").hidden=me.oneoff_active===true||!!me.oneoff_offers?.length;
       const studioAccess=me.studio_access??me.subscription_active;
       showAsaasPilot(!returned&&!studioAccess?me.asaas_pilot:null);
@@ -960,13 +1006,103 @@ const Rabbit = (() => {
     await load();
   }
 
-  return {initLanding,initDashboard,initStudio,initAdmin,finishGoogleOAuth,save,request,initConfig,refreshStudio};
+  async function initPartners(){
+    const status=el("partner-status"), panel=el("partner-panel"), login=el("partner-login");
+    const admin=new URLSearchParams(location.search).get("admin")==="1";
+    const path=admin?"/api/admin/partners":"/api/partners/dashboard";
+    const button=el("partner-refresh"), form=el("partner-form");
+    login.href=partnersLoginPath();
+    let generation=0;
+    const money=n=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(n/100);
+    const node=(tag,label)=>{const x=document.createElement(tag);x.textContent=label;return x;};
+    function clear(){
+      generation++;panel.hidden=true;form.hidden=true;
+      for(const id of ["partner-coupons","partner-purchases"])el(id).replaceChildren();
+    }
+    async function mutate(payload){
+      return request(path,{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(payload),cache:"no-store"},false);
+    }
+    function paint(data){
+      const codes=el("partner-coupons"), orders=el("partner-purchases");
+      codes.replaceChildren();orders.replaceChildren();
+      const sums=data.coupons.reduce((sum,c)=>[sum[0]+c.buyers,sum[1]+c.paid,sum[2]+c.pending,sum[3]+c.gross_cents],[0,0,0,0]);
+      ["partner-buyers","partner-paid","partner-pending","partner-gross"].forEach((id,i)=>{el(id).textContent=i===3?money(sums[i]):sums[i].toLocaleString("pt-BR");});
+      for(const c of data.coupons){
+        const card=node("article","");card.className="partner-coupon";
+        const url=new URL("/dashboard",location.origin);
+        url.searchParams.set("cupom",c.code);url.hash="oneoff-checkout";
+        card.append(node("h3",c.code),node("p",(c.active?"Ativo":"Pausado")+" · "+c.buyers+
+          " compradores · "+c.paid+" pagos · "+c.pending+" pendentes · "+money(c.gross_cents)+" brutos"));
+        if(c.active){
+          const field=node("input","");field.value=url.href;field.readOnly=true;
+          field.setAttribute("aria-label","Link do cupom "+c.code);
+          const copy=node("button","Copiar link");copy.type="button";copy.className="work-btn secondary";
+          copy.onclick=async()=>{try{await navigator.clipboard.writeText(field.value);copy.textContent="Link copiado";}catch(_){field.focus();field.select();}};
+          card.append(field,copy);
+        }
+        if(admin){
+          const toggle=node("button",c.active?"Pausar cupom":"Reativar cupom");
+          toggle.type="button";toggle.className="work-btn secondary";
+          toggle.onclick=async()=>{toggle.disabled=true;try{await mutate({code:c.code,active:!c.active});await load();}catch(e){status.textContent=e.message;toggle.disabled=false;}};
+          card.append(toggle);
+        }
+        codes.append(card);
+      }
+      if(!data.coupons.length)codes.append(node("p","Nenhum cupom cadastrado."));
+      for(const o of data.purchases){
+        const row=node("li","");
+        const packageName=o.package==="essencial"?"Essencial":"Creator";
+        row.append(node("strong",packageName+" · "+o.code),node("span",o.day.split("-").reverse().join("/")+
+          " · "+money(o.amount_cents)+" · "+(o.state==="settled"?"Pago":"Aguardando pagamento")));
+        orders.append(row);
+      }
+      if(!data.purchases.length)orders.append(node("li","Ainda não há compras atribuídas a esses cupons."));
+    }
+    async function load(){
+      const turn=++generation;button.disabled=true;
+      status.textContent="Consultando cupons…";login.hidden=true;
+      try{
+        await initConfig();
+        if(turn!==generation)return;
+        const data=await request(path,{cache:"no-store",redirect:"error"});
+        if(turn!==generation)return;
+        if(!Array.isArray(data?.coupons)||!Array.isArray(data?.purchases))throw Error("Resposta indisponível.");
+        paint(data);panel.hidden=false;form.hidden=!admin;
+        status.textContent="Dados atualizados.";
+      }catch(e){
+        if(turn!==generation)return;
+        clear();button.disabled=false;
+        login.hidden=e.status!==401&&e.status!==403;
+        status.textContent=e.status===403?e.message:"Não foi possível carregar o painel. Confira sua sessão ou tente atualizar.";
+      }finally{if(turn===generation)button.disabled=false;}
+    }
+    token=getSaved();
+    if(!token?.access_token){location.replace(partnersLoginPath());return;}
+    el("partner-title").textContent=admin?"Cupons de influenciadores":"Área do influenciador";
+    el("partner-logout").onclick=()=>{clear();return signOut();};
+    button.onclick=load;
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(!admin||form.hidden)return;
+      const code=el("partner-code"), email=el("partner-email"), submit=el("partner-add");
+      submit.disabled=true;
+      try{await mutate({code:code.value,email:email.value});form.reset();await load();}
+      catch(e){status.textContent=e.message;}
+      finally{submit.disabled=false;}
+    };
+    window.addEventListener("pagehide",clear);
+    window.addEventListener("pageshow",event=>{if(event.persisted)void load();});
+    await load();
+  }
+  return {initLanding,initDashboard,initStudio,initAdmin,initPartners,finishGoogleOAuth,save,request,initConfig,refreshStudio};
 })();
 document.addEventListener("DOMContentLoaded",()=>{
   const page=document.body.dataset.page;
   if(page==="home")Rabbit.initLanding();
   if(page==="dashboard")Rabbit.initDashboard();
   if(page==="admin")Rabbit.initAdmin();
+  if(page==="partners")Rabbit.initPartners();
   if(page==="studio")Rabbit.initStudio();
   if(page==="auth-callback")Rabbit.finishGoogleOAuth().catch(err=>{const target=document.getElementById("callback-status");if(target){target.className="status danger";target.textContent=err.message+" Volte à página inicial e tente novamente."}});
 });

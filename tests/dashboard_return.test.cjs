@@ -182,3 +182,15 @@ test("both publication sections point to the same upload form, not a posting act
  assert.match(studio,/id="auto-post-field" hidden/);
  assert.doesNotMatch(studio,/<input id="auto-post"[^>]* checked/);
 });
+
+test("coupon link carries only a validated code through the existing login intent",async()=>{
+ const s=store();
+ const page=await run("initDashboard",{saved:s,search:"?cupom=abc20",hash:"#oneoff-checkout"});
+ assert.deepEqual(page.nav,["/?auth=login&entry=oneoff"]);
+ assert.equal(JSON.parse(s.get("rabbit_partner_coupon")).code,"ABC20");
+ const dup=store();
+ await run("initDashboard",{saved:dup,search:"?cupom=abc20&cupom=other"});
+ assert.equal(dup.has("rabbit_partner_coupon"),false);
+ const google=await run("finishGoogleOAuth",{saved:store({rabbit_oauth_partners:"admin",rabbit_oauth_verifier:"fixture",rabbit_oauth_started:String(Date.now())}),search:"?code=fixture",pathname:"/auth/callback"});
+ assert.deepEqual(google.nav,["/parceiros?admin=1"]);
+});
