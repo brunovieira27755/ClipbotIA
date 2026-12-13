@@ -505,31 +505,32 @@ const Rabbit = (() => {
     try{
       await initConfig();
       const me=await request("/api/me",{cache:"no-store"});
-      showAsaasPilot(!returned&&me.subscription_active===false?me.asaas_pilot:null);
+      const studioAccess=me.studio_access??me.subscription_active;
+      showAsaasPilot(!returned&&!studioAccess?me.asaas_pilot:null);
       const notice=el("payment-return");
       if(returned&&notice){
         notice.hidden=false;
         notice.textContent=paymentReturnMessage(returned,me.subscription_active===true);
       }
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
-      if(el("account-plan"))el("account-plan").textContent=me.owner_preview===true?"Cortesia":PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem assinatura";
+      if(el("account-plan")){const name=PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem plano";el("account-plan").textContent=me.owner_preview===true?"Cortesia":me.oneoff_active?name+" avulso":name;}
       if(el("admin-navigation"))el("admin-navigation").hidden=me.admin_access!==true;
       if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":String(me.available_minutes||0);
       if(el("account-expiry"))el("account-expiry").textContent=dateStr(me.period_end);
       if(el("account-status")){
-        el("account-status").className="status "+(me.subscription_active?"success":"danger");
-        el("account-status").textContent=me.subscription_active?(me.owner_preview===true?"Acesso de cortesia. Sem cobrança ou renovação.":"Assinatura confirmada."):"Assinatura não confirmada ou expirada. O editor permanece bloqueado.";
+        el("account-status").className="status "+(studioAccess?"success":"danger");
+        el("account-status").textContent=me.oneoff_active?"Créditos avulsos ativos. Sem renovação.":me.subscription_active?(me.owner_preview===true?"Acesso de cortesia. Sem cobrança ou renovação.":"Assinatura confirmada."):"Assinatura não confirmada ou expirada. O editor permanece bloqueado.";
       }
-      if(el("studio-entry"))el("studio-entry").hidden=!me.subscription_active;
+      if(el("studio-entry"))el("studio-entry").hidden=!studioAccess;
       const uploadState=el("upload-state");
       if(uploadState){
-        uploadState.textContent=!me.subscription_active
+        uploadState.textContent=!studioAccess
           ?"O estúdio é liberado quando seu plano estiver ativo."
           :me.editing_engine_online===true
           ?"O editor está disponível. Abra o estúdio para enviar um MP4 e gerar cortes."
           :"Seu plano está ativo, mas o editor está temporariamente indisponível. Tente novamente mais tarde.";
       }
-      void loadDashboardProjects(me.subscription_active===true);
+      void loadDashboardProjects(studioAccess===true);
     }catch(err){if(returned&&(err.status===401||!token?.access_token)){save(null);login();return}if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}if(el("dashboard-projects"))el("dashboard-projects").textContent="Atualize o painel para consultar os seus projetos.";if(el("upload-state"))el("upload-state").textContent="Atualize o painel para verificar o acesso ao editor."}
   }
 
@@ -539,7 +540,7 @@ const Rabbit = (() => {
     try{
       await initConfig();
       const me=await request("/api/me");
-      if(!me.subscription_active){status.className="status danger";status.textContent="Sua assinatura não está ativa. Faça a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;if(typeof ClipSocial!=="undefined")ClipSocial.allowRevoke();return}
+      if(!(me.studio_access??me.subscription_active)){status.className="status danger";status.textContent="Seu acesso ao Estúdio não está ativo. Confira o saldo ou a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;if(typeof ClipSocial!=="undefined")ClipSocial.allowRevoke();return}
       const data=await request("/api/projects");
       readUploadLimits(data.upload_limits);
       const fileLabel=document.querySelector('label[for="project-file"]');

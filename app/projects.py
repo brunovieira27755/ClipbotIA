@@ -43,13 +43,18 @@ def service(path,params=None,payload=None,method="GET",raw=False):
         if isinstance(e,HTTPError) and e.code==404:raise HTTPException(404,"Arquivo não encontrado") from e
         raise HTTPException(502,"Falha ao comunicar com banco ou armazenamento privado") from e
 
-def customer(auth):
+def customer(auth, *, allow_oneoff=False):
     from app.main import verified_user,me
     user,_=verified_user(auth)
     account=me(auth)
-    if not account["subscription_active"]:
-        raise HTTPException(403,"Assinatura ativa necessária")
+    if not account["subscription_active"] and not (allow_oneoff and account.get("oneoff_active")):
+        raise HTTPException(403,"Acesso ativo necessário" if allow_oneoff else "Assinatura ativa necessária")
     return user,account
+
+def editor_customer(auth):
+    if os.getenv("RABBIT_INFINITEPAY_STUDIO_ENABLED") == "1":
+        return customer(auth, allow_oneoff=True)
+    return customer(auth)
 
 class SoundtrackSettings(BaseModel):
     start_seconds:StrictInt=Field(default=0,ge=0,lt=90)
@@ -104,13 +109,15 @@ class UploadedSource(BaseModel):
 
 @router.get("/api/projects")
 def list_projects(authorization:str|None=Header(default=None)):
-    user,account=customer(authorization)
+    user,account=editor_customer(authorization)
     rows=service("/rest/v1/projects",{"select":"id,title,status,created_at,updated_at,lower_media_ext,studio_settings","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
     return {"projects":rows,"worker_online":worker_available(),"upload_limits":source_upload_limits()}
 
 @router.post("/api/projects",status_code=201)
 def create_project(data:NewProject,authorization:str|None=Header(default=None)):
-    user,account=customer(authorization)
+    user,account=editor_customer(authorization)
+    if account.get("oneoff_active") and account.get("available_minutes",0)<=0:
+        raise HTTPException(403,"Sem minutos disponíveis para iniciar outro projeto.")
     if data.source_size_bytes is not None:
         validate_source_size(data.source_size_bytes)
     pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/source.mp4'
@@ -119,6 +126,8 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     if data.studio_settings and (data.studio_settings.layout in ("split","broll")) != bool(data.lower_media_ext):
         raise HTTPException(422,"O enquadramento e a mídia inferior precisam corresponder")
     if data.studio_settings and data.studio_settings.publication_connection:
+        if account.get("oneoff_active") and not account["subscription_active"]:
+            raise HTTPException(403,"Este pacote ainda não inclui publicação automática.")
         saved=service("/rest/v1/studio_social_connections",{"select":"id","user_id":"eq."+user["id"],
                       "id":"eq."+str(data.studio_settings.publication_connection)})
         if not saved:raise HTTPException(409,"A conexão social mudou. Confira as redes antes de publicar.")
@@ -142,7 +151,7 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
 @router.post("/api/projects/{project_id}/upload-complete")
 def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=None),
                   data:UploadedSource|None=None):
-    user,_=customer(authorization)
+    user,_=editor_customer(authorization)
     rows=service("/rest/v1/projects",{"select":"id,status,source_path,lower_media_ext,source_size_bytes,lower_size_bytes,music_bytes","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Projeto não encontrado")
     project=rows[0]
@@ -202,7 +211,9 @@ class QueueJob(BaseModel):
 
 @router.post("/api/projects/{project_id}/queue")
 def enqueue(project_id:uuid.UUID,data:QueueJob,authorization:str|None=Header(default=None)):
-    user,account=customer(authorization)
+    user,account=editor_customer(authorization)
+    if account.get("oneoff_active") and account.get("available_minutes",0)<=0:
+        raise HTTPException(403,"Sem minutos disponíveis para iniciar outro projeto.")
     if not worker_available():
         raise HTTPException(503,"Worker de edição está indisponível; seu vídeo foi preservado")
     rows=service("/rest/v1/projects",{"select":"id,status","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
@@ -218,13 +229,13 @@ def enqueue(project_id:uuid.UUID,data:QueueJob,authorization:str|None=Header(def
 
 @router.get("/api/jobs")
 def jobs(authorization:str|None=Header(default=None)):
-    user,_=customer(authorization)
+    user,_=editor_customer(authorization)
     rows=service("/rest/v1/edit_jobs",{"select":"id,project_id,status,progress,requested_clips,error_message,created_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
     return {"jobs":rows}
 
 @router.get("/api/outputs")
 def outputs(authorization:str|None=Header(default=None)):
-    user,_=customer(authorization)
+    user,_=editor_customer(authorization)
     rows=service("/rest/v1/video_outputs",{"select":"id,project_id,job_id,duration_seconds,created_at","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
     return {"outputs":rows}
 
@@ -241,7 +252,7 @@ class PlanDecision(BaseModel):
 
 @router.get("/api/jobs/{job_id}/plan")
 def plan(job_id:uuid.UUID,authorization:str|None=Header(default=None)):
-    user,_=customer(authorization)
+    user,_=editor_customer(authorization)
     rows=service("/rest/v1/studio_edit_plans",{"select":"candidates,expires_at",
                  "job_id":"eq."+str(job_id),"user_id":"eq."+user["id"],"approved":"is.null"})
     if not rows:raise HTTPException(404,"Plano indisponível")
@@ -249,7 +260,7 @@ def plan(job_id:uuid.UUID,authorization:str|None=Header(default=None)):
 
 @router.post("/api/jobs/{job_id}/plan")
 def decide(job_id:uuid.UUID,data:PlanDecision,authorization:str|None=Header(default=None)):
-    user,_=customer(authorization)
+    user,_=editor_customer(authorization)
     if data.trims:
         if (not data.choices or len(set(data.choices))!=len(data.choices)
                 or len({t.index for t in data.trims})!=len(data.trims)
@@ -266,7 +277,7 @@ def decide(job_id:uuid.UUID,data:PlanDecision,authorization:str|None=Header(defa
 
 @router.get("/api/outputs/{output_id}/review")
 def review(output_id:uuid.UUID,authorization:str|None=Header(default=None)):
-    user,_=customer(authorization)
+    user,_=editor_customer(authorization)
     rows=service("/rest/v1/video_outputs",{"select":"editorial_report,editorial_feedback",
                  "id":"eq."+str(output_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Corte não encontrado")
@@ -284,7 +295,7 @@ class Feedback(BaseModel):
 
 @router.put("/api/outputs/{output_id}/feedback")
 def save_feedback(output_id:uuid.UUID,data:Feedback,authorization:str|None=Header(default=None)):
-    user,_=customer(authorization)
+    user,_=editor_customer(authorization)
     rows=service("/rest/v1/video_outputs",{"select":"id","id":"eq."+str(output_id),"user_id":"eq."+user["id"]},
                  {"editorial_feedback":data.model_dump()},"PATCH")
     if len(rows)!=1:raise HTTPException(404,"Corte não encontrado")
@@ -292,7 +303,7 @@ def save_feedback(output_id:uuid.UUID,data:Feedback,authorization:str|None=Heade
 
 @router.get("/api/outputs/{output_id}/download")
 def download(output_id:uuid.UUID,authorization:str|None=Header(default=None)):
-    user,_=customer(authorization)
+    user,_=editor_customer(authorization)
     rows=service("/rest/v1/video_outputs",{"select":"storage_path","id":"eq."+str(output_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Arquivo não encontrado")
     path=quote(rows[0]["storage_path"],safe="/")

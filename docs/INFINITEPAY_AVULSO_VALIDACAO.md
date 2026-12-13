@@ -265,3 +265,25 @@ aprovar validade e regra de download, e validar o saldo avulso utilizável
 no Estúdio. Não ligar a chave de assinatura Asaas para vender avulso.
 O caminho de emissão, o painel e o Estúdio não estão ligados por esta
 alteração. Nenhuma chave ou cobrança real faz parte dos testes.
+
+### Homologação do Estúdio para um comprador comum
+
+A migração em rascunho `infinitepay_oneoff_studio_enable.sql` conecta
+saldo, criação/autorização de projeto e Storage privado, reserva, retomada
+e conclusão. Por padrão, o banco não autoriza upload avulso e API/worker
+continuam no fluxo antigo. Para testar em homologação isolada, aplicar as
+migrações na ordem campanha, ledger e integração, inserir a linha de
+rollout habilitada apenas nesse banco e ligar
+`RABBIT_INFINITEPAY_STUDIO_ENABLED=1` na API e no worker. Não ativar o
+checkout por essa configuração. Os assinantes existentes mantêm
+precedência e nenhuma publicação automática é concedida ao avulso.
+
+O ensaio PGlite confirmou pagamento simulado, duas partes declaradas
+(apenas o caminho autorizado), reserva de 1,37 min sem carteira ou
+assinatura, retomada da revisão e registro da exportação uma vez. Falha
+retorna ao lote original uma única vez. Em Chromium local, 390/1440 px,
+com API simulada, o painel exibiu 820 minutos e permitiu entrar no Estúdio.
+Esses ensaios não substituem uma passagem alojada com login comum,
+Storage real, render e download efetivo. Não abrir a venda até esse teste,
+a ligação da emissão, as condições aprovadas e a validação do perfil PF.
+Saída depois da expiração e jobs parciais precisam de regra própria.

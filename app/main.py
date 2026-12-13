@@ -160,7 +160,11 @@ def me(authorization: str | None = Header(default=None)):
        "select":"available_minutes","user_id":"eq."+user["id"],"limit":"1"
     }) or []
     credits = float(balance[0]["available_minutes"]) if balance else 0
-    from .projects import worker_available
+    from .projects import service, worker_available
+    oneoff = None
+    if not sub and os.getenv("RABBIT_INFINITEPAY_STUDIO_ENABLED")=="1":
+        oneoff = service("/rest/v1/rpc/infinitepay_studio_balance",
+                         payload={"p_user":user["id"]},method="POST")
     is_preview = bool(sub and sub.get("provider") == "owner_preview")
     from .asaas_live import pilot_offer
     offer = pilot_offer(user["id"]) if not sub and not is_owner(user) else None
@@ -169,12 +173,14 @@ def me(authorization: str | None = Header(default=None)):
       "id":user["id"],"email":user.get("email"),
       "admin_access":is_owner(user),"owner_preview":is_preview,
       "subscription_active":bool(sub),
-      "plan":sub["plan_code"] if sub else None,
-      "period_end":sub["period_end"] if sub else None,
+      "studio_access":bool(sub or oneoff),
+      "oneoff_active":bool(oneoff),
+      "plan":sub["plan_code"] if sub else oneoff["offer"] if oneoff else None,
+      "period_end":sub["period_end"] if sub else oneoff["expires_at"] if oneoff else None,
       "unlimited_minutes":bool(sub and sub["plan_code"]=="studio"),
-      "available_minutes":None if sub and sub["plan_code"]=="studio" else credits if sub else 0,
-      "access_message":("Cortesia sem cobrança" if is_preview else "Assinatura confirmada") if sub else "Sem assinatura ativa ou pagamento pendente",
-      "editing_engine_online":bool(sub) and worker_available()
+      "available_minutes":None if sub and sub["plan_code"]=="studio" else credits if sub else float(oneoff["minutes"]) if oneoff else 0,
+      "access_message":("Cortesia sem cobrança" if is_preview else "Assinatura confirmada") if sub else "Créditos avulsos ativos" if oneoff else "Sem plano ativo ou pagamento pendente",
+      "editing_engine_online":bool(sub or oneoff) and worker_available()
     }
 
 @app.get("/api/payment-claims")
@@ -204,10 +210,10 @@ def create_claim(claim:PaymentClaim,authorization: str | None = Header(default=N
 @app.get("/api/editor/access")
 def editor_access(authorization: str | None = Header(default=None)):
     account=me(authorization)
-    if not account["subscription_active"]:
-        raise HTTPException(status_code=403,detail="Assinatura não confirmada ou expirada")
+    if not account.get("studio_access",account["subscription_active"]):
+        raise HTTPException(status_code=403,detail="Acesso ao Estúdio não confirmado ou expirado")
     online = account["editing_engine_online"]
-    return {"subscription_active":True,"editing_engine_online":online,
+    return {"subscription_active":account["subscription_active"],"studio_access":True,"editing_engine_online":online,
             "message":"Editor disponível." if online else "O editor está indisponível no momento."}
 
 

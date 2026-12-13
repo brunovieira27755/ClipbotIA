@@ -156,7 +156,16 @@ def process(job):
             if saved_plan:
                 if not rpc("studio_resume_plan",{"p_job":jid}):raise EditFailure("credits")
             else:
-                rpc("reserve_job_minutes",{"p_job_id":jid,"p_minutes":minutes})
+                if os.getenv("RABBIT_INFINITEPAY_STUDIO_ENABLED") == "1":
+                    funding=rpc("reserve_studio_job_funding",{"p_job_id":jid,"p_minutes":minutes})
+                    if not isinstance(funding,dict) or funding.get("status")!="reserved":
+                        raise EditFailure("credits")
+                    if funding.get("replayed"):
+                        # First-time entry only: review resume uses its own path,
+                        # and an uncertain worker write is not permission to render twice.
+                        raise EditFailure("processing")
+                else:
+                    rpc("reserve_job_minutes",{"p_job_id":jid,"p_minutes":minutes})
         except HTTPError as err:
             if err.code==400:
                 try:
