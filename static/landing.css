@@ -101,7 +101,12 @@ html:has(.landing-auth[open]) { overflow: hidden; }
 .landing-plans .card .features-list li::before { color: var(--accent); }
 .landing-plans .card .btn { margin-top: auto; }
 .landing-plans .ribbon { background: var(--accent); color: var(--bg); right: 12px; padding: 4px 8px; border-radius: 4px; }
-.landing-plans #upload-note { margin-top: 4px; font-size: 13px; }
+.landing-file-check { border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-block: 16px; }
+.landing-file-check h3 { margin: 0 0 5px; font-size: 1rem; }
+.landing-file-check p { margin-block: 4px; font-size: 14px; }
+.landing-file-check .btn { margin-top: 8px; }
+.landing-file-check .btn[hidden] { display: none; }
+.landing-file-check #file-check-result:not(:empty) { margin-top: 10px; color: var(--ink); }
 .landing-sales-note, [data-page="home"] .footer { color: var(--muted); font-size: 13px; }
 .landing-sales-note { text-align: left; margin: 16px 0 0; }
 .landing-sales-note a, [data-page="home"] .footer a { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }

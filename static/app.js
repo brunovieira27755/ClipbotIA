@@ -13,6 +13,7 @@ const Rabbit = (() => {
     const minimum=value?.min_bytes,maximum=value?.max_bytes;
     if(!Number.isSafeInteger(minimum)||!Number.isSafeInteger(maximum)||minimum<1||maximum<minimum)return;
     uploadLimits={min_bytes:minimum,max_bytes:maximum};
+    return true;
   }
   const maxUploadLabel=()=>(uploadLimits.max_bytes/1000000).toLocaleString("pt-BR")+" MB";
   function checkSourceFile(file){
@@ -391,18 +392,142 @@ const Rabbit = (() => {
     }
     renderPlans(PLANS);
     let plans=PLANS;
+    let publicLimitsVerified=false;
     await Promise.all([
       (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
-      (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)readUploadLimits(await r.json())}catch(_){}})(),
+      (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)publicLimitsVerified=readUploadLimits(await r.json())===true}catch(_){}})(),
       initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";}).catch(()=>{}),
     ]);
     const uploadNote=el("upload-note");
     if(uploadNote)uploadNote.textContent="Prévia do editor com vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
+    if(publicLimitsVerified) initLocalFileCheck(uploadLimits);
     const focusedPlan=document.activeElement?.dataset?.planCode;
     renderPlans(plans);
     if(focusedPlan)document.querySelector('[data-plan-code="'+focusedPlan+'"]')?.focus();
   }
+  function initLocalFileCheck({min_bytes,max_bytes}){
+    const button=el("file-check-button"),input=el("file-check-input"),result=el("file-check-result");
+    if(!button||!input||!result)return;
+    const mb=bytes=>(bytes/1000000).toLocaleString("pt-BR",{maximumFractionDigits:2})+" MB";
+    button.hidden=false;
+    button.addEventListener("click",()=>input.click());
+    input.addEventListener("change",()=>{
+      const size=input.files?.[0]?.size;
+      input.value="";
+      if(!Number.isSafeInteger(size))return;
+      if(size>max_bytes){
+        result.textContent="Seu arquivo excede o limite de "+mb(max_bytes)+" por arquivo. Confira como preparar o vídeo antes de comprar.";
+      }else if(size<min_bytes){
+        result.textContent="Seu arquivo está abaixo do tamanho mínimo aceito pelo Estúdio.";
+      }else{
+        result.textContent="Seu arquivo cabe no limite de "+mb(max_bytes)+". Essa checagem não valida o formato nem garante o processamento.";
+      }
+    });
+  }
   const dateStr=x=>{if(!x)return"—";const d=new Date(x);return Number.isNaN(d.valueOf())?"—":d.toLocaleDateString("pt-BR")};
+
+  const ONEOFF_PATH="/api/checkout/infinitepay/avulso";
+  const ONEOFF_REF=/^rabbit-infinite-oneoff-[a-f0-9]{32}$/;
+  const ONEOFF_ID=/^[A-Za-z0-9_-]{3,160}$/;
+  const ONEOFF_REQUEST={headers:{"Content-Type":"application/json"},method:"POST"};
+  function readOneoffReturn(){
+    const q=new URLSearchParams(location.search);
+    if(q.getAll("infinitepay_return").length!==1||q.get("infinitepay_return")!=="1")return null;
+    const fields={};
+    for(const name of ["order_nsu","transaction_nsu","slug"]){
+      const values=q.getAll(name), re=name==="order_nsu"?ONEOFF_REF:ONEOFF_ID;
+      if(values.length===1&&re.test(values[0]))fields[name]=values[0];
+    }
+    history.replaceState({}, "", "/dashboard");
+    return fields;
+  }
+  function showOneoffReturn(user, proof, active){
+    const root=el("oneoff-return"), state=el("oneoff-return-state"), copy=el("oneoff-summary");
+    if(!root||!state||!copy)return;
+    const key="rabbit_oneoff_order_"+user;
+    let ref=proof?.order_nsu;
+    try{
+      if(ref)sessionStorage.setItem(key,ref);
+      else ref=sessionStorage.getItem(key);
+    }catch(_){}
+    if(!proof&&!ref)return;
+    root.hidden=false;
+    state.textContent=active?"Seus créditos avulsos estão no saldo acima.":"A confirmação pode levar alguns instantes. Atualize o painel antes de pagar novamente.";
+    if(ONEOFF_REF.test(ref||"")){
+      copy.hidden=false;
+      copy.onclick=async()=>{
+        copy.disabled=true;
+        try{
+          if(!token?.access_token)throw Error();
+          const response=await fetch(ONEOFF_PATH+"/pedidos/"+ref+"/resumo.txt",{
+            headers:{Authorization:"Bearer "+token.access_token},cache:"no-store"
+          });
+          if(!response.ok)throw Error();
+          const url=URL.createObjectURL(await response.blob());
+          const a=document.createElement("a");
+          a.href=url;a.download="rabbit-resumo-avulso.txt";a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }catch(_){state.textContent="Não foi possível baixar o resumo agora. Atualize o painel e tente de novo.";}
+        finally{copy.disabled=false;}
+      };
+    }
+  }
+  function showOneoffCheckout(codes,user){
+    const root=el("oneoff-checkout"), select=el("oneoff-package"), terms=el("oneoff-review");
+    if(!root||!select||!terms||!Array.isArray(codes)||!codes.length)return;
+    const available=PLANS.filter(p=>p.code!=="studio"&&codes.includes(p.code));
+    if(!available.length)return;
+    const button=el("oneoff-pay"), accepted=el("oneoff-accepted"), feedback=el("oneoff-feedback");
+    let data=null, epoch=0, issuing=false;
+    select.replaceChildren(...available.map(p=>new Option(p.display_name,p.code)));
+    root.hidden=false;
+    const display=async()=>{
+      const code=select.value, stamp=++epoch;
+      data=null;accepted.checked=false;button.disabled=true;terms.hidden=true;
+      el("oneoff-price").textContent="";
+      feedback.textContent="Consultando o pacote…";
+      try{
+        const info=await request(ONEOFF_PATH+"/oferta/"+code,{cache:"no-store"});
+        if(stamp!==epoch)return;
+        if(info.code!==code||info.credit_days!==0||!Number.isSafeInteger(info.amount_cents)
+            ||!Number.isSafeInteger(info.minutes)||typeof info.version!=="string")throw Error();
+        const money=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(info.amount_cents/100);
+        el("oneoff-price").textContent=money+" · "+info.minutes.toLocaleString("pt-BR")+" minutos";
+        el("oneoff-terms").textContent=info.terms_text;
+        el("oneoff-storage").textContent=info.post_expiry_text;
+        data=info;terms.hidden=false;feedback.textContent="";
+      }catch(e){if(stamp===epoch)feedback.textContent=e.message||"Pacote temporariamente indisponível.";}
+    };
+    select.onchange=display;
+    accepted.onchange=()=>{button.disabled=!accepted.checked||!data||issuing;};
+    button.onclick=async()=>{
+      if(issuing||!accepted.checked||!data)return;
+      issuing=true;select.disabled=true;accepted.disabled=true;button.disabled=true;
+      feedback.textContent="Preparando o seu pedido…";
+      try{
+        const r=await request(ONEOFF_PATH+"/checkout",{...ONEOFF_REQUEST,
+          body:JSON.stringify({offer:data.code,terms_version:data.version,accepted:true})},false);
+        if(r.status==="pending"){
+          const target=new URL(r.checkout_url);
+          if(target.origin!=="https://buy.infinitepay.io"||target.username||target.password||target.hash
+            ||target.pathname.length<2||!ONEOFF_REF.test(r.order_ref))throw Error();
+          try{sessionStorage.setItem("rabbit_oneoff_order_"+user,r.order_ref);}catch(_){}
+          location.assign(target.href);
+          return;
+        }
+        feedback.textContent=({
+          verification_required:"Seu pedido precisa de conferência. Não pague por outro link. Procure o suporte.",
+          conflict:"Já existe um pedido nesta conta. Se já pagou, não pague novamente.",
+          settled:"Este pedido já foi pago. Atualize o painel para consultar o saldo.",
+          expired:"O prazo deste pedido acabou. Atualize o painel antes de tentar novamente.",
+          sold_out:"Os 20 lugares da oferta já foram preenchidos.",
+          capacity_held:"Os lugares restantes estão reservados. Tente mais tarde."
+        })[r.status]||"Checkout indisponível. Nenhum novo link foi enviado.";
+      }catch(e){feedback.textContent=e.status===409?e.message:"Não foi possível abrir o checkout. Se você já recebeu um link ou pagou, não pague de novo; confira com o suporte.";}
+    };
+    void display();
+  }
+
   function showAsaasPilot(offer){
     const box=el("asaas-pilot"), button=el("asaas-pilot-open"), status=el("asaas-pilot-status");
     if(!box||!button||!status)return;
@@ -473,6 +598,7 @@ const Rabbit = (() => {
     }
   }
   async function initDashboard(){
+    const oneoffProof=readOneoffReturn();
     const returned=rememberPaymentReturn()||storedPaymentReturn();
     const login=()=>location.replace(returned?"/?auth=login":"/");
     token=getSaved();
@@ -482,32 +608,40 @@ const Rabbit = (() => {
     const refresh=el("refresh-dashboard");if(refresh)refresh.onclick=()=>location.reload();
     try{
       await initConfig();
+      if(oneoffProof&&Object.keys(oneoffProof).length===3){
+        try{await request(ONEOFF_PATH+"/verify",{...ONEOFF_REQUEST,body:JSON.stringify(oneoffProof)},false);}
+        catch(_){/* Provider notice remains authoritative; never retry checkout here. */}
+      }
       const me=await request("/api/me",{cache:"no-store"});
-      showAsaasPilot(!returned&&me.subscription_active===false?me.asaas_pilot:null);
+      showOneoffReturn(me.id,oneoffProof,me.oneoff_active===true);
+      if(!oneoffProof)showOneoffCheckout(me.oneoff_offers,me.id);
+      if(el("legacy-plan-info"))el("legacy-plan-info").hidden=me.oneoff_active===true||!!me.oneoff_offers?.length;
+      const studioAccess=me.studio_access??me.subscription_active;
+      showAsaasPilot(!returned&&!studioAccess?me.asaas_pilot:null);
       const notice=el("payment-return");
       if(returned&&notice){
         notice.hidden=false;
         notice.textContent=paymentReturnMessage(returned,me.subscription_active===true);
       }
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
-      if(el("account-plan"))el("account-plan").textContent=me.owner_preview===true?"Cortesia":PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem assinatura";
+      if(el("account-plan")){const name=PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem plano";el("account-plan").textContent=me.owner_preview===true?"Cortesia":me.oneoff_active?name+" avulso":name;}
       if(el("admin-navigation"))el("admin-navigation").hidden=me.admin_access!==true;
       if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":String(me.available_minutes||0);
-      if(el("account-expiry"))el("account-expiry").textContent=dateStr(me.period_end);
+      if(el("account-expiry"))el("account-expiry").textContent=me.oneoff_active&&!me.period_end?"Sem vencimento":dateStr(me.period_end);
       if(el("account-status")){
-        el("account-status").className="status "+(me.subscription_active?"success":"danger");
-        el("account-status").textContent=me.subscription_active?(me.owner_preview===true?"Acesso de cortesia. Sem cobrança ou renovação.":"Assinatura confirmada."):"Assinatura não confirmada ou expirada. O editor permanece bloqueado.";
+        el("account-status").className="status "+(studioAccess?"success":"danger");
+        el("account-status").textContent=me.oneoff_active?"Créditos avulsos ativos. Sem renovação.":me.subscription_active?(me.owner_preview===true?"Acesso de cortesia. Sem cobrança ou renovação.":"Assinatura confirmada."):"O acesso ao editor ainda não está ativo.";
       }
-      if(el("studio-entry"))el("studio-entry").hidden=!me.subscription_active;
+      if(el("studio-entry"))el("studio-entry").hidden=!studioAccess;
       const uploadState=el("upload-state");
       if(uploadState){
-        uploadState.textContent=!me.subscription_active
+        uploadState.textContent=!studioAccess
           ?"O estúdio é liberado quando seu plano estiver ativo."
           :me.editing_engine_online===true
           ?"O editor está disponível. Abra o estúdio para enviar um MP4 e gerar cortes."
           :"Seu plano está ativo, mas o editor está temporariamente indisponível. Tente novamente mais tarde.";
       }
-      void loadDashboardProjects(me.subscription_active===true);
+      void loadDashboardProjects(studioAccess===true);
     }catch(err){if(returned&&(err.status===401||!token?.access_token)){save(null);login();return}if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}if(el("dashboard-projects"))el("dashboard-projects").textContent="Atualize o painel para consultar os seus projetos.";if(el("upload-state"))el("upload-state").textContent="Atualize o painel para verificar o acesso ao editor."}
   }
 
@@ -517,7 +651,7 @@ const Rabbit = (() => {
     try{
       await initConfig();
       const me=await request("/api/me");
-      if(!me.subscription_active){status.className="status danger";status.textContent="Sua assinatura não está ativa. Faça a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;if(typeof ClipSocial!=="undefined")ClipSocial.allowRevoke();return}
+      if(!(me.studio_access??me.subscription_active)){status.className="status danger";status.textContent="Seu acesso ao Estúdio não está ativo. Confira o saldo ou a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;if(typeof ClipSocial!=="undefined")ClipSocial.allowRevoke();return}
       const data=await request("/api/projects");
       readUploadLimits(data.upload_limits);
       const fileLabel=document.querySelector('label[for="project-file"]');

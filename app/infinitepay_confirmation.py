@@ -1,0 +1,338 @@
+"""Confirm a one-off payment without trusting browser/webhook claims or legacy orders."""
+import asyncio
+import json
+import logging
+import os
+import uuid
+from datetime import datetime, timezone
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from fastapi import APIRouter, Header, HTTPException, Request as HTTPRequest
+from starlette.concurrency import run_in_threadpool
+
+from .infinitepay_oneoff import API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, SealedQuote, provider_headers, verify_once, stage_checkout
+from .projects import service, worker_available
+
+router = APIRouter(prefix="/api/checkout/infinitepay/avulso")
+MAX_NOTICE_BYTES = 32_768
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def configured_merchants():
+    # Keep credentials for issued orders independent of the profile selected
+    # for new sales. Never substitute a different merchant on a missing key.
+    if os.getenv("RABBIT_INFINITEPAY_ONEOFF_CONFIRMATIONS") != "1":
+        raise HTTPException(503, "Confirmação avulsa não está configurada")
+    merchants = {}
+    for kind in ("PF", "PJ"):
+        handle = os.getenv("RABBIT_INFINITEPAY_" + kind + "_HANDLE", "")
+        key = os.getenv("RABBIT_INFINITEPAY_" + kind + "_KEY", "")
+        if not handle and not key:
+            continue
+        try:
+            if not HANDLE.fullmatch(handle) or handle in merchants or any(c[1] == key for c in merchants.values()):
+                raise ValueError
+            provider_headers(key)
+        except ValueError:
+            raise HTTPException(503, "Confirmação avulsa não está configurada") from None
+        merchants[handle] = (kind,key)
+    if not merchants:
+        raise HTTPException(503, "Confirmação avulsa não está configurada")
+    return merchants
+
+
+def new_merchant_credentials():
+    """Selection for future integration; does not enable sales or issue links."""
+    selected = os.getenv("RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT")
+    for handle,(kind,key) in configured_merchants().items():
+        if kind == selected:
+            return handle,key
+    raise HTTPException(503,"Perfil emissor do avulso não configurado")
+
+
+def payment_check(url, payload, headers):
+    if url != API + "/payment_check":
+        raise ValueError("Endpoint de confirmação inesperado")
+    req = Request(url, method="POST", data=json.dumps(payload).encode(),
+                  headers={**headers, "Accept":"application/json", "Content-Type":"application/json"})
+    try:
+        with build_opener(NoRedirect()).open(req, timeout=5) as response:
+            raw = response.read(16_385)
+            if len(raw) > 16_384:
+                raise ValueError("Resposta de pagamento excedeu o limite")
+            return json.loads(raw)
+    except (HTTPError, URLError, TimeoutError, ValueError):
+        raise HTTPException(502, "Não foi possível verificar o pagamento na InfinitePay") from None
+
+
+def create_link(url, payload, headers):
+    if url != API + "/links":
+        raise ValueError("Endpoint de checkout inesperado")
+    req = Request(url, method="POST", data=json.dumps(payload).encode(),
+                  headers={**headers, "Accept":"application/json", "Content-Type":"application/json"})
+    with build_opener(NoRedirect()).open(req, timeout=8) as response:
+        raw = response.read(16_385)
+        if len(raw) > 16_384:
+            raise ValueError("Resposta do checkout excedeu o limite")
+        return json.loads(raw)
+
+
+def offers_for_user(user_id):
+    mode = os.getenv("RABBIT_INFINITEPAY_ONEOFF_SALES")
+    if mode not in ("pilot","public") or os.getenv("RABBIT_INFINITEPAY_STUDIO_ENABLED") != "1" or os.getenv("RABBIT_INFINITEPAY_ONEOFF_SUMMARIES") != "1":
+        raise HTTPException(404, "Compras avulsas ainda fechadas")
+    if mode == "pilot" and str(user_id) not in {x.strip() for x in os.getenv("RABBIT_INFINITEPAY_PILOT_USERS","").split(",") if x.strip()}:
+        raise HTTPException(404, "Compras avulsas ainda fechadas")
+    return ["essencial"] if mode=="pilot" else list(OFFERS)
+
+
+def current_offer(user, code):
+    if code not in offers_for_user(user["id"]):
+        raise HTTPException(404, "Pacote indisponível")
+    handle, key = new_merchant_credentials()
+    version = os.getenv("RABBIT_INFINITEPAY_TERMS_VERSION","")
+    if not HANDLE.fullmatch(version):
+        raise HTTPException(503, "Condições da compra indisponíveis")
+    if not worker_available() or service("/rest/v1/rpc/infinitepay_studio_ready", payload={}, method="POST") is not True:
+        raise HTTPException(503, "Compras temporariamente pausadas. Nenhuma cobrança iniciada.")
+    rows = service("/rest/v1/infinitepay_oneoff_terms", {"version":"eq."+version,"limit":"1",
+        "select":"version,credit_days,terms_text,post_expiry_text"})
+    if not rows or rows[0]["version"] != version or rows[0]["credit_days"] != 0:
+        raise HTTPException(503, "Condições da compra indisponíveis")
+    amount,minutes,name = OFFERS[code]
+    return {"code":code,"amount_cents":amount,"minutes":minutes,"name":name,**rows[0]}, handle, key
+
+
+@router.get("/oferta/{code}")
+def read_offer(code: str, authorization: str | None = Header(default=None)):
+    from .main import verified_user
+    from fastapi.responses import JSONResponse
+    user, _ = verified_user(authorization)
+    offer, _, _ = current_offer(user, code)
+    return JSONResponse(offer, headers={"Cache-Control":"private, no-store"})
+
+
+@router.post("/checkout")
+async def issue_checkout(request: HTTPRequest, authorization: str | None = Header(default=None)):
+    from .main import verified_user
+    from fastapi.responses import JSONResponse
+    user, _ = await run_in_threadpool(verified_user, authorization)
+    # Fail closed for unlisted accounts before parsing input or touching DB.
+    codes = offers_for_user(user["id"])
+    body = await notice_json(request)
+    code = body.get("offer")
+    if set(body) != {"offer","terms_version","accepted"} or type(code) is not str or code not in codes or body.get("accepted") is not True:
+        raise HTTPException(422, "Confira o pacote e aceite as condições da compra")
+    offer, handle, key = await run_in_threadpool(current_offer, user, code)
+    if body.get("terms_version") != offer["version"]:
+        raise HTTPException(409, "As condições foram atualizadas. Confira o novo resumo antes de confirmar.")
+    def rpc(name, data):
+        return service("/rest/v1/rpc/"+name, payload=data, method="POST")
+    def issue():
+        return stage_checkout(user_id=user["id"], offer=code, terms_version=offer["version"],
+                              merchant=handle, key=key, now=datetime.now(timezone.utc),
+                              studio_ready=True, db_rpc=rpc, provider_post=create_link)
+    ret = await run_in_threadpool(issue)
+    return JSONResponse(ret, headers={"Cache-Control":"private, no-store"})
+
+
+def plain_ref(body):
+    ref = body.get("order_nsu")
+    if not isinstance(ref, str) or not REFERENCE.fullmatch(ref):
+        raise HTTPException(400, "Pedido avulso inválido")
+    return ref
+
+
+def process_notice(body, *, user_id=None):
+    merchants = configured_merchants()
+    ref = plain_ref(body)
+    slug = body.get("slug") if user_id is not None else body.get("invoice_slug")
+    txn = body.get("transaction_nsu")
+    if not all(isinstance(x,str) and IDENTIFIER.fullmatch(x) for x in (txn, slug)):
+        raise HTTPException(400, "Identificadores da transação inválidos")
+    query = {"select":"user_id,state,handle,offer,order_ref,valid_until,created_at,amount_cents,minutes,transaction_nsu,invoice_slug",
+             "order_ref":"eq."+ref, "limit":"1"}
+    if user_id is not None:
+        query["user_id"] = "eq."+str(uuid.UUID(str(user_id)))
+    rows = service("/rest/v1/infinitepay_oneoff_orders", query)
+    if not rows:
+        raise HTTPException(404, "Pedido não encontrado")
+    order = rows[0]
+    merchant = order["handle"]
+    if merchant not in merchants or order["order_ref"] != ref:
+        raise HTTPException(409, "Pedido precisa de conferência")
+    _, key = merchants[merchant]
+    if order["state"] == "settled":
+        if order["transaction_nsu"] == txn and order["invoice_slug"] == slug:
+            return {"status":"credited"}
+        raise HTTPException(409, "Pedido precisa de conferência")
+    if order["state"] != "pending":
+        raise HTTPException(409, "Pedido ainda não pode ser confirmado")
+    quote = SealedQuote(ref, merchant, order["offer"], datetime.fromisoformat(order["valid_until"]),
+                        datetime.fromisoformat(order["created_at"]))
+    amount, minutes, _ = OFFERS[quote.offer]
+    if order["amount_cents"] != amount or order["minutes"] != minutes:
+        raise HTTPException(409, "Pedido precisa de conferência")
+
+    # Even if a notice is delayed, a bound and independently confirmed payment
+    # belongs to the buyer. Checkout URL expiry is not credit expiry.
+    proof = verify_once(quote, order_nsu=ref, transaction_nsu=txn, invoice_slug=slug,
+                        key=key, provider_post=payment_check)
+    if not proof:
+        # Do not acknowledge as processed: a genuine but early notice can retry.
+        raise HTTPException(409, "Pagamento ainda não confirmado")
+    settlement = service("/rest/v1/rpc/infinitepay_oneoff_settle", payload={
+        "p_ref":ref, "p_handle":merchant, "p_transaction":proof["transaction_nsu"],
+        "p_invoice":proof["invoice_slug"], "p_amount":proof["amount_cents"],
+    }, method="POST")
+    if not isinstance(settlement, dict) or not (
+        settlement.get("duplicate") is True or
+        (settlement.get("granted") is True and settlement.get("minutes") == minutes)
+    ):
+        raise HTTPException(409, "Crédito precisa de conferência")
+    return {"status":"credited"}
+
+
+async def notice_json(request):
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "Formato de aviso inválido")
+    raw = bytearray()
+    async for part in request.stream():
+        if len(raw)+len(part) > MAX_NOTICE_BYTES:
+            raise HTTPException(413, "Aviso excedeu o limite")
+        raw.extend(part)
+    try:
+        body = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise HTTPException(400, "Aviso inválido") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Aviso inválido")
+    return body
+
+
+def notice_rpc(action, payload):
+    return service("/rest/v1/rpc/infinitepay_" + action + "_notice", payload=payload, method="POST")
+
+
+def record_notice(body):
+    merchants = configured_merchants()
+    ref = plain_ref(body)
+    txn, slug = body.get("transaction_nsu"), body.get("invoice_slug")
+    if not all(isinstance(x,str) and IDENTIFIER.fullmatch(x) for x in (txn, slug)):
+        raise HTTPException(400, "Identificadores da transação inválidos")
+    rows = service("/rest/v1/infinitepay_oneoff_orders",{
+        "select":"handle","order_ref":"eq."+ref,"limit":"1",
+    })
+    if not rows or rows[0]["handle"] not in merchants:
+        raise HTTPException(404,"Pedido não encontrado")
+    merchant = rows[0]["handle"]
+    state = notice_rpc("record", {"p_ref":ref, "p_handle":merchant, "p_transaction":txn, "p_invoice":slug})
+    if state == "done":
+        return {"status":"credited"}
+    if state == "queued":
+        return {"status":"received"}
+    if state == "not_found":
+        raise HTTPException(404, "Pedido não encontrado")
+    raise HTTPException(409, "Pagamento precisa de conferência")
+
+
+def replay_one_notice():
+    for merchant in configured_merchants():
+        notice = notice_rpc("claim", {"p_handle":merchant})
+        if notice:
+            reconcile_leased_notice(notice)
+            return True
+    return False
+
+
+def reconcile_leased_notice(notice):
+    try:
+        credited = process_notice(notice).get("status") == "credited"
+    except HTTPException:
+        credited = False
+    # A transient failure here leaves the lease in place. After expiry the
+    # successor checks the provider again or observes the already-settled order.
+    finished = notice_rpc("finish", {"p_id":notice["id"],"p_lease":notice["lease_id"],"p_ok":credited})
+    if finished is not True:
+        logging.getLogger(__name__).warning("infinitepay_notice_stale_lease")
+
+
+async def replay_loop():
+    while True:
+        try:
+            handled = await run_in_threadpool(replay_one_notice)
+            await asyncio.sleep(1 if handled else 3)
+        except Exception as exc:
+            # Never log callback bodies, provider responses or credentials.
+            logging.getLogger(__name__).warning("infinitepay_notice_replay_deferred %s", type(exc).__name__)
+            await asyncio.sleep(10)
+
+
+@router.post("/webhook")
+async def webhook(request: HTTPRequest):
+    # Acknowledge only after durable acceptance. No payment or balance is
+    # accepted on the strength of this unsigned notification.
+    configured_merchants()
+    body = await notice_json(request)
+    return await run_in_threadpool(record_notice, body)
+
+
+@router.post("/verify")
+async def verify_from_return(request: HTTPRequest, authorization: str | None = Header(default=None)):
+    from .main import verified_user
+    configured_merchants()
+    user, _ = await run_in_threadpool(verified_user, authorization)
+    body = await notice_json(request)
+    return await run_in_threadpool(process_notice, body, user_id=user["id"])
+
+
+@router.get("/pedidos/{order_ref}/resumo.txt")
+def order_summary(order_ref: str, authorization: str | None = Header(default=None)):
+    from .main import verified_user
+    from fastapi.responses import PlainTextResponse
+    from zoneinfo import ZoneInfo
+
+    # Access to a purchaser's copy is independent of whether new links or
+    # incoming confirmations are enabled, and does not require Studio access.
+    if os.getenv("RABBIT_INFINITEPAY_ONEOFF_SUMMARIES") != "1":
+        raise HTTPException(404, "Resumo indisponível")
+    user, _ = verified_user(authorization)
+    ref = plain_ref({"order_nsu":order_ref})
+    summary = service("/rest/v1/rpc/infinitepay_oneoff_summary", payload={
+        "p_user":str(uuid.UUID(str(user["id"]))), "p_ref":ref,
+    }, method="POST")
+    if not summary:
+        raise HTTPException(404, "Pedido não encontrado")
+
+    def local_date(value):
+        return datetime.fromisoformat(value).astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y, %H:%M:%S %z")
+
+    amount, minutes = summary["price_cents"], summary["minutes"]
+    name = {"essencial":"Essencial", "creator":"Creator"}.get(summary["offer"])
+    if not name or summary["order_ref"] != ref:
+        raise HTTPException(409, "Resumo precisa de conferência")
+    credits_expire = summary["credit_days"] != 0
+    lines = ["RABBIT DESIGN | RESUMO DO PEDIDO AVULSO", f"Pedido: {ref}",
+             f"{name} avulso: R$ {amount//100},{amount%100:02d} | " + f"{minutes:,}".replace(",",".") + " minutos",
+             "Compra única, sem renovação.", "", f"Condições: versão {summary['terms_version']}",
+             (f"Prazo: {summary['credit_days']} dias a partir do registro da confirmação no Rabbit."
+              if credits_expire else "Os minutos comprados não têm prazo de validade.")]
+    if summary["state"] == "settled":
+        lines += [f"Confirmação registrada em {local_date(summary['confirmed_at'])}."]
+        if credits_expire:
+            lines += [f"Validade dos minutos até {local_date(summary['expires_at'])}."]
+    else:
+        lines += ["Pagamento não confirmado no Rabbit. Esta cópia não é um comprovante.",
+                  "Se você já pagou, não faça outro pagamento enquanto o pedido estiver em conferência."]
+    lines += ["", summary["terms_text"], "", ("Depois do vencimento: " if credits_expire else "Arquivos e exportações: ")+summary["post_expiry_text"], "",
+              "Atendimento, reembolso ou arrependimento: https://app.rabbitdesign.com.br/ajuda#help-refund",
+              "Este resumo não substitui o comprovante de pagamento da InfinitePay."]
+    return PlainTextResponse("\n".join(lines)+"\n", headers={
+        "Content-Disposition":'attachment; filename="rabbit-resumo-avulso.txt"',
+        "Cache-Control":"private, no-store",
+    })
