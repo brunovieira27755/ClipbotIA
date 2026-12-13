@@ -247,3 +247,21 @@ pré-pagamento ainda não estão ligados. Use o [resumo interno
 rascunhado](RABBIT_AVULSO_RESUMO_RASCUNHO.md) para revisar, sem semear ou
 publicar condições não aprovadas. Não retirar a cópia de compradores
 anteriores ao fechar novas vendas.
+
+### Perfil pessoal temporário e transição posterior
+
+A configuração em rascunho separa perfis PF e PJ. O seletor
+`RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT=PF|PJ` não abre vendas; apenas
+seleciona a credencial que a integração de emissão poderá usar após os
+demais testes. Cada par usa `RABBIT_INFINITEPAY_PF_HANDLE` e
+`RABBIT_INFINITEPAY_PF_KEY` ou o par correspondente de PJ. Não reutilizar
+a chave entre contas. A recuperação de um pedido usa o perfil gravado
+no pedido, mesmo após trocar o seletor para PJ. Manter o processamento
+de confirmações anteriores até reconciliar todos os pedidos já emitidos.
+
+Antes de ativar PF: verificar titularidade e Checkout Integrado no
+perfil pessoal, conferir a identidade do vendedor que será exibida,
+aprovar validade e regra de download, e validar o saldo avulso utilizável
+no Estúdio. Não ligar a chave de assinatura Asaas para vender avulso.
+O caminho de emissão, o painel e o Estúdio não estão ligados por esta
+alteração. Nenhuma chave ou cobrança real faz parte dos testes.

@@ -23,20 +23,36 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def verified_merchant():
-    # Independent of checkout issuance. In a rollback, stop new links first,
-    # but keep accepting notices for previously issued, persisted orders.
+def configured_merchants():
+    # Keep credentials for issued orders independent of the profile selected
+    # for new sales. Never substitute a different merchant on a missing key.
     if os.getenv("RABBIT_INFINITEPAY_ONEOFF_CONFIRMATIONS") != "1":
         raise HTTPException(503, "Confirmação avulsa não está configurada")
-    merchant = os.getenv("RABBIT_INFINITEPAY_PJ_HANDLE", "")
-    key = os.getenv("RABBIT_INFINITEPAY_PJ_KEY", "")
-    try:
-        if not HANDLE.fullmatch(merchant):
-            raise ValueError
-        provider_headers(key)
-    except ValueError:
-        raise HTTPException(503, "Confirmação avulsa não está configurada") from None
-    return merchant, key
+    merchants = {}
+    for kind in ("PF", "PJ"):
+        handle = os.getenv("RABBIT_INFINITEPAY_" + kind + "_HANDLE", "")
+        key = os.getenv("RABBIT_INFINITEPAY_" + kind + "_KEY", "")
+        if not handle and not key:
+            continue
+        try:
+            if not HANDLE.fullmatch(handle) or handle in merchants or any(c[1] == key for c in merchants.values()):
+                raise ValueError
+            provider_headers(key)
+        except ValueError:
+            raise HTTPException(503, "Confirmação avulsa não está configurada") from None
+        merchants[handle] = (kind,key)
+    if not merchants:
+        raise HTTPException(503, "Confirmação avulsa não está configurada")
+    return merchants
+
+
+def new_merchant_credentials():
+    """Selection for future integration; does not enable sales or issue links."""
+    selected = os.getenv("RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT")
+    for handle,(kind,key) in configured_merchants().items():
+        if kind == selected:
+            return handle,key
+    raise HTTPException(503,"Perfil emissor do avulso não configurado")
 
 
 def payment_check(url, payload, headers):
@@ -62,7 +78,7 @@ def plain_ref(body):
 
 
 def process_notice(body, *, user_id=None):
-    merchant, key = verified_merchant()
+    merchants = configured_merchants()
     ref = plain_ref(body)
     slug = body.get("slug") if user_id is not None else body.get("invoice_slug")
     txn = body.get("transaction_nsu")
@@ -76,8 +92,10 @@ def process_notice(body, *, user_id=None):
     if not rows:
         raise HTTPException(404, "Pedido não encontrado")
     order = rows[0]
-    if order["handle"] != merchant or order["order_ref"] != ref:
+    merchant = order["handle"]
+    if merchant not in merchants or order["order_ref"] != ref:
         raise HTTPException(409, "Pedido precisa de conferência")
+    _, key = merchants[merchant]
     if order["state"] == "settled":
         if order["transaction_nsu"] == txn and order["invoice_slug"] == slug:
             return {"status":"credited"}
@@ -131,11 +149,17 @@ def notice_rpc(action, payload):
 
 
 def record_notice(body):
-    merchant, _ = verified_merchant()
+    merchants = configured_merchants()
     ref = plain_ref(body)
     txn, slug = body.get("transaction_nsu"), body.get("invoice_slug")
     if not all(isinstance(x,str) and IDENTIFIER.fullmatch(x) for x in (txn, slug)):
         raise HTTPException(400, "Identificadores da transação inválidos")
+    rows = service("/rest/v1/infinitepay_oneoff_orders",{
+        "select":"handle","order_ref":"eq."+ref,"limit":"1",
+    })
+    if not rows or rows[0]["handle"] not in merchants:
+        raise HTTPException(404,"Pedido não encontrado")
+    merchant = rows[0]["handle"]
     state = notice_rpc("record", {"p_ref":ref, "p_handle":merchant, "p_transaction":txn, "p_invoice":slug})
     if state == "done":
         return {"status":"credited"}
@@ -147,10 +171,15 @@ def record_notice(body):
 
 
 def replay_one_notice():
-    merchant, _ = verified_merchant()
-    notice = notice_rpc("claim", {"p_handle":merchant})
-    if not notice:
-        return False
+    for merchant in configured_merchants():
+        notice = notice_rpc("claim", {"p_handle":merchant})
+        if notice:
+            reconcile_leased_notice(notice)
+            return True
+    return False
+
+
+def reconcile_leased_notice(notice):
     try:
         credited = process_notice(notice).get("status") == "credited"
     except HTTPException:
@@ -160,7 +189,6 @@ def replay_one_notice():
     finished = notice_rpc("finish", {"p_id":notice["id"],"p_lease":notice["lease_id"],"p_ok":credited})
     if finished is not True:
         logging.getLogger(__name__).warning("infinitepay_notice_stale_lease")
-    return True
 
 
 async def replay_loop():
@@ -178,7 +206,7 @@ async def replay_loop():
 async def webhook(request: HTTPRequest):
     # Acknowledge only after durable acceptance. No payment or balance is
     # accepted on the strength of this unsigned notification.
-    verified_merchant()
+    configured_merchants()
     body = await notice_json(request)
     return await run_in_threadpool(record_notice, body)
 
@@ -186,7 +214,7 @@ async def webhook(request: HTTPRequest):
 @router.post("/verify")
 async def verify_from_return(request: HTTPRequest, authorization: str | None = Header(default=None)):
     from .main import verified_user
-    verified_merchant()
+    configured_merchants()
     user, _ = await run_in_threadpool(verified_user, authorization)
     body = await notice_json(request)
     return await run_in_threadpool(process_notice, body, user_id=user["id"])

@@ -160,3 +160,42 @@ class ConfirmationTest(unittest.TestCase):
             self.db.return_value = None
             self.assertEqual(self.client.get(route).status_code,404)
         self.provider.assert_not_called()
+
+    def test_switch_new_sales_to_pj_does_not_rebind_inflight_pf(self):
+        pf_env = {"RABBIT_INFINITEPAY_PF_HANDLE":"rabbit-pf",
+                  "RABBIT_INFINITEPAY_PF_KEY":"inchk_simulated_pf_only",
+                  "RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT":"PF"}
+        with patch.dict("os.environ",pf_env):
+            self.assertEqual(ip.new_merchant_credentials(),("rabbit-pf","inchk_simulated_pf_only"))
+            pf = dict(self.order,handle="rabbit-pf")
+            self.order = pf
+            original = self.service
+            captured = []
+            def personal_scope(path, query=None, *, payload=None, method="GET"):
+                if path.endswith("/rpc/infinitepay_record_notice"):
+                    self.assertEqual(payload["p_handle"],"rabbit-pf")
+                    return "queued"
+                if path.endswith("/rpc/infinitepay_oneoff_settle"):
+                    captured.append(payload)
+                    return {"granted":True,"minutes":1630}
+                return original(path,query,payload=payload,method=method)
+            self.db.side_effect = personal_scope
+            self.assertEqual(self.webhook().json(),{"status":"received"})
+            with patch.dict("os.environ",{"RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT":"PJ"}):
+                self.assertEqual(ip.new_merchant_credentials(),("rabbit-pj","inchk_simulated_only_key"))
+                self.assertEqual(ip.process_notice(self.event),{"status":"credited"})
+            self.assertEqual(captured[0]["p_handle"],"rabbit-pf")
+            self.assertEqual(self.provider.call_args.args[1]["handle"],"rabbit-pf")
+            self.assertEqual(self.provider.call_args.args[2],{"X-Api-Key":"inchk_simulated_pf_only"})
+
+    def test_issuer_requires_explicit_profile_and_rejects_shared_keys(self):
+        with patch.dict("os.environ",{"RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT":""}):
+            with self.assertRaises(ip.HTTPException):
+                ip.new_merchant_credentials()
+        with patch.dict("os.environ",{"RABBIT_INFINITEPAY_PF_HANDLE":"rabbit-pf",
+                                      "RABBIT_INFINITEPAY_PF_KEY":"inchk_simulated_only_key",
+                                      "RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT":"PF"}):
+            with self.assertRaises(ip.HTTPException):
+                ip.new_merchant_credentials()
+        self.provider.assert_not_called()
+        self.db.assert_not_called()
