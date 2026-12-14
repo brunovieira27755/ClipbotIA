@@ -7,7 +7,7 @@
   <title>Painel | Rabbit Design</title>
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/dashboard.css?v=1">
-  <script src="/static/app.js?v=partner-coupons-1" defer></script>
+  <script src="/static/app.js?v=20261214cabral" defer></script>
 </head>
 <body data-page="dashboard" class="workspace">
 <a class="work-skip" href="#workspace-main">Pular para o painel</a>
@@ -78,14 +78,14 @@
       <label for="oneoff-package">Pacote</label>
       <select id="oneoff-package"></select>
       <p id="oneoff-price"></p>
+        <div class="field"><label for="oneoff-coupon">Cupom (opcional)</label>
+          <input id="oneoff-coupon" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" aria-describedby="oneoff-coupon-help">
+          <small id="oneoff-coupon-help">Códigos de indicação vinculam a compra ao influenciador. Se houver desconto, o valor aparece antes do pagamento.</small>
+        </div>
       <div id="oneoff-review" hidden>
         <p>Compra única, sem renovação. Os minutos não vencem. O link de pagamento tem prazo. <a href="/ajuda#vendedor">Dados do vendedor</a></p>
         <p id="oneoff-terms" style="white-space: pre-wrap"></p>
         <p id="oneoff-storage" style="white-space: pre-wrap"></p>
-        <div class="field"><label for="oneoff-coupon">Cupom de influenciador (opcional)</label>
-          <input id="oneoff-coupon" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" aria-describedby="oneoff-coupon-help">
-          <small id="oneoff-coupon-help">Vincula a compra ao influenciador. Não altera o preço.</small>
-        </div>
         <p><label><input id="oneoff-accepted" type="checkbox"> Li e aceito estas condições.</label></p>
         <button type="button" class="work-btn solid" id="oneoff-pay" disabled>Continuar para a InfinitePay</button>
       </div>

@@ -11,7 +11,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from fastapi import APIRouter, Header, HTTPException, Request as HTTPRequest
 from starlette.concurrency import run_in_threadpool
 
-from .infinitepay_oneoff import API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, SealedQuote, provider_headers, verify_once, stage_checkout
+from .infinitepay_oneoff import API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, CABRAL_CODE, CABRAL_TERMS, CURRENT_TERMS, offer_values, SealedQuote, provider_headers, verify_once, stage_checkout
 from .projects import service, worker_available
 
 router = APIRouter(prefix="/api/checkout/infinitepay/avulso")
@@ -91,12 +91,16 @@ def offers_for_user(user_id):
     return ["essencial"] if mode=="pilot" else list(OFFERS)
 
 
-def checkout_setup():
+def checkout_setup(coupon=None):
     from .seller_identity import public_disclosure_ready
     if not public_disclosure_ready():
         raise HTTPException(503, "Dados do vendedor indisponíveis")
     handle, key = new_merchant_credentials()
     version = os.getenv("RABBIT_INFINITEPAY_TERMS_VERSION","")
+    if coupon == CABRAL_CODE:
+        if version != CURRENT_TERMS:
+            raise HTTPException(422, "Cupom indisponível.")
+        version = CABRAL_TERMS
     if not HANDLE.fullmatch(version):
         raise HTTPException(503, "Condições da compra indisponíveis")
     if not worker_available() or service("/rest/v1/rpc/infinitepay_studio_ready", payload={}, method="POST") is not True:
@@ -120,20 +124,22 @@ def public_sales_ready():
     return True
 
 
-def current_offer(user, code):
+def current_offer(user, code, coupon=None):
     if code not in offers_for_user(user["id"]):
         raise HTTPException(404, "Pacote indisponível")
-    terms, handle, key = checkout_setup()
-    amount,minutes,name = OFFERS[code]
+    terms, handle, key = checkout_setup(coupon) if coupon else checkout_setup()
+    amount,minutes,name = offer_values(code, terms["version"])
     return {"code":code,"amount_cents":amount,"minutes":minutes,"name":name,**terms}, handle, key
 
 
 @router.get("/oferta/{code}")
-def read_offer(code: str, authorization: str | None = Header(default=None)):
+def read_offer(code: str, authorization: str | None = Header(default=None), coupon: str | None = None):
     from .main import verified_user
     from fastapi.responses import JSONResponse
     user, _ = verified_user(authorization)
-    offer, _, _ = current_offer(user, code)
+    from .partners import normalize_coupon
+    coupon = normalize_coupon(coupon) if coupon else None
+    offer, _, _ = current_offer(user, code, coupon) if coupon else current_offer(user, code)
     return JSONResponse(offer, headers={"Cache-Control":"private, no-store"})
 
 
@@ -151,7 +157,7 @@ async def issue_checkout(request: HTTPRequest, authorization: str | None = Heade
         raise HTTPException(422, "Confira o pacote e aceite as condições da compra")
     from .partners import normalize_coupon
     coupon = normalize_coupon(body["coupon"]) if "coupon" in body else None
-    offer, handle, key = await run_in_threadpool(current_offer, user, code)
+    offer, handle, key = await run_in_threadpool(current_offer, user, code, coupon) if coupon == CABRAL_CODE else await run_in_threadpool(current_offer, user, code)
     if body.get("terms_version") != offer["version"]:
         raise HTTPException(409, "As condições foram atualizadas. Confira o novo resumo antes de confirmar.")
     def rpc(name, data):
@@ -179,7 +185,7 @@ def process_notice(body, *, user_id=None):
     txn = body.get("transaction_nsu")
     if not all(isinstance(x,str) and IDENTIFIER.fullmatch(x) for x in (txn, slug)):
         raise HTTPException(400, "Identificadores da transação inválidos")
-    query = {"select":"user_id,state,handle,offer,order_ref,valid_until,created_at,amount_cents,minutes,transaction_nsu,invoice_slug",
+    query = {"select":"user_id,state,handle,offer,order_ref,valid_until,created_at,terms_version,amount_cents,minutes,transaction_nsu,invoice_slug",
              "order_ref":"eq."+ref, "limit":"1"}
     if user_id is not None:
         query["user_id"] = "eq."+str(uuid.UUID(str(user_id)))
@@ -198,8 +204,8 @@ def process_notice(body, *, user_id=None):
     if order["state"] != "pending":
         raise HTTPException(409, "Pedido ainda não pode ser confirmado")
     quote = SealedQuote(ref, merchant, order["offer"], datetime.fromisoformat(order["valid_until"]),
-                        datetime.fromisoformat(order["created_at"]))
-    amount, minutes, _ = OFFERS[quote.offer]
+                        datetime.fromisoformat(order["created_at"]), order.get("terms_version"))
+    amount, minutes, _ = offer_values(quote.offer, quote.terms_version)
     if order["amount_cents"] != amount or order["minutes"] != minutes:
         raise HTTPException(409, "Pedido precisa de conferência")
 

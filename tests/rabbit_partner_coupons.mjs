@@ -21,6 +21,8 @@ try{
    insert into auth.users values ('${uuid(1)}','a@example.invalid',now()),('${uuid(2)}','b@example.invalid',now()),('${uuid(3)}','unverified@example.invalid',null);`);
  await db.exec(await sql("infinitepay_oneoff_campaign"));
  await db.exec(await sql("rabbit_partner_coupons"));
+ await db.exec("insert into public.infinitepay_oneoff_terms values ('rabbit-avulso-pf-v1',0,'Essencial R$ 100,00 por 820 minutos. Creator R$ 150,00 por 1.630 minutos.','Política fictícia de download.')");
+ await db.exec(await sql("rabbit_cabral30"));
  await db.exec("insert into public.infinitepay_oneoff_terms values ('fixture-terms',0,'Condições fictícias da oferta.','Política fictícia de download.')");
  for(const role of ["anon","authenticated"]){
   await db.exec("set role "+role);
@@ -63,5 +65,28 @@ try{
  assert.deepEqual(Object.keys(ra.purchases[0]).sort(),["amount_cents","code","day","package","state"]);
  assert.equal(ra.purchases.some(x=>x.code==="B20"),false);
  assert.equal(await db.query("select 1").then(r=>r.rows.length),1);
+ const v2="rabbit-avulso-pf-v2", promo=v2+"-cabral30";
+ const normal=(u,sku)=>rpc("infinitepay_oneoff_reserve",uuid(u),sku,"rabbit-pf-fixture",v2);
+ const cabral=(u,sku)=>rpc("rabbit_partner_reserve",uuid(u),sku,"rabbit-pf-fixture",promo,"CABRAL30");
+ const e=await normal(20,"essencial"), c=await normal(21,"creator");
+ assert.deepEqual([e.amount_cents,e.minutes,c.amount_cents,c.minutes],[10000,410,15000,815]);
+ const discounted=await cabral(22,"essencial");
+ assert.equal((await cabral(22,"essencial")).id,discounted.id);
+ assert.equal((await normal(22,"essencial")).conflict,true);
+ await bind(discounted,22);
+ assert.deepEqual(await settle(discounted,22,10000),{ignored:true});
+ assert.deepEqual(await settle(discounted,22,7000),{granted:true,minutes:410});
+ assert.deepEqual(await settle(discounted,22,7000),{duplicate:true});
+ assert.deepEqual(await manage("CABRAL30","b@example.invalid"),{result:"saved"});
+ assert.deepEqual(await cabral(2,"creator"),{coupon_invalid:true});
+ const d=await cabral(23,"creator");
+ assert.deepEqual([d.amount_cents,d.minutes],[10500,815]);
+ await bind(d,23);
+ assert.deepEqual(await settle(d,23,10500),{granted:true,minutes:815});
+ assert.equal((await report(2)).coupons.find(x=>x.code==="CABRAL30").gross_cents,10500);
+ await db.exec("reset role");
+ const lots=await db.query("select starting_minutes, expires_at from public.infinitepay_oneoff_credit_lots order by starting_minutes");
+ assert.deepEqual(lots.rows.map(x=>x.starting_minutes),[410,815,820,1630]);
+ assert.ok(lots.rows.every(x=>x.expires_at===null));
  console.log("PASS: two private panels, immutable attribution, paused retries, distinct paid buyers, no buyer data, duplicate proof and unchanged prices/credits");
 }finally{await db.close();}

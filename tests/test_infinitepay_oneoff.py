@@ -55,3 +55,19 @@ class InfiniteOneOffTests(TestCase):
                 validate_link_url(bad)
         with self.assertRaises(ValueError):
             provider_headers("not-configured")
+
+    def test_cabral_prices_are_sealed_and_old_payments_unchanged(self):
+        from dataclasses import replace
+        from app.infinitepay_oneoff import CABRAL_TERMS, CURRENT_TERMS
+        for base, normal, discounted, minutes in ((self.a,10000,7000,410),(self.b,15000,10500,815)):
+            regular=replace(base,terms_version=CURRENT_TERMS)
+            promo=replace(base,terms_version=CABRAL_TERMS)
+            self.assertEqual(request_payload(regular)["items"][0]["price"],normal)
+            self.assertEqual(request_payload(promo)["items"][0]["price"],discounted)
+            def check(price):
+                return verify_once(promo, order_nsu=promo.order_ref, transaction_nsu="test-txn",
+                    invoice_slug="test-slug",key=self.key,
+                    provider_post=Mock(return_value=dict(self.paid,amount=price)))
+            self.assertIsNone(check(normal))
+            self.assertEqual(check(discounted)["minutes"],minutes)
+        self.assertEqual(self.confirm(Mock(return_value=self.paid))["minutes"],820)
