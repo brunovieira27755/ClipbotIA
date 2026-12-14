@@ -11,7 +11,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from fastapi import APIRouter, Header, HTTPException, Request as HTTPRequest
 from starlette.concurrency import run_in_threadpool
 
-from .infinitepay_oneoff import API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, CABRAL_CODE, CABRAL_TERMS, CURRENT_TERMS, offer_values, SealedQuote, provider_headers, verify_once, stage_checkout
+from .infinitepay_oneoff import API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, CABRAL_CODE, CABRAL_TERMS, CURRENT_TERMS, PJ_TERMS, PJ_CABRAL_TERMS, offer_values, SealedQuote, provider_headers, verify_once, stage_checkout
 from .projects import service, worker_available
 
 router = APIRouter(prefix="/api/checkout/infinitepay/avulso")
@@ -97,10 +97,14 @@ def checkout_setup(coupon=None):
         raise HTTPException(503, "Dados do vendedor indisponíveis")
     handle, key = new_merchant_credentials()
     version = os.getenv("RABBIT_INFINITEPAY_TERMS_VERSION","")
+    kind = os.getenv("RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT")
+    if ((kind == "PJ" and version != PJ_TERMS)
+            or (kind == "PF" and version in (PJ_TERMS, PJ_CABRAL_TERMS))):
+        raise HTTPException(503, "Condições da compra não correspondem ao recebedor")
     if coupon == CABRAL_CODE:
-        if version != CURRENT_TERMS:
+        version = {CURRENT_TERMS: CABRAL_TERMS, PJ_TERMS: PJ_CABRAL_TERMS}.get(version)
+        if not version:
             raise HTTPException(422, "Cupom indisponível.")
-        version = CABRAL_TERMS
     if not HANDLE.fullmatch(version):
         raise HTTPException(503, "Condições da compra indisponíveis")
     if not worker_available() or service("/rest/v1/rpc/infinitepay_studio_ready", payload={}, method="POST") is not True:

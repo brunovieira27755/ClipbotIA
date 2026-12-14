@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js?v=rabbit-owner-console-4" defer></script>
   <script src="/static/admin-seller.js?v=1" defer></script>
+  <script src="/static/admin-pj.js?v=1" defer></script>
 </head>
 <body data-page="admin">
   <header class="header"><div class="wrap header-inner">
@@ -53,6 +54,19 @@
           <button class="btn primary" id="company-submit" type="submit">Salvar rascunho privado</button>
         </form>
         <button class="btn ghost" id="company-delete" type="button" hidden>Excluir rascunho</button>
+      </section>
+      <section class="dashboard-card" id="checkout-cnpj" aria-labelledby="pj-checkout-heading" hidden>
+        <h2 id="pj-checkout-heading">Checkout avulso pelo CNPJ</h2>
+        <p>Use os dados da empresa ativa que vai receber pela InfinitePay. O cadastro fica privado até a ativação do perfil CNPJ no Rabbit.</p>
+        <p class="status" id="pj-checkout-status" role="status">Consultando…</p>
+        <form id="pj-checkout-form" method="post" autocomplete="off" hidden>
+          <div class="field"><label for="pj-name">Razão social</label><input id="pj-name" maxlength="180" required></div>
+          <div class="field"><label for="pj-cnpj">CNPJ</label><input id="pj-cnpj" inputmode="numeric" maxlength="18" required></div>
+          <div class="field"><label for="pj-address">Endereço comercial a publicar</label><input id="pj-address" maxlength="220" required></div>
+          <div class="field"><label for="pj-handle">InfiniteTag do perfil CNPJ</label><input id="pj-handle" maxlength="65" required></div>
+          <p><label><input id="pj-consent" type="checkbox" required> Autorizo publicar a razão social, o CNPJ e o endereço informado na página de ajuda quando o checkout CNPJ for ativado.</label></p>
+          <button class="btn primary" type="submit" id="pj-submit" disabled>Salvar dados do checkout CNPJ</button>
+        </form>
       </section>
       <section class="dashboard-card" aria-labelledby="admin-asaas-probe-heading">
         <h2 id="admin-asaas-probe-heading">Validação do checkout</h2>

@@ -57,6 +57,8 @@ def published_identity(*,strict=False):
 
 
 def public_disclosure_ready():
+    if os.getenv("RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT") == "PJ":
+        return published_company() is not None
     return seller_address() is not None and published_identity() is not None
 
 
@@ -138,3 +140,52 @@ def remove_company_draft():
     except HTTPException:
         raise HTTPException(503,"Não foi possível verificar a remoção do rascunho") from None
     return {"saved":False}
+
+COMPANY_PUBLIC_TABLE="rabbit_seller_company_public"
+
+
+def valid_company_data(body):
+    name=body.get("legal_name")
+    name=" ".join(name.split()) if isinstance(name,str) else ""
+    cnpj=valid_numeric_cnpj(body.get("cnpj"))
+    address=body.get("public_address")
+    address=" ".join(address.split()) if isinstance(address,str) else ""
+    handle=body.get("merchant_handle")
+    handle=handle.strip().removeprefix("$") if isinstance(handle,str) else ""
+    if not cnpj or not 2<=len(name)<=180 or not name.isprintable():
+        return None
+    if not 8<=len(address)<=220 or not address.isprintable() or not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,63}",handle):
+        return None
+    return {"legal_name":name,"cnpj":cnpj,"public_address":address,"merchant_handle":handle}
+
+
+def configured_company(*, strict=False):
+    try:
+        rows=db(COMPANY_PUBLIC_TABLE,{"select":"legal_name,cnpj,public_address,merchant_handle","id":"eq.1","limit":"1"})
+    except HTTPException:
+        if strict:
+            raise HTTPException(503,"Cadastro da empresa indisponível") from None
+        return None
+    return valid_company_data(rows[0]) if isinstance(rows,list) and len(rows)==1 and isinstance(rows[0],dict) else None
+
+
+def published_company():
+    company=configured_company()
+    return company if company and company["merchant_handle"]==os.getenv("RABBIT_INFINITEPAY_PJ_HANDLE") else None
+
+
+def stage_public_company(body):
+    if not isinstance(body,dict) or set(body)!={"legal_name","cnpj","public_address","merchant_handle","consent_to_publication"} or body.get("consent_to_publication") is not True:
+        raise HTTPException(422,"Confira os dados da empresa e autorize a publicação")
+    company=valid_company_data(body)
+    if not company:
+        raise HTTPException(422,"Confira a razão social, CNPJ, endereço e InfiniteTag da empresa")
+    if os.getenv("RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT") == "PJ":
+        raise HTTPException(409,"Pause o perfil CNPJ antes de alterar a identificação")
+    try:
+        jsonrequest(SUPA+"/rest/v1/"+COMPANY_PUBLIC_TABLE+"?on_conflict=id",
+            {"id":1,**company,"authorized_at":datetime.now(timezone.utc).isoformat()},
+            {**servicekey(),"Prefer":"resolution=merge-duplicates,return=minimal"},method="POST")
+    except HTTPException:
+        raise HTTPException(503,"Não foi possível confirmar o cadastro da empresa") from None
+    return {"saved":True}
