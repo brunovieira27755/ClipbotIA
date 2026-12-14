@@ -30,7 +30,7 @@ async function run(fn,params={}){
    if(p==="/api/me")return ok({subscription_active:active,editing_engine_online:active,
       ...(topup?{id:"fixture-buyer",oneoff_active:topup.active,oneoff_offers:["essencial","creator"]}:{})},code);
    if(topup&&p.endsWith("/oferta/essencial"))return ok({code:"essencial",amount_cents:10000,minutes:410,credit_days:0,version:"rabbit-avulso-pj-v1",terms_text:"teste",post_expiry_text:"teste"});
-   if(topup&&p.endsWith("/avulso/checkout")){purchases.push(JSON.parse(opts.body));return ok(topup.checkout);}
+   if(topup&&p.endsWith("/avulso/checkout")){purchases.push(JSON.parse(opts.body));return ok(typeof topup.checkout==="function"?topup.checkout(purchases.length):topup.checkout);}
    if(topup&&p.endsWith("/avulso/verify"))return ok({status:topup.verification||"pending"});
    throw Error("unexpected endpoint "+p);
   }
@@ -250,11 +250,11 @@ test("existing credits do not hide repeat purchases or imply a new payment was c
  const reload=await run("initDashboard",args);
  reload.dom["oneoff-accepted"].checked=true;
  await reload.dom["oneoff-pay"].onclick();
- assert.equal(reload.purchases[0].attempt,page.purchases[0].attempt);
+ assert.notEqual(reload.purchases[0].attempt,page.purchases[0].attempt);
  const search="?infinitepay_return=1&order_nsu="+ref+"&transaction_nsu=tx-1&slug=slug-1";
  const uncertain=await run("initDashboard",{...args,search});
  assert.match(uncertain.dom["oneoff-return-state"].textContent,/Não pague novamente/);
- assert.equal(uncertain.dom["oneoff-checkout"],undefined);
+ assert.equal(uncertain.dom["oneoff-checkout"].hidden,false);
  const confirmed=await run("initDashboard",{...args,search,topup:{...args.topup,verification:"credited"}});
  assert.match(confirmed.dom["oneoff-return-state"].textContent,/Pagamento confirmado/);
  assert.equal(confirmed.dom["oneoff-checkout"].hidden,false);
@@ -273,4 +273,44 @@ test("confirmed InfinitePay checkout URL redirects in the same tab",async()=>{
   await page.dom["oneoff-pay"].onclick();
   assert.deepEqual(page.nav,redirect?[link]:[]);
  }
+});
+
+test("retry keeps the order id, but an explicit separate purchase gets a new id",async()=>{
+ const ref="rabbit-infinite-oneoff-"+"c".repeat(32);
+ const link="https://checkout.infinitepay.io/fixture/second";
+ const s=store({rabbit_session:auth});
+ const page=await run("initDashboard",{saved:s,topup:{active:true,checkout:n=>(
+   n<3?{status:"verification_required"}:{status:"pending",checkout_url:link,order_ref:ref}
+ )}});
+ const button=page.dom["oneoff-pay"], accepted=page.dom["oneoff-accepted"];
+ accepted.checked=true;
+ await button.onclick();
+ await button.onclick();
+ assert.equal(page.purchases[0].attempt,page.purchases[1].attempt);
+ assert.equal(page.nav.length,0);
+ assert.equal(page.dom["oneoff-new-attempt"].hidden,false);
+ page.dom["oneoff-new-attempt"].onclick();
+ assert.equal(accepted.checked,false);
+ accepted.checked=true;
+ await button.onclick();
+ assert.notEqual(page.purchases[2].attempt,page.purchases[0].attempt);
+ assert.deepEqual(page.nav,[link]);
+ assert.equal(accepted.checked,false);
+});
+
+test("expired checkout gives a fresh purchase without replaying the old order",async()=>{
+ const ref="rabbit-infinite-oneoff-"+"d".repeat(32);
+ const link="https://checkout.infinitepay.io/fixture/new";
+ const page=await run("initDashboard",{saved:store({rabbit_session:auth}),topup:{active:true,checkout:n=>(
+   n===1?{status:"expired"}:{status:"pending",checkout_url:link,order_ref:ref}
+ )}});
+ const button=page.dom["oneoff-pay"], accepted=page.dom["oneoff-accepted"];
+ accepted.checked=true;
+ await button.onclick();
+ assert.match(page.dom["oneoff-feedback"].textContent,/expirou/);
+ assert.equal(accepted.checked,false);
+ accepted.checked=true;
+ await button.onclick();
+ assert.notEqual(page.purchases[1].attempt,page.purchases[0].attempt);
+ assert.deepEqual(page.nav,[link]);
 });

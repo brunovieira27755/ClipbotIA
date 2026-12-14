@@ -513,7 +513,7 @@ const Rabbit = (() => {
     }catch(_){}
     if(!proof&&!ref)return;
     root.hidden=false;
-    state.textContent=confirmed?"Pagamento confirmado. Os minutos desta compra foram adicionados.":proof?"A confirmação deste pagamento pode levar alguns instantes. Não pague novamente.":"Abra o resumo para conferir o último pedido.";
+    state.textContent=confirmed?"Pagamento confirmado. Os minutos desta compra foram adicionados.":proof?"A confirmação deste pagamento pode levar alguns instantes. Não pague novamente pelo mesmo pedido.":"Abra o resumo para conferir o último pedido.";
     if(ONEOFF_REF.test(ref||"")){
       copy.hidden=false;
       copy.onclick=async()=>{
@@ -539,7 +539,7 @@ const Rabbit = (() => {
     const available=PLANS.filter(p=>p.code!=="studio"&&codes.includes(p.code));
     if(!available.length)return;
     const button=el("oneoff-pay"), accepted=el("oneoff-accepted"), feedback=el("oneoff-feedback");
-    const couponInput=el("oneoff-coupon");
+    const couponInput=el("oneoff-coupon"), newAttempt=el("oneoff-new-attempt");
     if(couponInput)couponInput.value=savedCoupon();
     let data=null, epoch=0, issuing=false;
     select.replaceChildren(...available.map(p=>new Option(p.display_name,p.code)));
@@ -551,6 +551,7 @@ const Rabbit = (() => {
       const code=select.value, stamp=++epoch;
       const promo=normalizeCoupon(couponInput?.value||"")==="CABRAL30";
       data=null;accepted.checked=false;button.disabled=true;terms.hidden=true;
+      if(newAttempt)newAttempt.hidden=true;
       el("oneoff-price").textContent="";
       feedback.textContent="Consultando o pacote…";
       try{
@@ -583,6 +584,7 @@ const Rabbit = (() => {
       if((coupon==="CABRAL30")!==data.version.endsWith("-cabral30-bonus")){display();return;}
       const attemptKey="rabbit_oneoff_attempt_"+user+"_"+data.code+"_"+data.version+"_"+(coupon||"");
       let attempt;
+      if(newAttempt)newAttempt.hidden=true;
       try{
         attempt=sessionStorage.getItem(attemptKey);
         if(!ONEOFF_ATTEMPT.test(attempt||"")){
@@ -593,6 +595,22 @@ const Rabbit = (() => {
       issuing=true;select.disabled=true;accepted.disabled=true;button.disabled=true;
       if(couponInput)couponInput.disabled=true;
       feedback.textContent="Preparando o seu pedido…";
+      const resetAttempt=()=>{
+        try{if(sessionStorage.getItem(attemptKey)===attempt)sessionStorage.removeItem(attemptKey);}catch(_){}
+        accepted.checked=false;
+      };
+      const offerSeparatePurchase=()=>{
+        if(!newAttempt)return;
+        newAttempt.hidden=false;
+        newAttempt.onclick=()=>{
+          if(issuing)return;
+          resetAttempt();
+          newAttempt.hidden=true;
+          button.disabled=true;
+          feedback.textContent="Aceite as condições para abrir um pedido separado. Confira o anterior com o suporte se já pagou.";
+          accepted.focus();
+        };
+      };
       try{
         const r=await request(ONEOFF_PATH+"/checkout",{...ONEOFF_REQUEST,
           body:JSON.stringify({offer:data.code,terms_version:data.version,accepted:true,attempt,...(coupon?{coupon}:{})})},false);
@@ -602,34 +620,40 @@ const Rabbit = (() => {
             ||target.pathname.length<2||!ONEOFF_REF.test(r.order_ref))throw Error();
           try{sessionStorage.setItem("rabbit_oneoff_order_"+user,r.order_ref);sessionStorage.setItem("rabbit_oneoff_attempt_for_"+r.order_ref,JSON.stringify({key:attemptKey,attempt}));sessionStorage.removeItem(COUPON_KEY);sessionStorage.removeItem(PACKAGE_KEY);}catch(_){}
           location.assign(target.href);
+          // Only a successful handoff releases the click's idempotency key.
+          // A later deliberate purchase gets a fresh order, even before payment.
+          resetAttempt();
+          feedback.textContent="Checkout aberto na InfinitePay.";
           return;
         }
         if(["expired","settled"].includes(r.status)){
-          try{sessionStorage.removeItem(attemptKey);}catch(_){}
-          issuing=false;select.disabled=false;accepted.disabled=false;
-          if(couponInput)couponInput.disabled=false;
-          button.disabled=true;accepted.checked=false;
-          feedback.textContent=r.status==="settled"?"Essa compra já foi confirmada. Aceite as condições novamente se quiser comprar mais minutos.":"O pedido não chegou a gerar um link. Aceite as condições novamente para iniciar uma nova compra.";
+          resetAttempt();
+          feedback.textContent=r.status==="settled"?"Essa compra já foi confirmada. Aceite as condições novamente se quiser comprar mais minutos.":"Este checkout expirou. Aceite as condições novamente para abrir outro pedido.";
           return;
         }
         if(r.status==="coupon_invalid"||r.status==="coupon_conflict"){
           feedback.textContent=r.status==="coupon_invalid"
             ?"Cupom indisponível para esta conta. Corrija o código ou continue sem cupom."
             :"Este pedido já foi iniciado com outra opção de cupom. Não pague por outro link se já pagou.";
-          issuing=false;select.disabled=false;accepted.disabled=false;
-          if(couponInput)couponInput.disabled=false;
-          button.disabled=!accepted.checked;
           return;
         }
+        if(["verification_required","attempt_conflict","active_purchase","conflict"].includes(r.status))offerSeparatePurchase();
         feedback.textContent=({
-          active_purchase:"Já existe outra tentativa de pagamento nesta conta. Volte à aba em que iniciou a compra ou fale com o suporte. Não pague de novo.",
+          active_purchase:"O pedido anterior ainda está em conferência. Você pode abrir uma compra separada.",
           attempt_conflict:"Esta tentativa pertence a outro pacote ou cupom. Confira o pedido antes de fazer outro pagamento.",
-          verification_required:"Seu pedido precisa de conferência. Não pague por outro link. Procure o suporte.",
+          verification_required:"Este pedido precisa de conferência. Se já pagou por ele, fale com o suporte.",
           conflict:"Já existe um pedido nesta conta. Se já pagou, não pague novamente.",
           sold_out:"Os 20 lugares da oferta já foram preenchidos.",
           capacity_held:"Os lugares restantes estão reservados. Tente mais tarde."
         })[r.status]||"Checkout indisponível. Nenhum novo link foi enviado.";
-      }catch(e){feedback.textContent=e.status===409?e.message:"Não foi possível abrir o checkout. Se você já recebeu um link ou pagou, não pague de novo; confira com o suporte.";}
+      }catch(e){
+        feedback.textContent=e.status===409?e.message:"Não foi possível abrir o checkout. Tente novamente para retomar este pedido.";
+        if(e.status!==409)offerSeparatePurchase();
+      }finally{
+        issuing=false;select.disabled=false;accepted.disabled=false;
+        if(couponInput)couponInput.disabled=false;
+        button.disabled=!accepted.checked||!data;
+      }
     };
     void display();
   }
@@ -735,7 +759,7 @@ const Rabbit = (() => {
         }catch(_){}
       }
       showOneoffReturn(me.id,oneoffProof,confirmed);
-      if(!oneoffProof||confirmed)showOneoffCheckout(me.oneoff_offers,me.id);
+      showOneoffCheckout(me.oneoff_offers,me.id);
       const referralClosed=el("oneoff-referral-closed");
       if(referralClosed&&(preferred||savedCoupon())&&!me.oneoff_offers?.length)referralClosed.hidden=false;
       const studioAccess=me.studio_access??me.subscription_active;
