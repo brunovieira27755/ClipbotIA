@@ -168,7 +168,7 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
     if state == "issuing" and not recoverable:
         return {"status":"verification_required"}
     if quote.valid_until <= now:
-        return {"status":"verification_required" if state in ("pending", "issuing") else "expired"}
+        return {"status":"verification_required" if state=="issuing" or (state=="pending" and attempt is None) else "expired"}
     if state == "pending":
         return {"status":"pending","checkout_url":validate_link_url(row.get("link_url")),
                 "valid_until":quote.valid_until.isoformat(),"order_ref":quote.order_ref}

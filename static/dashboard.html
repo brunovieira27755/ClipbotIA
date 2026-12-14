@@ -7,7 +7,7 @@
   <title>Painel | Rabbit Design</title>
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/dashboard.css?v=1">
-  <script src="/static/app.js?v=20261214checkout" defer></script>
+  <script src="/static/app.js?v=20261214independent" defer></script>
 </head>
 <body data-page="dashboard" class="workspace">
 <a class="work-skip" href="#workspace-main">Pular para o painel</a>
@@ -83,11 +83,12 @@
           <small id="oneoff-coupon-help">Códigos de indicação vinculam a compra ao influenciador. Se o cupom tiver bônus, o total de minutos aparece antes do pagamento.</small>
         </div>
       <div id="oneoff-review" hidden>
-        <p>Cada compra é avulsa, sem renovação. Os minutos acumulam e não vencem. O link de pagamento tem prazo. <a href="/ajuda#vendedor">Dados do vendedor</a></p>
+        <p>Cada compra é avulsa, sem renovação. Os minutos acumulam e não vencem. Cada novo checkout é um pedido separado. Os links de pagamento têm prazo. <a href="/ajuda#vendedor">Dados do vendedor</a> · <a href="/ajuda#help-refund">Suporte para reembolso</a>.</p>
         <p id="oneoff-terms" style="white-space: pre-wrap"></p>
         <p id="oneoff-storage" style="white-space: pre-wrap"></p>
         <p><label><input id="oneoff-accepted" type="checkbox"> Li e aceito estas condições.</label></p>
         <button type="button" class="work-btn solid" id="oneoff-pay" disabled>Continuar para a InfinitePay</button>
+        <button type="button" class="work-btn secondary" id="oneoff-new-attempt" hidden>Iniciar uma compra separada</button>
       </div>
       <p id="oneoff-feedback" role="status"></p>
     </section>

@@ -53,6 +53,7 @@ try {
  await db.query("update public.infinitepay_oneoff_orders set created_at=now()-interval '50 minutes',valid_until=now()-interval '10 minutes' where id=$1",[pf.id]);
  await db.exec(await read("rabbit_repeat_topups.sql"));
  await db.exec(await read("rabbit_checkout_redirect.sql"));
+ await db.exec(await read("rabbit_independent_topup_checkout.sql"));
  await db.exec("insert into public.infinitepay_studio_rollout values (true,true)");
  await db.query("insert into auth.users values ($1,'partner@example.invalid',now())",[other]);
  assert.deepEqual(await rpc("rabbit_partner_manage","CABRAL30","partner@example.invalid",null),{result:"saved"});
@@ -71,7 +72,7 @@ try {
  assert.deepEqual([o.amount_cents,o.minutes,o.slot],[10000,533,null]);
  assert.equal((await reserve(a,"CABRAL30")).id,o.id);
  assert.deepEqual(await reserve(a),{attempt_conflict:true});
- assert.deepEqual(await reserve(b),{active_purchase:true});
+
  assert.deepEqual(await reserve(randomUUID(),"CABRAL30","essencial",other),{coupon_invalid:true});
  const recoveryUser=uuid(98);
  const recovered=await reserve(randomUUID(),null,"creator",recoveryUser);
@@ -84,15 +85,34 @@ try {
  await assert.rejects(rpc("infinitepay_oneoff_bind_link",recovered.id,recoveryUser,"https://checkout.infinitepay.io.evil.example/fixture"),/invalid checkout/);
  assert.equal(await rpc("infinitepay_oneoff_bind_link",recovered.id,recoveryUser,"https://checkout.infinitepay.io/fixture/reviewed"),true);
 
- await pay(o,0);
- assert.equal((await reserve(a,"CABRAL30")).state,"settled");
  const topups=[o];
  for(let i=1;i<=22;i++){
    const coupon=i%2?"CABRAL30":null,sku=i%2?"creator":"essencial";
    const x=await reserve(i===1?b:randomUUID(),coupon,sku);
    assert.deepEqual([x.amount_cents,x.minutes],i%2?[15000,1060]:[10000,410]);
-   await pay(x,i);topups.push(x);
+   topups.push(x);
  }
+ // Open two checkouts before either pays; leave every other order reserved.
+ const [first,second]=topups;
+ for(const [i,x] of [first,second].entries()){
+   assert.equal(await rpc("infinitepay_oneoff_claim_issue",x.id,user),true);
+   assert.equal(await rpc("infinitepay_oneoff_bind_link",x.id,user,"https://checkout.infinitepay.io/fixture/concurrent-"+i),true);
+ }
+ assert.equal((await reserve(a,"CABRAL30")).state,"pending");
+ assert.equal((await reserve(b,"CABRAL30","creator")).id,second.id);
+ const uncertain=await reserve(randomUUID());
+ assert.equal(await rpc("infinitepay_oneoff_claim_issue",uncertain.id,user),true);
+ assert.equal((await rpc("infinitepay_studio_balance",user))?.minutes??0,0);
+ // Settle the second checkout first. A repeated transaction identifier,
+ // even when presented under another order, cannot grant another credit.
+ assert.deepEqual(await rpc("infinitepay_oneoff_settle",second.order_ref,second.handle,"tx-1","sl-1",second.amount_cents),{granted:true,minutes:1060});
+ await assert.rejects(rpc("infinitepay_oneoff_settle",first.order_ref,first.handle,"tx-1","sl-1",first.amount_cents),/duplicate key/);
+ assert.equal((await rpc("infinitepay_studio_balance",user)).minutes,1060);
+ assert.deepEqual(await rpc("infinitepay_oneoff_settle",first.order_ref,first.handle,"tx-0","sl-0",first.amount_cents),{granted:true,minutes:533});
+ assert.deepEqual(await rpc("infinitepay_oneoff_settle",first.order_ref,first.handle,"tx-0","sl-0",first.amount_cents),{duplicate:true});
+ assert.equal((await rpc("infinitepay_studio_balance",user)).minutes,1593);
+ assert.equal((await reserve(a,"CABRAL30")).state,"settled");
+ for(let i=2;i<topups.length;i++)await pay(topups[i],i);
  const old=(await db.query("select state,link_url,amount_cents from public.infinitepay_oneoff_orders where id=$1",[pf.id])).rows[0];
  assert.deepEqual(old,{state:"issuing",link_url:null,amount_cents:7000});
  const totals=await rpc("infinitepay_studio_balance",user);
@@ -108,7 +128,8 @@ try {
  assert.equal((await reserveJob()).replayed,true);
  assert.equal((await rpc("infinitepay_studio_balance",user)).minutes,30);
  assert.equal((await db.query("select count(*)::integer as n from public.infinitepay_topup_debit_parts")).rows[0].n,2);
- await db.query("update public.infinitepay_oneoff_credit_lots set suspended_at=now() where order_id=$1",[topups[1].id]);
+ const primary=(await db.query("select order_id from public.infinitepay_oneoff_job_debits where job_id=$1",[job])).rows[0].order_id;
+ await db.query("update public.infinitepay_oneoff_credit_lots set suspended_at=now() where order_id=$1",[topups.slice(0,2).find(x=>x.id!==primary).id]);
  await db.query("update public.edit_jobs set status='claimed' where id=$1",[job]);
  await assert.rejects(rpc("studio_resume_plan",job),/funding is not active/);
  await db.query("update public.edit_jobs set status='failed' where id=$1",[job]);
@@ -122,5 +143,5 @@ try {
   await assert.rejects(db.query("select * from public.infinitepay_topup_debit_parts"),/permission denied/);
   await db.exec("reset role");
  }
- console.log("Verified 23 paid top-ups, replay safety, attribution and split-lot spend/rollback.");
+ console.log("Verified independent simultaneous checkouts, 23 paid top-ups, replay safety, attribution and split-lot spend/rollback.");
 } finally {await db.close();}

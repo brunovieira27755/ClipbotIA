@@ -124,3 +124,11 @@ class IssuanceTest(TestCase):
         self.assertEqual(self.provider.call_args,original)
         self.assertEqual(self.issue(attempt=attempt)["status"],"pending")
         self.assertEqual(self.provider.call_count,2)
+
+    def test_expired_link_does_not_permanently_lock_the_click(self):
+        attempt="00000000-0000-4000-8000-00000000000a"
+        self.assertEqual(self.issue(attempt=attempt)["status"],"pending")
+        saved=self.row.copy()
+        self.assertEqual(self.issue(attempt=attempt,now=NOW+timedelta(hours=1)),{"status":"expired"})
+        self.assertEqual(self.row,saved)
+        self.provider.assert_called_once()
