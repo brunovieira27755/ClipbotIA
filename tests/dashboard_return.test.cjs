@@ -194,3 +194,27 @@ test("coupon link carries only a validated code through the existing login inten
  const google=await run("finishGoogleOAuth",{saved:store({rabbit_oauth_partners:"admin",rabbit_oauth_verifier:"fixture",rabbit_oauth_started:String(Date.now())}),search:"?code=fixture",pathname:"/auth/callback"});
  assert.deepEqual(google.nav,["/parceiros?admin=1"]);
 });
+
+test("each price card sends its own package through login; only known packages are stored",async()=>{
+ const html=readFileSync("static/index.html","utf8");
+ const dashboard=readFileSync("static/dashboard.html","utf8");
+ assert.doesNotMatch(html,/Pro ilimitado/i);
+ assert.doesNotMatch(dashboard,/Pro: minutos ilimitados/i);
+ for(const sku of ["essencial","creator"]){
+  assert.ok(html.includes('/dashboard?pacote='+sku+'#oneoff-checkout'));
+  const s=store();
+  const start=await run("initDashboard",{saved:s,search:"?pacote="+sku+"&cupom=CABRAL30",hash:"#oneoff-checkout"});
+  assert.deepEqual(start.nav,["/?auth=login&entry=oneoff"]);
+  assert.equal(JSON.parse(s.get("rabbit_oneoff_package")).code,sku);
+  assert.equal(JSON.parse(s.get("rabbit_partner_coupon")).code,"CABRAL30");
+  const reentry=await run("initLanding",{saved:s,pathname:"/",search:"?auth=login&entry=oneoff"});
+  await reentry.dom["auth-form"].onsubmit({preventDefault(){}});
+  assert.deepEqual(reentry.nav,["/dashboard#oneoff-checkout"]);
+  assert.equal(JSON.parse(s.get("rabbit_oneoff_package")).code,sku);
+ }
+ for(const search of ["?pacote=studio","?pacote=essencial&pacote=creator","?pacote=https://example.invalid"]){
+  const s=store();
+  await run("initDashboard",{saved:s,search,hash:"#oneoff-checkout"});
+  assert.equal(s.has("rabbit_oneoff_package"),false);
+ }
+});

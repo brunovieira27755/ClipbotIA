@@ -78,7 +78,7 @@ test("closed, unknown and legacy routes do not route customers to payments", asy
  }
 });
 
-test("all three official plans send only their code and reject noncanonical destinations", async()=>{
+test("public plan cards omit Pro, send only their code and reject noncanonical destinations", async()=>{
  const app=readFileSync("static/app.js","utf8");
  const good="https://asaas.com/checkoutSession/show?id=fixture_checkout";
  for(const [link,pilot,sandbox,expected] of [[good,false,false,true],[good,true,false,false],[good,false,true,false],
@@ -99,7 +99,7 @@ test("all three official plans send only their code and reject noncanonical dest
    }
   });
   for(const card of grid.children)await card.children.find(x=>x.tag==="button").onclick();
-  assert.deepEqual(routes,["essencial","creator","studio"].map(plan_code=>["/api/asaas/production/checkout",{plan_code}]));
-  assert.deepEqual(nav,expected?[good,good,good]:[]);
+  assert.deepEqual(routes,["essencial","creator"].map(plan_code=>["/api/asaas/production/checkout",{plan_code}]));
+  assert.deepEqual(nav,expected?[good,good]:[]);
  }
 });
