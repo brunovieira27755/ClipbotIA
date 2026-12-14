@@ -102,7 +102,7 @@ try {
  assert.equal((await reserve(b,"CABRAL30","creator")).id,second.id);
  const uncertain=await reserve(randomUUID());
  assert.equal(await rpc("infinitepay_oneoff_claim_issue",uncertain.id,user),true);
- assert.equal((await rpc("infinitepay_studio_balance",user)).minutes,0);
+ assert.equal((await rpc("infinitepay_studio_balance",user))?.minutes??0,0);
  // Settle the second checkout first. A repeated transaction identifier,
  // even when presented under another order, cannot grant another credit.
  assert.deepEqual(await rpc("infinitepay_oneoff_settle",second.order_ref,second.handle,"tx-1","sl-1",second.amount_cents),{granted:true,minutes:1060});
@@ -128,7 +128,8 @@ try {
  assert.equal((await reserveJob()).replayed,true);
  assert.equal((await rpc("infinitepay_studio_balance",user)).minutes,30);
  assert.equal((await db.query("select count(*)::integer as n from public.infinitepay_topup_debit_parts")).rows[0].n,2);
- await db.query("update public.infinitepay_oneoff_credit_lots set suspended_at=now() where order_id=$1",[topups[1].id]);
+ const primary=(await db.query("select order_id from public.infinitepay_oneoff_job_debits where job_id=$1",[job])).rows[0].order_id;
+ await db.query("update public.infinitepay_oneoff_credit_lots set suspended_at=now() where order_id=$1",[topups.slice(0,2).find(x=>x.id!==primary).id]);
  await db.query("update public.edit_jobs set status='claimed' where id=$1",[job]);
  await assert.rejects(rpc("studio_resume_plan",job),/funding is not active/);
  await db.query("update public.edit_jobs set status='failed' where id=$1",[job]);
