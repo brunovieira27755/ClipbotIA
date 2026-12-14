@@ -58,10 +58,14 @@ class InfiniteOneOffTests(TestCase):
 
     def test_cabral_prices_are_sealed_and_old_payments_unchanged(self):
         from dataclasses import replace
-        from app.infinitepay_oneoff import CABRAL_TERMS, CURRENT_TERMS
+        from app.infinitepay_oneoff import CABRAL_TERMS, CURRENT_TERMS, LEGACY_CABRAL_TERMS
         for base, normal, discounted, minutes in ((self.a,10000,7000,410),(self.b,15000,10500,815)):
             regular=replace(base,terms_version=CURRENT_TERMS)
-            promo=replace(base,terms_version=CABRAL_TERMS)
+            promo=replace(base,terms_version=LEGACY_CABRAL_TERMS)
+            bonus=replace(base,terms_version=CABRAL_TERMS)
+            self.assertEqual(request_payload(bonus)["items"][0]["price"],normal)
+            proof=verify_once(bonus,order_nsu=bonus.order_ref,transaction_nsu="test-txn",invoice_slug="test-slug",key=self.key,provider_post=Mock(return_value=dict(self.paid,amount=normal)))
+            self.assertEqual(proof["minutes"],533 if base.offer=="essencial" else 1060)
             self.assertEqual(request_payload(regular)["items"][0]["price"],normal)
             self.assertEqual(request_payload(promo)["items"][0]["price"],discounted)
             def check(price):
