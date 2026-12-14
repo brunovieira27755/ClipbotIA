@@ -598,7 +598,7 @@ const Rabbit = (() => {
           body:JSON.stringify({offer:data.code,terms_version:data.version,accepted:true,attempt,...(coupon?{coupon}:{})})},false);
         if(r.status==="pending"){
           const target=new URL(r.checkout_url);
-          if(target.origin!=="https://buy.infinitepay.io"||target.username||target.password||target.hash
+          if(!["https://buy.infinitepay.io","https://checkout.infinitepay.io"].includes(target.origin)||target.username||target.password||target.hash
             ||target.pathname.length<2||!ONEOFF_REF.test(r.order_ref))throw Error();
           try{sessionStorage.setItem("rabbit_oneoff_order_"+user,r.order_ref);sessionStorage.setItem("rabbit_oneoff_attempt_for_"+r.order_ref,JSON.stringify({key:attemptKey,attempt}));sessionStorage.removeItem(COUPON_KEY);sessionStorage.removeItem(PACKAGE_KEY);}catch(_){}
           location.assign(target.href);

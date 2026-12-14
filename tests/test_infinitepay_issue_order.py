@@ -3,7 +3,7 @@ from datetime import datetime,timedelta,timezone
 from unittest import TestCase
 from unittest.mock import Mock
 
-from app.infinitepay_oneoff import API,stage_checkout
+from app.infinitepay_oneoff import API,stage_checkout,provider_checkout_url
 
 UID="00000000-0000-4000-8000-000000000001"
 OID="00000000-0000-4000-8000-000000000002"
@@ -28,6 +28,9 @@ class IssuanceTest(TestCase):
         if name.endswith("claim_issue"):
             if self.row["state"] != "reserved": return False
             self.row["state"]="issuing"
+        if name.endswith("claim_recovery"):
+            if self.row.get("checkout_recovery") != "authorized": return False
+            self.row["checkout_recovery"]="used"
         if name.endswith("bind_link"):
             self.row.update(state="pending",link_url=params["p_url"])
         return True
@@ -90,3 +93,34 @@ class IssuanceTest(TestCase):
         self.assertEqual(self.issue(),{"status":"verification_required"})
         self.assertEqual(self.issue(),{"status":"verification_required"})
         self.provider.assert_called_once()
+
+    def test_current_provider_response_is_saved_before_redirect(self):
+        current="https://checkout.infinitepay.io/fixture/order-1"
+        self.provider.return_value={"checkout_url":current}
+        self.assertEqual(self.issue()["checkout_url"],current)
+        self.assertEqual(self.row["link_url"],current)
+        self.assertEqual(self.issue()["checkout_url"],current)
+        self.provider.assert_called_once()
+        self.assertEqual(provider_checkout_url({"link":current,"slug":"not-the-url"}),current)
+        for result in (
+            {"checkout_url":"https://checkout.infinitepay.io.evil.example/fixture"},
+            {"checkout_url":"https:// checkout.infinitepay.io/fixture"},
+            {"checkout_url":"https://checkout.infinitepay.io:443/fixture"},
+            {"checkout_url":"https://checkout.infinitepay.io/fixture#token"},
+            {"checkout_url":current,"url":LINK},
+            {"checkout_url":current,"success":False},
+        ):
+            with self.subTest(result=result), self.assertRaises(ValueError):
+                provider_checkout_url(result)
+
+    def test_authorized_recovery_replays_original_request_once(self):
+        attempt="00000000-0000-4000-8000-00000000000a"
+        self.provider.return_value={}
+        self.assertEqual(self.issue(attempt=attempt),{"status":"verification_required"})
+        original=self.provider.call_args
+        self.row["checkout_recovery"]="authorized"
+        self.provider.return_value={"link":"https://checkout.infinitepay.io/fixture/order-1"}
+        self.assertEqual(self.issue(attempt=attempt,now=NOW+timedelta(minutes=10))["status"],"pending")
+        self.assertEqual(self.provider.call_args,original)
+        self.assertEqual(self.issue(attempt=attempt)["status"],"pending")
+        self.assertEqual(self.provider.call_count,2)

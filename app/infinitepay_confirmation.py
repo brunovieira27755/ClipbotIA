@@ -327,9 +327,40 @@ def read_only_merchant_probe():
         log.warning("infinitepay_merchant_probe response_unavailable")
 
 
+def recover_reviewed_checkout():
+    """Resume one operator-reviewed, unexposed checkout using its stored quote."""
+    if os.getenv("RABBIT_INFINITEPAY_ONEOFF_SALES") != "public":
+        return
+    from .seller_identity import public_disclosure_ready
+    if not public_disclosure_ready():
+        return
+    handle, key = new_merchant_credentials()
+    rows = service("/rest/v1/infinitepay_oneoff_orders", {
+        "select":"user_id,offer,terms_version,checkout_coupon,checkout_attempt",
+        "handle":"eq."+handle,"state":"eq.issuing","checkout_recovery":"eq.authorized",
+        "link_url":"is.null","order":"created_at.asc","limit":"1",
+    })
+    if not rows:
+        return
+    row = rows[0]
+    attempt = row["checkout_attempt"]
+    if not attempt:
+        return
+    def rpc(name, data):
+        return service("/rest/v1/rpc/"+name,payload=data,method="POST")
+    result = stage_checkout(user_id=row["user_id"],offer=row["offer"],
+        terms_version=row["terms_version"],merchant=handle,key=key,now=datetime.now(timezone.utc),
+        studio_ready=True,db_rpc=rpc,provider_post=create_link,coupon=row["checkout_coupon"],attempt=attempt)
+    logging.getLogger(__name__).info("infinitepay_checkout_review status=%s",result["status"])
+
+
 async def replay_loop():
     if os.getenv("RABBIT_INFINITEPAY_READ_ONLY_PROBE") == "1" and os.getenv("RABBIT_INFINITEPAY_ONEOFF_SALES") == "off":
         await run_in_threadpool(read_only_merchant_probe)
+    try:
+        await run_in_threadpool(recover_reviewed_checkout)
+    except Exception as exc:
+        logging.getLogger(__name__).warning("infinitepay_checkout_review_deferred %s", type(exc).__name__)
     while True:
         try:
             handled = await run_in_threadpool(replay_one_notice)

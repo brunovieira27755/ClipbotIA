@@ -262,3 +262,15 @@ test("existing credits do not hide repeat purchases or imply a new payment was c
  await confirmed.dom["oneoff-pay"].onclick();
  assert.notEqual(confirmed.purchases[0].attempt,page.purchases[0].attempt);
 });
+
+test("confirmed InfinitePay checkout URL redirects in the same tab",async()=>{
+ const ref="rabbit-infinite-oneoff-"+"b".repeat(32);
+ for(const [host,redirect] of [["checkout.infinitepay.io",true],["checkout.infinitepay.io.evil.example",false]]){
+  const link="https://"+host+"/fixture/order";
+  const s=store({rabbit_session:auth});
+  const page=await run("initDashboard",{saved:s,topup:{active:true,checkout:{status:"pending",checkout_url:link,order_ref:ref}}});
+  page.dom["oneoff-accepted"].checked=true;
+  await page.dom["oneoff-pay"].onclick();
+  assert.deepEqual(page.nav,redirect?[link]:[]);
+ }
+});
