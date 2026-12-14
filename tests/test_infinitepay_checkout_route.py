@@ -19,7 +19,7 @@ ENV = {
     "RABBIT_INFINITEPAY_TERMS_VERSION":"fixture-pf",
 }
 TERMS = {"version":"fixture-pf","credit_days":0,"terms_text":"Fixture isolado para testes.","post_expiry_text":"Retenção fictícia."}
-BODY = {"offer":"essencial","terms_version":"fixture-pf","accepted":True}
+BODY = {"offer":"essencial","terms_version":"fixture-pf","accepted":True,"attempt":"48905e40-f05d-4e0c-8a82-291b63138ef4"}
 
 
 class CheckoutRouteTest(TestCase):
@@ -60,11 +60,16 @@ class CheckoutRouteTest(TestCase):
         self.assertEqual(self.post(BODY|{"accepted":False}).status_code,422)
         self.assertEqual(self.post(BODY|{"amount_cents":1}).status_code,422)
         self.provider.assert_not_called()
+        for attempt in (None, "bad-uuid", "00000000-0000-0000-0000-000000000000"):
+            self.assertEqual(self.post(BODY|{"attempt":attempt}).status_code,422)
+        self.assertEqual(self.post({k:v for k,v in BODY.items() if k!="attempt"}).status_code,422)
         first=self.post()
         self.assertEqual(first.json()["checkout_url"],LINK)
         self.assertEqual(first.json()["order_ref"],REF)
         self.assertEqual(first.json(),self.post().json())
         self.provider.assert_called_once()
+        reserve=next(c for c in self.db.call_args_list if c.args[0].endswith("rabbit_repeat_topup_reserve"))
+        self.assertEqual(reserve.kwargs["payload"]["p_attempt"],BODY["attempt"])
         self.assertEqual(self.provider.call_args.args[1]["items"][0]["price"],10000)
         self.assertEqual(self.provider.call_args.args[1]["options"]["single_payment"],True)
 
@@ -98,3 +103,5 @@ class CheckoutRouteTest(TestCase):
         self.assertEqual(self.post().json(),{"status":"verification_required"})
         self.assertEqual(self.post().json(),{"status":"verification_required"})
         self.provider.assert_called_once()
+        reserve=next(c for c in self.db.call_args_list if c.args[0].endswith("rabbit_repeat_topup_reserve"))
+        self.assertEqual(reserve.kwargs["payload"]["p_attempt"],BODY["attempt"])

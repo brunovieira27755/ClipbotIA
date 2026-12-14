@@ -9,14 +9,14 @@ const keep="rabbit_subscription_return";
 const route="/dashboard";
 const store=(entries={})=>new Map(Object.entries(entries));
 async function run(fn,params={}){
- const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200,oneoffEnabled=false}=params;
- const calls=[],nav=[],replaced=[],purchaseLinks=[{hidden:true},{hidden:true}];
+ const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200,oneoffEnabled=false,topup=null}=params;
+ const calls=[],nav=[],replaced=[],purchases=[],purchaseLinks=[{hidden:true},{hidden:true}];
  const make=()=>({hidden:true,textContent:"",value:"",dataset:{},firstChild:{},classList:{toggle(){}},children:[],setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},reset(){},showModal(){this.open=true;},replaceChildren(...children){this.children=children},append(...children){this.children.push(...children)}});
- const dom={"studio-entry":make()};
+ const dom={"studio-entry":make(),"oneoff-package":Object.assign(make(),{value:"essencial"})};
  const get=id=>dom[id]??=Object.assign(make(),{hidden:id!=="dashboard-plan-link"});
  const ok=(data,status=200)=>({ok:status<300,status,json:async()=>data});
  const query={search,hash,pathname,origin:"https://rabbit.example",replace:x=>nav.push(x),assign:x=>nav.push(x)};
- const context={URL,URLSearchParams,location:query,
+ const context={URL,URLSearchParams,Option:function(label,value){this.value=value;},crypto:require("node:crypto").webcrypto,location:query,
   history:{replaceState:(_s,_t,url)=>replaced.push(url)},
   sessionStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},
   document:{getElementById:get,createElement:make,addEventListener(){},querySelectorAll(selector){return selector==="[data-oneoff-buy]"?purchaseLinks:[];}},
@@ -27,13 +27,17 @@ async function run(fn,params={}){
    if(p.startsWith(cfg.supabase_url+"/auth/v1/token?"))return ok({access_token:"new",refresh_token:"new-refresh"});
    if(p==="/api/payment-claims")return ok({claims:[]});
    if(p==="/api/projects")return ok({projects},projectsCode);
-   if(p==="/api/me")return ok({subscription_active:active,editing_engine_online:active},code);
+   if(p==="/api/me")return ok({subscription_active:active,editing_engine_online:active,
+      ...(topup?{id:"fixture-buyer",oneoff_active:topup.active,oneoff_offers:["essencial","creator"]}:{})},code);
+   if(topup&&p.endsWith("/oferta/essencial"))return ok({code:"essencial",amount_cents:10000,minutes:410,credit_days:0,version:"rabbit-avulso-pj-v1",terms_text:"teste",post_expiry_text:"teste"});
+   if(topup&&p.endsWith("/avulso/checkout")){purchases.push(JSON.parse(opts.body));return ok(topup.checkout);}
+   if(topup&&p.endsWith("/avulso/verify"))return ok({status:topup.verification||"pending"});
    throw Error("unexpected endpoint "+p);
   }
  };
  await runInNewContext(source+"\nRabbit."+fn+"();",context);
  await new Promise(setImmediate);
- return {dom,calls,nav,replaced,saved,purchaseLinks};
+ return {dom,calls,nav,replaced,saved,purchaseLinks,purchases};
 }
 test("fresh payment return opens the login prompt with an allowlisted tab-local intent",async()=>{
  const s=store();
@@ -231,4 +235,30 @@ test("landing has current copy and only presents buying links when enabled",asyn
   assert.ok(page.purchaseLinks.every(link=>link.hidden===!oneoffEnabled));
   assert.equal(page.dom["oneoff-launch-status"]?.hidden??true,oneoffEnabled);
  }
+});
+
+test("existing credits do not hide repeat purchases or imply a new payment was confirmed",async()=>{
+ const ref="rabbit-infinite-oneoff-"+"a".repeat(32);
+ const s=store({rabbit_session:auth});
+ const args={saved:s,topup:{active:true,checkout:{status:"pending",checkout_url:"https://buy.infinitepay.io/fixture/only",order_ref:ref}}};
+ const page=await run("initDashboard",args);
+ assert.equal(page.dom["oneoff-checkout"].hidden,false);
+ page.dom["oneoff-accepted"].checked=true;
+ await page.dom["oneoff-pay"].onclick();
+ assert.deepEqual(page.nav,["https://buy.infinitepay.io/fixture/only"]);
+ assert.match(page.purchases[0].attempt,/^[a-f0-9-]{36}$/);
+ const reload=await run("initDashboard",args);
+ reload.dom["oneoff-accepted"].checked=true;
+ await reload.dom["oneoff-pay"].onclick();
+ assert.equal(reload.purchases[0].attempt,page.purchases[0].attempt);
+ const search="?infinitepay_return=1&order_nsu="+ref+"&transaction_nsu=tx-1&slug=slug-1";
+ const uncertain=await run("initDashboard",{...args,search});
+ assert.match(uncertain.dom["oneoff-return-state"].textContent,/Não pague novamente/);
+ assert.equal(uncertain.dom["oneoff-checkout"],undefined);
+ const confirmed=await run("initDashboard",{...args,search,topup:{...args.topup,verification:"credited"}});
+ assert.match(confirmed.dom["oneoff-return-state"].textContent,/Pagamento confirmado/);
+ assert.equal(confirmed.dom["oneoff-checkout"].hidden,false);
+ confirmed.dom["oneoff-accepted"].checked=true;
+ await confirmed.dom["oneoff-pay"].onclick();
+ assert.notEqual(confirmed.purchases[0].attempt,page.purchases[0].attempt);
 });

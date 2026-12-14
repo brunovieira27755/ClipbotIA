@@ -156,9 +156,15 @@ async def issue_checkout(request: HTTPRequest, authorization: str | None = Heade
     codes = offers_for_user(user["id"])
     body = await notice_json(request)
     code = body.get("offer")
-    required = {"offer","terms_version","accepted"}
+    required = {"offer","terms_version","accepted","attempt"}
     if not required <= set(body) <= required | {"coupon"} or type(code) is not str or code not in codes or body.get("accepted") is not True:
         raise HTTPException(422, "Confira o pacote e aceite as condições da compra")
+    try:
+        attempt = uuid.UUID(body["attempt"]) if type(body["attempt"]) is str else None
+    except ValueError:
+        attempt = None
+    if not attempt or attempt.version != 4 or str(attempt) != body["attempt"]:
+        raise HTTPException(422, "Atualize a página para iniciar uma nova compra.")
     from .partners import normalize_coupon
     coupon = normalize_coupon(body["coupon"]) if "coupon" in body else None
     offer, handle, key = await run_in_threadpool(current_offer, user, code, coupon) if coupon == CABRAL_CODE else await run_in_threadpool(current_offer, user, code)
@@ -169,7 +175,7 @@ async def issue_checkout(request: HTTPRequest, authorization: str | None = Heade
     def issue():
         return stage_checkout(user_id=user["id"], offer=code, terms_version=offer["version"],
                               merchant=handle, key=key, now=datetime.now(timezone.utc),
-                              studio_ready=True, db_rpc=rpc, provider_post=create_link,
+                              studio_ready=True, db_rpc=rpc, provider_post=create_link, attempt=str(attempt),
                               **({"coupon":coupon} if coupon is not None else {}))
     ret = await run_in_threadpool(issue)
     return JSONResponse(ret, headers={"Cache-Control":"private, no-store"})

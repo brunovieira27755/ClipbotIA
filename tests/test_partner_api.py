@@ -61,7 +61,7 @@ class PartnerCheckoutTest(checkout.CheckoutRouteTest):
     def test_coupon_passes_to_atomic_reservation_not_provider_price(self):
         r=self.post(BODY|{"coupon":" abc20 "})
         self.assertEqual(r.status_code,200)
-        calls=[c.kwargs["payload"] for c in self.db.call_args_list if c.args[0].endswith("/rabbit_partner_reserve")]
+        calls=[c.kwargs["payload"] for c in self.db.call_args_list if c.args[0].endswith("/rabbit_repeat_topup_reserve")]
         self.assertEqual(calls[0]["p_coupon"],"ABC20")
         self.assertEqual(self.provider.call_args.args[1]["items"][0]["price"],10000)
         self.assertNotIn("coupon",self.provider.call_args.args[1])
@@ -75,4 +75,9 @@ class PartnerDatabaseTest(TestCase):
     @skipUnless(os.getenv("RABBIT_PGLITE_MODULE"), "Offline PostgreSQL engine is not installed")
     def test_atomic_attribution_and_private_reports(self):
         subprocess.run(["node", str(Path(__file__).with_name("rabbit_partner_coupons.mjs"))],
+                       check=True, timeout=60)
+
+    @skipUnless(os.getenv("RABBIT_PGLITE_MODULE"), "Offline PostgreSQL engine is not installed")
+    def test_repeat_topups_and_split_credit_lots(self):
+        subprocess.run(["node", str(Path(__file__).with_name("rabbit_repeat_topups.mjs"))],
                        check=True, timeout=60)

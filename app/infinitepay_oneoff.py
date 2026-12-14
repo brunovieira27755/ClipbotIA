@@ -110,7 +110,7 @@ def verify_once(quote, *, order_nsu, transaction_nsu, invoice_slug, key, provide
 
 
 def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
-                   studio_ready, db_rpc, provider_post, coupon=None):
+                   studio_ready, db_rpc, provider_post, coupon=None, attempt=None):
     """Server-only orchestration; not exposed as an HTTP route.
 
     Only call with an authenticated user and merchant binding from trusted
@@ -128,13 +128,15 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
     if now.utcoffset() is None:
         raise ValueError("Relógio do pedido inválido")
     reserve = {"p_user": user_id, "p_offer": offer, "p_handle": merchant, "p_terms_version": terms_version}
-    if coupon is not None:
+    if attempt is not None:
+        row = db_rpc("rabbit_repeat_topup_reserve", reserve | {"p_coupon":coupon,"p_attempt":attempt})
+    elif coupon is not None:
         row = db_rpc("rabbit_partner_reserve", reserve | {"p_coupon": coupon})
     else:
         row = db_rpc("infinitepay_oneoff_reserve", reserve)
     if not isinstance(row,dict):
         raise ValueError("Resposta da reserva inválida")
-    for flag in ("conflict","sold_out","capacity_held","terms_unavailable","coupon_invalid","coupon_conflict"):
+    for flag in ("conflict","sold_out","capacity_held","terms_unavailable","coupon_invalid","coupon_conflict","attempt_conflict","active_purchase"):
         if row.get(flag) is True:
             return {"status": flag}
     amount,mins,_ = offer_values(offer, terms_version)
@@ -149,6 +151,8 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
     state = row["state"]
     if state == "settled":
         return {"status":"settled"}
+    if state == "expired_unissued":
+        return {"status":"expired"}
     if state == "issuing":
         return {"status":"verification_required"}
     if quote.valid_until <= now:

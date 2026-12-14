@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {randomUUID} from "node:crypto";
+import {pathToFileURL} from "node:url";
+const {PGlite}=await import(pathToFileURL(process.env.RABBIT_PGLITE_MODULE));
+const read=name=>readFile(new URL("../sql/"+name,import.meta.url),"utf8");
+const user="10000000-0000-4000-8000-000000000000";
+const project="20000000-0000-4000-8000-000000000000";
+const job="30000000-0000-4000-8000-000000000000";
+const key=user+"/"+project+"/source.mp4/part-0";
+const db=new PGlite();
+try {
+ await db.exec(`
+ create role anon; create role authenticated; create role service_role;
+ create schema auth; create schema storage;
+ create function auth.role() returns text language sql as $$select current_setting('req.role',true)$$;
+ create function auth.uid() returns uuid language sql as $$select current_setting('req.uid')::uuid$$;
+ create table public.projects(id uuid,user_id uuid,status text,source_size_bytes integer,lower_size_bytes integer,lower_media_ext text,music_bytes integer,updated_at timestamptz);
+ create table public.subscriptions(user_id uuid,status text,period_end timestamptz,plan_code text);
+ create table public.credit_wallets(user_id uuid,available_minutes numeric,updated_at timestamptz);
+ create table public.credit_ledger(user_id uuid,delta_minutes numeric,reason text);
+ create table public.edit_jobs(id uuid,user_id uuid,status text,reserved_minutes numeric default 0,unlimited_minutes boolean default false,started_at timestamptz,progress integer,project_id uuid,requested_clips int default 1,finished_at timestamptz);
+ create table public.studio_edit_plans(job_id uuid, user_id uuid, approved jsonb);
+ create table public.video_outputs(project_id uuid,user_id uuid,job_id uuid,storage_path text,duration_seconds numeric,editorial_report jsonb);
+ create table storage.objects(bucket_id text,name text);
+ grant usage on schema auth,storage to authenticated;
+ grant select on public.projects, public.subscriptions to authenticated;
+ grant insert on storage.objects to authenticated;
+ alter table storage.objects enable row level security;
+ select set_config('req.role','service_role',false),set_config('req.uid','${user}',false);
+ insert into public.projects values ('${project}','${user}','draft',50500000,null,null,null,now());
+ insert into public.edit_jobs(id,user_id,status,project_id) values('${job}','${user}','claimed','${project}');
+ insert into public.studio_edit_plans values('${job}','${user}','[{}]');
+ `);
+ await db.exec(await read("infinitepay_oneoff_campaign.sql"));
+ await db.exec("insert into public.infinitepay_oneoff_terms values ('fixture-no-expiry',0,'Condições fictícias da oferta V1.','Política fictícia de download V1.')");
+ const sql=await read("pro_minutes_and_large_uploads.sql");
+ const review=await read("clipbot_plan_review.sql");
+ await db.exec(sql.match(/create policy upload_declared_project_parts[\s\S]*?\n\);/i)[0]);
+ await db.exec(sql.match(/CREATE OR REPLACE FUNCTION public.reserve_job_minutes[\s\S]*?\$function\$;/)[0]);
+ await db.exec(await read("infinitepay_oneoff_studio_ledger.sql"));
+ await db.exec(await read("infinitepay_oneoff_studio_enable.sql"));
+
+ const rpc=async(name,...args)=>(await db.query("select public."+name+"("+args.map((_,i)=>"$"+(i+1)).join(",")+") as r",args)).rows[0].r;
+ const uuid=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+ const other=uuid(99);
+ await db.exec("create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);");
+ await db.exec(await read("rabbit_partner_coupons.sql"));
+ await db.exec("insert into public.infinitepay_oneoff_terms values ('rabbit-avulso-pf-v1',0,'Condições fictícias da oferta de minutos.','Política fictícia de download.')");
+ for(const name of ["rabbit_cabral30.sql","rabbit_cabral30_bonus.sql","rabbit_infinitepay_pj.sql"])await db.exec(await read(name));
+ const pf=await rpc("rabbit_partner_reserve",user,"essencial","rabbit-pf-fixture","rabbit-avulso-pf-v2-cabral30","CABRAL30");
+ assert.equal(await rpc("infinitepay_oneoff_claim_issue",pf.id,user),true);
+ await db.query("update public.infinitepay_oneoff_orders set created_at=now()-interval '50 minutes',valid_until=now()-interval '10 minutes' where id=$1",[pf.id]);
+ await db.exec(await read("rabbit_repeat_topups.sql"));
+ await db.exec("insert into public.infinitepay_studio_rollout values (true,true)");
+ await db.query("insert into auth.users values ($1,'partner@example.invalid',now())",[other]);
+ assert.deepEqual(await rpc("rabbit_partner_manage","CABRAL30","partner@example.invalid",null),{result:"saved"});
+ const reserve=(attempt,coupon=null,sku="essencial",who=user,handle="rabbit-pj-fixture")=>
+   rpc("rabbit_repeat_topup_reserve",who,sku,handle,"rabbit-avulso-pj-v1"+(coupon==="CABRAL30"?"-cabral30-bonus":""),coupon,attempt);
+ async function pay(o,i,who=user){
+  assert.equal(await rpc("infinitepay_oneoff_claim_issue",o.id,who),true);
+  assert.equal(await rpc("infinitepay_oneoff_claim_issue",o.id,who),false);
+  assert.equal(await rpc("infinitepay_oneoff_bind_link",o.id,who,"https://buy.infinitepay.io/fixture/topup-"+i),true);
+  assert.deepEqual(await rpc("infinitepay_oneoff_settle",o.order_ref,o.handle,"tx-"+i,"sl-"+i,1),{ignored:true});
+  assert.deepEqual(await rpc("infinitepay_oneoff_settle",o.order_ref,o.handle,"tx-"+i,"sl-"+i,o.amount_cents),{granted:true,minutes:o.minutes});
+  assert.deepEqual(await rpc("infinitepay_oneoff_settle",o.order_ref,o.handle,"tx-"+i,"sl-"+i,o.amount_cents),{duplicate:true});
+ }
+ const a=randomUUID(), b=randomUUID();
+ const o=await reserve(a,"CABRAL30");
+ assert.deepEqual([o.amount_cents,o.minutes,o.slot],[10000,533,null]);
+ assert.equal((await reserve(a,"CABRAL30")).id,o.id);
+ assert.deepEqual(await reserve(a),{attempt_conflict:true});
+ assert.deepEqual(await reserve(b),{active_purchase:true});
+ assert.deepEqual(await reserve(randomUUID(),"CABRAL30","essencial",other),{coupon_invalid:true});
+ await pay(o,0);
+ assert.equal((await reserve(a,"CABRAL30")).state,"settled");
+ const topups=[o];
+ for(let i=1;i<=22;i++){
+   const coupon=i%2?"CABRAL30":null,sku=i%2?"creator":"essencial";
+   const x=await reserve(i===1?b:randomUUID(),coupon,sku);
+   assert.deepEqual([x.amount_cents,x.minutes],i%2?[15000,1060]:[10000,410]);
+   await pay(x,i);topups.push(x);
+ }
+ const old=(await db.query("select state,link_url,amount_cents from public.infinitepay_oneoff_orders where id=$1",[pf.id])).rows[0];
+ assert.deepEqual(old,{state:"issuing",link_url:null,amount_cents:7000});
+ const totals=await rpc("infinitepay_studio_balance",user);
+ assert.equal(totals.minutes,topups.reduce((s,x)=>s+x.minutes,0));
+ assert.equal(totals.expires_at,null);
+ const report=await rpc("rabbit_partner_report",other,false);
+ assert.deepEqual([report.coupons[0].buyers,report.coupons[0].paid],[1,12]);
+ await db.query("update public.infinitepay_oneoff_credit_lots set remaining_minutes=0 where order_id<>all($1::uuid[])",[[topups[0].id,topups[1].id]]);
+ await db.query("update public.infinitepay_oneoff_credit_lots set remaining_minutes=40 where order_id=any($1::uuid[])",[[topups[0].id,topups[1].id]]);
+ assert.equal((await rpc("infinitepay_studio_balance",user)).minutes,80);
+ const reserveJob=async()=>rpc("reserve_studio_job_funding",job,50);
+ assert.equal((await reserveJob()).status,"reserved");
+ assert.equal((await reserveJob()).replayed,true);
+ assert.equal((await rpc("infinitepay_studio_balance",user)).minutes,30);
+ assert.equal((await db.query("select count(*)::integer as n from public.infinitepay_topup_debit_parts")).rows[0].n,2);
+ await db.query("update public.infinitepay_oneoff_credit_lots set suspended_at=now() where order_id=$1",[topups[1].id]);
+ await db.query("update public.edit_jobs set status='claimed' where id=$1",[job]);
+ await assert.rejects(rpc("studio_resume_plan",job),/funding is not active/);
+ await db.query("update public.edit_jobs set status='failed' where id=$1",[job]);
+ await db.query("update public.edit_jobs set status='cancelled' where id=$1",[job]);
+ assert.equal((await rpc("infinitepay_studio_balance",user)).minutes,40);
+ const rows=(await db.query("select remaining_minutes from public.infinitepay_oneoff_credit_lots where order_id=any($1::uuid[])",[[topups[0].id,topups[1].id]])).rows;
+ assert.deepEqual(rows.map(x=>Number(x.remaining_minutes)),[40,40]);
+ for(const role of ["anon","authenticated"]){
+  await db.exec("set role "+role);
+  await assert.rejects(reserve(randomUUID()),/permission denied/);
+  await assert.rejects(db.query("select * from public.infinitepay_topup_debit_parts"),/permission denied/);
+  await db.exec("reset role");
+ }
+ console.log("Verified 23 paid top-ups, replay safety, attribution and split-lot spend/rollback.");
+} finally {await db.close();}
