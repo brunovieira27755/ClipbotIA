@@ -71,3 +71,19 @@ class InfiniteOneOffTests(TestCase):
             self.assertIsNone(check(normal))
             self.assertEqual(check(discounted)["minutes"],minutes)
         self.assertEqual(self.confirm(Mock(return_value=self.paid))["minutes"],820)
+
+    def test_merchant_probe_can_read_only_nonexistent_payments(self):
+        from unittest.mock import MagicMock, patch
+        from app import infinitepay_confirmation as routes
+        import json
+        opener = MagicMock()
+        response = opener.open.return_value.__enter__.return_value
+        response.read.return_value = b'{"success":false,"paid":false,"extra":"never log this"}'
+        response.status = 200
+        with patch.object(routes,"new_merchant_credentials",return_value=("merchant-fixture",self.key)), patch.object(routes,"build_opener",return_value=opener), self.assertLogs(routes.__name__,level="WARNING") as logs:
+            routes.read_only_merchant_probe()
+        req=opener.open.call_args.args[0]
+        self.assertEqual(req.full_url,routes.API+"/payment_check")
+        self.assertEqual(req.get_method(),"POST")
+        self.assertEqual(json.loads(req.data)["order_nsu"],"rabbit-read-only-probe")
+        self.assertEqual(logs.output,["WARNING:app.infinitepay_confirmation:infinitepay_merchant_probe http=200 negative=True"])

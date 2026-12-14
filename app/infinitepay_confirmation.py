@@ -292,7 +292,34 @@ def reconcile_leased_notice(notice):
         logging.getLogger(__name__).warning("infinitepay_notice_stale_lease")
 
 
+def read_only_merchant_probe():
+    """Observe the payment-check transport with a deliberately nonexistent payment.
+
+    This does not generate a link, use a buyer order, or invoke settlement.
+    A negative response is expected and cannot confirm contactless sales or capture.
+    """
+    log = logging.getLogger(__name__)
+    try:
+        merchant, key = new_merchant_credentials()
+        probe = {"handle": merchant, "order_nsu": "rabbit-read-only-probe",
+                 "transaction_nsu": str(uuid.uuid4()), "slug": uuid.uuid4().hex}
+        req = Request(API+"/payment_check", method="POST", data=json.dumps(probe).encode(),
+                      headers={**provider_headers(key),"Content-Type":"application/json","Accept":"application/json"})
+        with build_opener(NoRedirect()).open(req, timeout=5) as response:
+            payload = json.loads(response.read(16_385))
+            expected = isinstance(payload,dict) and (payload.get("paid") is False or payload.get("success") is False)
+            log.warning("infinitepay_merchant_probe http=%d negative=%s", response.status, expected)
+    except HTTPError as exc:
+        log.warning("infinitepay_merchant_probe http=%d", exc.code)
+    except HTTPException:
+        log.warning("infinitepay_merchant_probe configuration_unavailable")
+    except Exception:
+        log.warning("infinitepay_merchant_probe response_unavailable")
+
+
 async def replay_loop():
+    if os.getenv("RABBIT_INFINITEPAY_READ_ONLY_PROBE") == "1" and os.getenv("RABBIT_INFINITEPAY_ONEOFF_SALES") == "off":
+        await run_in_threadpool(read_only_merchant_probe)
     while True:
         try:
             handled = await run_in_threadpool(replay_one_notice)
