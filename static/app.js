@@ -557,9 +557,10 @@ const Rabbit = (() => {
         const info=await request(ONEOFF_PATH+"/oferta/"+code+(promo?"?coupon=CABRAL30":""),{cache:"no-store"});
         if(stamp!==epoch)return;
         if(info.code!==code||info.credit_days!==0||!Number.isSafeInteger(info.amount_cents)
-            ||!Number.isSafeInteger(info.minutes)||typeof info.version!=="string")throw Error();
+            ||!Number.isSafeInteger(info.minutes)||typeof info.version!=="string"
+            ||promo!==info.version.endsWith("-cabral30-bonus"))throw Error();
         const money=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(info.amount_cents/100);
-        el("oneoff-price").textContent=money+" · "+info.minutes.toLocaleString("pt-BR")+" minutos"+(promo?" · CABRAL30: 30% de desconto":"");
+        el("oneoff-price").textContent=money+" · "+info.minutes.toLocaleString("pt-BR")+" minutos"+(promo?" · CABRAL30: +30% de minutos":"");
         el("oneoff-terms").textContent=info.terms_text;
         el("oneoff-storage").textContent=info.post_expiry_text;
         data=info;terms.hidden=false;feedback.textContent="";
@@ -579,7 +580,7 @@ const Rabbit = (() => {
       if(issuing||!accepted.checked||!data)return;
       const raw=couponInput?.value?.trim()||"", coupon=normalizeCoupon(raw);
       if(raw&&!coupon){feedback.textContent="Confira o formato do cupom.";couponInput.focus();return;}
-      if((coupon==="CABRAL30")!==data.version.endsWith("-cabral30")){display();return;}
+      if((coupon==="CABRAL30")!==data.version.endsWith("-cabral30-bonus")){display();return;}
       issuing=true;select.disabled=true;accepted.disabled=true;button.disabled=true;
       if(couponInput)couponInput.disabled=true;
       feedback.textContent="Preparando o seu pedido…";

@@ -85,8 +85,20 @@ try{
  assert.deepEqual(await settle(d,23,10500),{granted:true,minutes:815});
  assert.equal((await report(2)).coupons.find(x=>x.code==="CABRAL30").gross_cents,10500);
  await db.exec("reset role");
+ await db.exec(await sql("rabbit_cabral30_bonus"));
+ await db.exec("set role service_role");
+ const bonus=(u,sku)=>rpc("rabbit_partner_reserve",uuid(u),sku,"rabbit-pf-fixture",promo+"-bonus","CABRAL30");
+ const be=await bonus(25,"essencial"), bc=await bonus(26,"creator");
+ assert.deepEqual([be.amount_cents,be.minutes,bc.amount_cents,bc.minutes],[10000,533,15000,1060]);
+ assert.ok((await bonus(22,"essencial")).coupon_conflict||(await bonus(22,"essencial")).conflict);
+ await bind(be,25);await bind(bc,26);
+ assert.deepEqual(await settle(be,25,7000),{ignored:true});
+ assert.deepEqual(await settle(be,25,10000),{granted:true,minutes:533});
+ assert.deepEqual(await settle(bc,26,15000),{granted:true,minutes:1060});
+ assert.deepEqual(await settle(discounted,22,7000),{duplicate:true});
+ await db.exec("reset role");
  const lots=await db.query("select starting_minutes, expires_at from public.infinitepay_oneoff_credit_lots order by starting_minutes");
- assert.deepEqual(lots.rows.map(x=>x.starting_minutes),[410,815,820,1630]);
+ assert.deepEqual(lots.rows.map(x=>x.starting_minutes),[410,533,815,820,1060,1630]);
  assert.ok(lots.rows.every(x=>x.expires_at===null));
  console.log("PASS: two private panels, immutable attribution, paused retries, distinct paid buyers, no buyer data, duplicate proof and unchanged prices/credits");
 }finally{await db.close();}

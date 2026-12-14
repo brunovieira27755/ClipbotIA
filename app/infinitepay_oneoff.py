@@ -8,16 +8,20 @@ from urllib.parse import urlsplit
 
 OFFERS = {"essencial": (10_000,820,"Essencial"), "creator": (15_000,1630,"Creator")}
 CURRENT_TERMS = "rabbit-avulso-pf-v2"
-CABRAL_TERMS = CURRENT_TERMS + "-cabral30"
+LEGACY_CABRAL_TERMS = CURRENT_TERMS + "-cabral30"
+CABRAL_TERMS = CURRENT_TERMS + "-cabral30-bonus"
 CABRAL_CODE = "CABRAL30"
 
 
 def offer_values(offer, terms_version):
     amount, minutes, name = OFFERS[offer]
-    if terms_version in (CURRENT_TERMS, CABRAL_TERMS):
+    if terms_version in (CURRENT_TERMS, LEGACY_CABRAL_TERMS, CABRAL_TERMS):
         minutes //= 2
-        if terms_version == CABRAL_TERMS:
+        if terms_version == LEGACY_CABRAL_TERMS:
             amount = amount * 70 // 100
+        elif terms_version == CABRAL_TERMS:
+            # Half up: Creator gains 244.5 min, rounded to 245 for the buyer.
+            minutes = (minutes * 13 + 5) // 10
     return amount, minutes, name
 
 
