@@ -22,6 +22,19 @@ class PartnerAPITest(TestCase):
             {"id":UID,"email_confirmed_at":"2026-01-01T00:00:00Z","role":"authenticated","is_anonymous":False},"token")))
         self.rpc=self.enterContext(patch("app.partners.rpc",return_value={"coupons":[],"purchases":[]}))
 
+    def test_customer_pages_do_not_link_to_the_private_partner_area(self):
+        for path in ("/", "/dashboard", "/studio"):
+            with self.subTest(path=path):
+                r=self.client.get(path)
+                self.assertEqual(r.status_code,200)
+                self.assertNotIn('href="/parceiros',r.text)
+                self.assertNotIn("Área do influenciador",r.text)
+        dashboard=self.client.get("/dashboard").text
+        self.assertIn('id="oneoff-coupon"',dashboard)
+        self.assertIn('id="oneoff-pay"',dashboard)
+        self.assertIn('href="/parceiros?admin=1"',self.client.get("/admin").text)
+        self.rpc.assert_not_called()
+
     def test_public_page_serves_no_buyer_data(self):
         r=self.client.get("/parceiros")
         self.assertEqual(r.status_code,200)
