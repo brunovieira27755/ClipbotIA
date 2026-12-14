@@ -33,8 +33,10 @@ class LaunchReadinessTests(unittest.TestCase):
         with patch.object(main, "me", return_value={"subscription_active": True, "editing_engine_online": True}):
             self.assertTrue(self.web.get("/api/editor/access").json()["editing_engine_online"])
 
-    def test_preview_discloses_cap_and_does_not_name_old_checkout(self):
+    def test_landing_discloses_cap_and_keeps_offline_message_hidden_until_checked(self):
         response = self.web.get("/")
         self.assertIn("200 MB por arquivo", response.text)
-        self.assertIn("Vendas fechadas", response.text)
+        self.assertIn('id="oneoff-launch-status" role="status" hidden', response.text)
+        self.assertIn("Compras indisponíveis no momento.", response.text)
+        self.assertNotIn("Pré-lançamento", response.text)
         self.assertNotIn("InfinitePay", response.text)
