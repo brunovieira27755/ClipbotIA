@@ -1,7 +1,9 @@
 """Server-side adapter for Rabbit’s one-off campaign."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import logging
 import re
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 OFFERS = {"essencial": (10_000,820,"Essencial"), "creator": (15_000,1630,"Creator")}
@@ -152,13 +154,19 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
     args = {"p_order": order_id, "p_user": user_id}
     if db_rpc("infinitepay_oneoff_claim_issue",args) is not True:
         return {"status":"verification_required"}
+    phase = "provider_response"
     try:
         result = provider_post(API+"/links",request_payload(quote),headers)
+        phase = "checkout_url"
         link = validate_link_url(result["url"])
+        phase = "persist_link"
         if db_rpc("infinitepay_oneoff_bind_link",args|{"p_url":link}) is not True:
+            logging.getLogger(__name__).warning("infinitepay_avulso_issue phase=persist_link status=unbound")
             return {"status":"verification_required"}
-    except Exception:
-        # DB has entered issuing. Never offer a retry or return an unbound link.
-        # A separate authenticated operator must reconcile the attempt.
+    except Exception as err:
+        # The outcome stays uncertain. Log an enum and numeric HTTP status only.
+        # Do not log upstream bodies, URLs, exception text, keys or account data.
+        status = err.code if isinstance(err, HTTPError) and type(err.code) is int else 0
+        logging.getLogger(__name__).warning("infinitepay_avulso_issue phase=%s http=%d", phase, status)
         return {"status":"verification_required"}
     return {"status":"pending","checkout_url":link,"valid_until":quote.valid_until.isoformat(),"order_ref":quote.order_ref}
