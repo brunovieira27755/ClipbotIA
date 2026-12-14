@@ -33,7 +33,8 @@ def offer_values(offer, terms_version):
 HANDLE = re.compile(r"[a-z0-9][a-z0-9-]{2,63}")
 REFERENCE = re.compile(r"rabbit-infinite-oneoff-[0-9a-f]{32}")
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{3,160}")
-CHECKOUT_HOST = "buy.infinitepay.io"
+CHECKOUT_HOSTS = frozenset({"buy.infinitepay.io", "checkout.infinitepay.io"})
+LINK_FIELDS = ("url", "checkout_url", "link")
 API = "https://api.checkout.infinitepay.io"
 DASHBOARD = "https://app.rabbitdesign.com.br/dashboard"
 NOTIFY = "https://app.rabbitdesign.com.br/api/checkout/infinitepay/avulso/webhook"
@@ -79,10 +80,19 @@ def validate_link_url(value):
     if not isinstance(value,str) or not value or len(value)>1000 or any(c.isspace() for c in value):
         raise ValueError("Link de checkout inválido")
     url = urlsplit(value)
-    if (url.scheme!="https" or url.netloc!=CHECKOUT_HOST or not url.path.startswith("/")
+    if (url.scheme!="https" or url.netloc not in CHECKOUT_HOSTS or not url.path.startswith("/")
             or len(url.path)<=1 or url.fragment or "\\" in value):
         raise ValueError("Link de checkout inválido")
     return value
+
+
+def provider_checkout_url(result):
+    if not isinstance(result, dict) or result.get("success") is False:
+        raise ValueError("Resposta de checkout inválida")
+    links = [validate_link_url(result[field]) for field in LINK_FIELDS if result.get(field) is not None]
+    if not links or any(link != links[0] for link in links[1:]):
+        raise ValueError("Resposta de checkout sem uma URL inequívoca")
+    return links[0]
 
 
 def verify_once(quote, *, order_nsu, transaction_nsu, invoice_slug, key, provider_post):
@@ -153,25 +163,30 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
         return {"status":"settled"}
     if state == "expired_unissued":
         return {"status":"expired"}
-    if state == "issuing":
+    recoverable = (state == "issuing" and attempt is not None and
+                   row.get("checkout_recovery") == "authorized" and row.get("link_url") is None)
+    if state == "issuing" and not recoverable:
         return {"status":"verification_required"}
     if quote.valid_until <= now:
-        return {"status":"verification_required" if state=="pending" else "expired"}
+        return {"status":"verification_required" if state in ("pending", "issuing") else "expired"}
     if state == "pending":
         return {"status":"pending","checkout_url":validate_link_url(row.get("link_url")),
                 "valid_until":quote.valid_until.isoformat(),"order_ref":quote.order_ref}
-    if state != "reserved":
+    if state != "reserved" and not recoverable:
         raise ValueError("Estado do pedido inválido")
     if quote.valid_until <= now + timedelta(minutes=5):
-        return {"status":"expired"}
+        return {"status":"verification_required" if recoverable else "expired"}
     args = {"p_order": order_id, "p_user": user_id}
-    if db_rpc("infinitepay_oneoff_claim_issue",args) is not True:
+    # Recovery is operator-authorized only for a known 2xx response rejected
+    # before a link was bound. Use the exact original quote, once under lock.
+    claim = "rabbit_checkout_claim_recovery" if recoverable else "infinitepay_oneoff_claim_issue"
+    if db_rpc(claim,args) is not True:
         return {"status":"verification_required"}
     phase = "provider_response"
     try:
         result = provider_post(API+"/links",request_payload(quote),headers)
         phase = "checkout_url"
-        link = validate_link_url(result["url"])
+        link = provider_checkout_url(result)
         phase = "persist_link"
         if db_rpc("infinitepay_oneoff_bind_link",args|{"p_url":link}) is not True:
             logging.getLogger(__name__).warning("infinitepay_avulso_issue phase=persist_link status=unbound")

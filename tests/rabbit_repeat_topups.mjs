@@ -52,6 +52,7 @@ try {
  assert.equal(await rpc("infinitepay_oneoff_claim_issue",pf.id,user),true);
  await db.query("update public.infinitepay_oneoff_orders set created_at=now()-interval '50 minutes',valid_until=now()-interval '10 minutes' where id=$1",[pf.id]);
  await db.exec(await read("rabbit_repeat_topups.sql"));
+ await db.exec(await read("rabbit_checkout_redirect.sql"));
  await db.exec("insert into public.infinitepay_studio_rollout values (true,true)");
  await db.query("insert into auth.users values ($1,'partner@example.invalid',now())",[other]);
  assert.deepEqual(await rpc("rabbit_partner_manage","CABRAL30","partner@example.invalid",null),{result:"saved"});
@@ -72,6 +73,17 @@ try {
  assert.deepEqual(await reserve(a),{attempt_conflict:true});
  assert.deepEqual(await reserve(b),{active_purchase:true});
  assert.deepEqual(await reserve(randomUUID(),"CABRAL30","essencial",other),{coupon_invalid:true});
+ const recoveryUser=uuid(98);
+ const recovered=await reserve(randomUUID(),null,"creator",recoveryUser);
+ assert.equal(await rpc("infinitepay_oneoff_claim_issue",recovered.id,recoveryUser),true);
+ assert.equal(await rpc("rabbit_checkout_claim_recovery",recovered.id,recoveryUser),false);
+ await db.query("update public.infinitepay_oneoff_orders set checkout_recovery='authorized' where id=$1",[recovered.id]);
+ assert.equal(await rpc("rabbit_checkout_claim_recovery",recovered.id,user),false);
+ assert.equal(await rpc("rabbit_checkout_claim_recovery",recovered.id,recoveryUser),true);
+ assert.equal(await rpc("rabbit_checkout_claim_recovery",recovered.id,recoveryUser),false);
+ await assert.rejects(rpc("infinitepay_oneoff_bind_link",recovered.id,recoveryUser,"https://checkout.infinitepay.io.evil.example/fixture"),/invalid checkout/);
+ assert.equal(await rpc("infinitepay_oneoff_bind_link",recovered.id,recoveryUser,"https://checkout.infinitepay.io/fixture/reviewed"),true);
+
  await pay(o,0);
  assert.equal((await reserve(a,"CABRAL30")).state,"settled");
  const topups=[o];
