@@ -9,8 +9,8 @@ const keep="rabbit_subscription_return";
 const route="/dashboard";
 const store=(entries={})=>new Map(Object.entries(entries));
 async function run(fn,params={}){
- const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200}=params;
- const calls=[],nav=[],replaced=[];
+ const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200,oneoffEnabled=false}=params;
+ const calls=[],nav=[],replaced=[],purchaseLinks=[{hidden:true},{hidden:true}];
  const make=()=>({hidden:true,textContent:"",value:"",dataset:{},firstChild:{},classList:{toggle(){}},children:[],setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},reset(){},showModal(){this.open=true;},replaceChildren(...children){this.children=children},append(...children){this.children.push(...children)}});
  const dom={"studio-entry":make()};
  const get=id=>dom[id]??=Object.assign(make(),{hidden:id!=="dashboard-plan-link"});
@@ -19,10 +19,10 @@ async function run(fn,params={}){
  const context={URL,URLSearchParams,location:query,
   history:{replaceState:(_s,_t,url)=>replaced.push(url)},
   sessionStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},
-  document:{getElementById:get,createElement:make,addEventListener(){}},
+  document:{getElementById:get,createElement:make,addEventListener(){},querySelectorAll(selector){return selector==="[data-oneoff-buy]"?purchaseLinks:[];}},
   fetch:async(p,opts)=>{
    calls.push([p,opts?.method||"GET"]);
-   if(p==="/api/config")return ok({...cfg,billing_mode:mode});
+   if(p==="/api/config")return ok({...cfg,billing_mode:mode,oneoff_sales_enabled:oneoffEnabled});
    if(p==="/api/plans"||p==="/api/projects/upload-limits")return ok({});
    if(p.startsWith(cfg.supabase_url+"/auth/v1/token?"))return ok({access_token:"new",refresh_token:"new-refresh"});
    if(p==="/api/payment-claims")return ok({claims:[]});
@@ -33,7 +33,7 @@ async function run(fn,params={}){
  };
  await runInNewContext(source+"\nRabbit."+fn+"();",context);
  await new Promise(setImmediate);
- return {dom,calls,nav,replaced,saved};
+ return {dom,calls,nav,replaced,saved,purchaseLinks};
 }
 test("fresh payment return opens the login prompt with an allowlisted tab-local intent",async()=>{
  const s=store();
@@ -216,5 +216,19 @@ test("each price card sends its own package through login; only known packages a
   const s=store();
   await run("initDashboard",{saved:s,search,hash:"#oneoff-checkout"});
   assert.equal(s.has("rabbit_oneoff_package"),false);
+ }
+});
+
+test("landing has current copy and only presents buying links when enabled",async()=>{
+ const html=readFileSync("static/index.html","utf8");
+ assert.doesNotMatch(html,/pré-lançamento|em desenvolvimento|quando as vendas abrirem|Pro ilimitado/i);
+ assert.match(html,/Exemplo ilustrativo/);
+ assert.match(html,/R\$ 100/);
+ assert.match(html,/R\$ 150/);
+ assert.equal((html.match(/data-oneoff-buy[^>]* hidden/g)||[]).length,2);
+ for(const oneoffEnabled of [false,true]){
+  const page=await run("initLanding",{pathname:"/",oneoffEnabled});
+  assert.ok(page.purchaseLinks.every(link=>link.hidden===!oneoffEnabled));
+  assert.equal(page.dom["oneoff-launch-status"]?.hidden??true,oneoffEnabled);
  }
 });

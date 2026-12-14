@@ -455,12 +455,11 @@ const Rabbit = (() => {
     if(config?.oneoff_sales_enabled===true){
       for(const link of document.querySelectorAll?.("[data-oneoff-buy]")||[])link.hidden=false;
       if(el("oneoff-launch-actions"))el("oneoff-launch-actions").hidden=false;
-      if(el("oneoff-launch-description"))el("oneoff-launch-description").textContent="Pagamento único, sem renovação. Oferta para os primeiros 20 clientes, somando os dois pacotes.";
-      if(el("oneoff-launch-badge"))el("oneoff-launch-badge").textContent="Lançamento";
-      if(el("oneoff-launch-status"))el("oneoff-launch-status").textContent="Compras avulsas abertas.";
+    }else if(el("oneoff-launch-status")){
+      el("oneoff-launch-status").hidden=false;
     }
     const uploadNote=el("upload-note");
-    if(uploadNote)uploadNote.textContent="Prévia do editor com vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
+    if(uploadNote)uploadNote.textContent="O Estúdio aceita vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
     if(publicLimitsVerified) initLocalFileCheck(uploadLimits);
     const focusedPlan=document.activeElement?.dataset?.planCode;
     renderPlans(plans);

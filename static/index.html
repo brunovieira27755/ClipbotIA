@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/landing.css?v=20261214pricing">
   <script src="/static/landing-rabbit.js?v=1" defer></script>
-  <script src="/static/app.js?v=20261214bonus" defer></script>
+  <script src="/static/app.js?v=20261214landing" defer></script>
 </head>
 <body data-page="home">
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
@@ -27,17 +27,16 @@
   <main id="conteudo" tabindex="-1">
     <section class="wrap landing-hero" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="preview-badge">Em desenvolvimento</p>
         <h1 id="hero-title">Transforme vídeos longos em cortes <em>para suas redes.</em></h1>
         <p>Um podcast de 2 horas pode render até 10 cortes. Envie o episódio, revise os trechos e exporte vídeos verticais com legendas.</p>
         <div class="landing-actions">
           <button class="btn primary" type="button" id="hero-login" aria-haspopup="dialog">Criar conta <svg class="landing-cta-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 12.5 12 4m-5 0h5v5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <a href="#como-funciona"><span aria-hidden="true">▷</span> Ver como vai funcionar</a>
+          <a href="#como-funciona"><span aria-hidden="true">▷</span> Ver como funciona</a>
         </div>
       </div>
 
       <figure class="studio-preview">
-        <figcaption class="preview-badge">Prévia conceitual <span class="window-indicators" aria-hidden="true"><i></i><i></i><i></i></span></figcaption>
+        <figcaption class="preview-badge">Exemplo ilustrativo <span class="window-indicators" aria-hidden="true"><i></i><i></i><i></i></span></figcaption>
         <div class="studio-preview-body">
           <div class="studio-example">
             <div class="preview-toolbar"><span><span class="landing-mark rabbit-brand-image" aria-hidden="true"><img src="/static/media/rabbit-brand-20261211.png" alt="" width="36" height="36"></span> Rabbit Design</span><span>Episódio de podcast</span></div>
@@ -90,9 +89,8 @@
 
     <section class="wrap landing-publication" id="publicacao" aria-labelledby="landing-publication-title">
       <div>
-        <h2 id="landing-publication-title">Automação da publicação</h2>
-        <p>Envie uma gravação, gere os cortes e revise o resultado no Estúdio. O upload não publica nada nas suas redes.</p>
-        <p>Estamos testando o envio direto para o canal do criador. Os primeiros testes foram privados, no YouTube; a publicação automática ainda não está disponível para clientes.</p>
+        <h2 id="landing-publication-title">Do Estúdio para suas redes</h2>
+        <p>Envie uma gravação, revise os cortes no Estúdio e baixe os MP4 para publicar nos seus canais.</p>
       </div>
       <a class="btn primary" href="https://app.rabbitdesign.com.br/studio#project-form">Ir para o upload</a>
     </section>
@@ -100,9 +98,8 @@
     <section class="section landing-plans" id="planos" aria-labelledby="plans-title">
       <div class="wrap">
         <div class="section-head">
-          <p class="preview-badge" id="oneoff-launch-badge">Pré-lançamento</p>
-          <h2 id="plans-title">Pacotes de lançamento</h2>
-          <p id="oneoff-launch-description">Pagamento único, sem renovação. As condições de lançamento valem para os primeiros 20 clientes, somando os dois pacotes, quando as vendas abrirem.</p>
+          <h2 id="plans-title">Pacotes avulsos</h2>
+          <p>Pagamento único, sem renovação. Oferta para os primeiros 20 clientes, somando os dois pacotes.</p>
         </div>
         <div class="cards launch-offers">
           <article class="card" aria-labelledby="offer-essential">
@@ -127,7 +124,7 @@
           </article>
         </div>
         <div class="landing-launch-status">
-          <p><strong id="oneoff-launch-status">Vendas fechadas por enquanto.</strong></p>
+          <p id="oneoff-launch-status" role="status" hidden><strong>Compras indisponíveis no momento.</strong></p>
           <div id="oneoff-launch-actions" hidden>
             <p>Créditos sem vencimento. Confira as condições antes de pagar.</p>
             <p><a href="/ajuda#vendedor">Dados do vendedor</a></p>
@@ -135,7 +132,7 @@
           <p>A equivalência usa a duração dos vídeos originais. A quantidade de cortes depende do conteúdo de cada episódio.</p>
           <div class="landing-file-check" aria-labelledby="file-check-title">
             <h3 id="file-check-title">Meu arquivo cabe?</h3>
-            <p id="upload-note">Prévia do editor com vídeos MP4 de até 200 MB por arquivo.</p>
+            <p id="upload-note">O Estúdio aceita vídeos MP4 de até 200 MB por arquivo.</p>
             <p id="file-check-help">Confira apenas o tamanho, neste dispositivo. Nada é enviado.</p>
             <button class="btn ghost sm" id="file-check-button" type="button" aria-describedby="file-check-help" hidden>Escolher um vídeo</button>
             <input id="file-check-input" type="file" accept="video/mp4,.mp4" hidden>
