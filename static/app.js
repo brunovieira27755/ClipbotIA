@@ -529,27 +529,37 @@ const Rabbit = (() => {
     if(location.hash==="#oneoff-checkout")root.scrollIntoView();
     const display=async()=>{
       const code=select.value, stamp=++epoch;
+      const promo=normalizeCoupon(couponInput?.value||"")==="CABRAL30";
       data=null;accepted.checked=false;button.disabled=true;terms.hidden=true;
       el("oneoff-price").textContent="";
       feedback.textContent="Consultando o pacote…";
       try{
-        const info=await request(ONEOFF_PATH+"/oferta/"+code,{cache:"no-store"});
+        const info=await request(ONEOFF_PATH+"/oferta/"+code+(promo?"?coupon=CABRAL30":""),{cache:"no-store"});
         if(stamp!==epoch)return;
         if(info.code!==code||info.credit_days!==0||!Number.isSafeInteger(info.amount_cents)
             ||!Number.isSafeInteger(info.minutes)||typeof info.version!=="string")throw Error();
         const money=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(info.amount_cents/100);
-        el("oneoff-price").textContent=money+" · "+info.minutes.toLocaleString("pt-BR")+" minutos";
+        el("oneoff-price").textContent=money+" · "+info.minutes.toLocaleString("pt-BR")+" minutos"+(promo?" · CABRAL30: 30% de desconto":"");
         el("oneoff-terms").textContent=info.terms_text;
         el("oneoff-storage").textContent=info.post_expiry_text;
         data=info;terms.hidden=false;feedback.textContent="";
       }catch(e){if(stamp===epoch)feedback.textContent=e.message||"Pacote temporariamente indisponível.";}
     };
     select.onchange=display;
+    let quotedPromo=normalizeCoupon(couponInput?.value||"")==="CABRAL30";
+    if(couponInput)couponInput.oninput=()=>{
+      const promo=normalizeCoupon(couponInput.value)==="CABRAL30";
+      if(promo===quotedPromo)return;
+      quotedPromo=promo;
+      // Keep the coupon field focused while replacing price and terms.
+      display();
+    };
     accepted.onchange=()=>{button.disabled=!accepted.checked||!data||issuing;};
     button.onclick=async()=>{
       if(issuing||!accepted.checked||!data)return;
       const raw=couponInput?.value?.trim()||"", coupon=normalizeCoupon(raw);
       if(raw&&!coupon){feedback.textContent="Confira o formato do cupom.";couponInput.focus();return;}
+      if((coupon==="CABRAL30")!==data.version.endsWith("-cabral30")){display();return;}
       issuing=true;select.disabled=true;accepted.disabled=true;button.disabled=true;
       if(couponInput)couponInput.disabled=true;
       feedback.textContent="Preparando o seu pedido…";

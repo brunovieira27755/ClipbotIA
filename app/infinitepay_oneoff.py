@@ -5,6 +5,20 @@ import re
 from urllib.parse import urlsplit
 
 OFFERS = {"essencial": (10_000,820,"Essencial"), "creator": (15_000,1630,"Creator")}
+CURRENT_TERMS = "rabbit-avulso-pf-v2"
+CABRAL_TERMS = CURRENT_TERMS + "-cabral30"
+CABRAL_CODE = "CABRAL30"
+
+
+def offer_values(offer, terms_version):
+    amount, minutes, name = OFFERS[offer]
+    if terms_version in (CURRENT_TERMS, CABRAL_TERMS):
+        minutes //= 2
+        if terms_version == CABRAL_TERMS:
+            amount = amount * 70 // 100
+    return amount, minutes, name
+
+
 HANDLE = re.compile(r"[a-z0-9][a-z0-9-]{2,63}")
 REFERENCE = re.compile(r"rabbit-infinite-oneoff-[0-9a-f]{32}")
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{3,160}")
@@ -21,6 +35,7 @@ class SealedQuote:
     offer: str
     valid_until: datetime
     created_at: datetime
+    terms_version: str | None = None
 
     def __post_init__(self):
         if (not REFERENCE.fullmatch(self.order_ref) or not HANDLE.fullmatch(self.handle)
@@ -40,7 +55,7 @@ def provider_headers(key):
 
 
 def request_payload(quote):
-    amount, minutes, name = OFFERS[quote.offer]
+    amount, minutes, name = offer_values(quote.offer, quote.terms_version)
     label = f"Rabbit Design · {name} avulso · {minutes:,} min".replace(",",".")
     label += " · minutos sem vencimento"
     return {"handle":quote.handle,"order_nsu":quote.order_ref,
@@ -69,7 +84,7 @@ def verify_once(quote, *, order_nsu, transaction_nsu, invoice_slug, key, provide
         "handle":quote.handle,"order_nsu":quote.order_ref,
         "transaction_nsu":transaction_nsu,"slug":invoice_slug,
     },provider_headers(key))
-    amount, minutes, _ = OFFERS[quote.offer]
+    amount, minutes, _ = offer_values(quote.offer, quote.terms_version)
     if (not isinstance(response,dict) or response.get("success") is not True
             or response.get("paid") is not True or type(response.get("amount")) is not int
             or response["amount"]!=amount or response.get("capture_method") not in ("pix","credit_card")):
@@ -111,7 +126,7 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
     for flag in ("conflict","sold_out","capacity_held","terms_unavailable","coupon_invalid","coupon_conflict"):
         if row.get(flag) is True:
             return {"status": flag}
-    amount,mins,_ = OFFERS[offer]
+    amount,mins,_ = offer_values(offer, terms_version)
     if any(row.get(k) != v for k,v in {
         "user_id":user_id,"offer":offer,"handle":merchant,"terms_version":terms_version,
         "amount_cents":amount,"minutes":mins,
@@ -119,7 +134,7 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
         raise ValueError("Reserva não corresponde ao pedido")
     order_id = str(UUID(row["id"]))
     quote = SealedQuote(row["order_ref"],merchant,offer,
-                        datetime.fromisoformat(row["valid_until"]),datetime.fromisoformat(row["created_at"]))
+                        datetime.fromisoformat(row["valid_until"]),datetime.fromisoformat(row["created_at"]), terms_version)
     state = row["state"]
     if state == "settled":
         return {"status":"settled"}
