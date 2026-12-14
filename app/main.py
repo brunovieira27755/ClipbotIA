@@ -238,14 +238,20 @@ def oauth_callback_page():
 
 @app.get("/ajuda",response_class=HTMLResponse)
 def help_page():
-    from .seller_identity import published_identity, seller_address
+    from .seller_identity import published_identity, published_company, seller_address
     page=(BASE_DIR/"static"/"ajuda.html").read_text(encoding="utf-8")
-    address=seller_address()
+    pj=os.getenv("RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT") == "PJ"
+    company=published_company() if pj else None
+    address=company["public_address"] if company else (None if pj else seller_address())
     section=""
     if address:
-        identity=published_identity()
+        identity=published_identity() if not pj else None
         details=""
-        if identity:
+        if company:
+            cnpj=company["cnpj"]
+            shown=cnpj[:2]+"."+cnpj[2:5]+"."+cnpj[5:8]+"/"+cnpj[8:12]+"-"+cnpj[12:]
+            details='<p><strong>Razão social:</strong> '+escape(company["legal_name"])+'</p><p><strong>CNPJ:</strong> '+escape(shown)+'</p>'
+        elif identity:
             cpf=identity["cpf"]
             shown=cpf[:3]+"."+cpf[3:6]+"."+cpf[6:9]+"-"+cpf[9:]
             details='<p><strong>Responsável:</strong> '+escape(identity["full_name"])+'</p><p><strong>CPF:</strong> '+escape(shown)+'</p>'
@@ -367,6 +373,24 @@ def admin_company_draft_remove(authorization: str | None = Header(default=None))
     user,_=verified_user(authorization)
     require_owner(user)
     return remove_company_draft()
+
+
+@app.get("/api/admin/seller-company-public")
+def admin_company_public_status(authorization: str | None = Header(default=None)):
+    from .seller_identity import configured_company
+    user,_=verified_user(authorization)
+    require_owner(user)
+    company=configured_company(strict=True)
+    return {"saved":company is not None, "active":os.getenv("RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT") == "PJ",
+            "merchant_matches":bool(company and company["merchant_handle"]==os.getenv("RABBIT_INFINITEPAY_PJ_HANDLE"))}
+
+
+@app.post("/api/admin/seller-company-public")
+async def admin_stage_company_public(request: HTTPRequest, authorization: str | None = Header(default=None)):
+    from .seller_identity import stage_public_company
+    user,_=await run_in_threadpool(verified_user,authorization)
+    require_owner(user)
+    return await run_in_threadpool(stage_public_company,await bounded_seller_body(request))
 
 
 @app.delete("/api/admin/seller-identity")

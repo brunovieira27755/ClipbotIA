@@ -11,15 +11,20 @@ CURRENT_TERMS = "rabbit-avulso-pf-v2"
 LEGACY_CABRAL_TERMS = CURRENT_TERMS + "-cabral30"
 CABRAL_TERMS = CURRENT_TERMS + "-cabral30-bonus"
 CABRAL_CODE = "CABRAL30"
+PJ_TERMS = "rabbit-avulso-pj-v1"
+PJ_CABRAL_TERMS = PJ_TERMS + "-cabral30-bonus"
+BONUS_TERMS = frozenset({CABRAL_TERMS, PJ_CABRAL_TERMS})
+HALF_TERMS = BONUS_TERMS | {CURRENT_TERMS, LEGACY_CABRAL_TERMS, PJ_TERMS}
+
 
 
 def offer_values(offer, terms_version):
     amount, minutes, name = OFFERS[offer]
-    if terms_version in (CURRENT_TERMS, LEGACY_CABRAL_TERMS, CABRAL_TERMS):
+    if terms_version in HALF_TERMS:
         minutes //= 2
         if terms_version == LEGACY_CABRAL_TERMS:
             amount = amount * 70 // 100
-        elif terms_version == CABRAL_TERMS:
+        elif terms_version in BONUS_TERMS:
             # Half up: Creator gains 244.5 min, rounded to 245 for the buyer.
             minutes = (minutes * 13 + 5) // 10
     return amount, minutes, name
