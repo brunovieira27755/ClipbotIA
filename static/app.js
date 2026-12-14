@@ -68,6 +68,23 @@ const Rabbit = (() => {
   const partnersPath=()=>new URLSearchParams(location.search).get("admin")==="1"?"/parceiros?admin=1":"/parceiros";
   const postLoginPath=()=>isUploadLogin()?STUDIO_UPLOAD:isOneoffLogin()?ONEOFF_ENTRY:isPartnersLogin()?partnersPath():"/dashboard";
   const COUPON_KEY="rabbit_partner_coupon";
+  const PACKAGE_KEY="rabbit_oneoff_package";
+  const allowedPackage=value=>value==="essencial"||value==="creator"?value:"";
+  function capturePackage(){
+    if(location.hash!=="#oneoff-checkout")return "";
+    const values=new URLSearchParams(location.search).getAll("pacote");
+    if(values.length!==1)return "";
+    const code=allowedPackage(values[0]);
+    try{if(code)sessionStorage.setItem(PACKAGE_KEY,JSON.stringify({code,at:Date.now()}));}catch(_){}
+    return code;
+  }
+  function savedPackage(){
+    try{
+      const item=JSON.parse(sessionStorage.getItem(PACKAGE_KEY)||"null");
+      const age=Date.now()-item?.at;
+      return Number.isFinite(age)&&age>=0&&age<=30*60*1000?allowedPackage(item.code):"";
+    }catch(_){return "";}
+  }
   function normalizeCoupon(raw){
     const value=String(raw||"").trim();
     return /^[A-Za-z0-9][A-Za-z0-9_-]{2,23}$/.test(value)?value.toUpperCase():"";
@@ -258,7 +275,7 @@ const Rabbit = (() => {
     const current=token?.access_token;
     authEpoch++;
     save(null);
-    try{sessionStorage.removeItem(PAYMENT_RETURN_KEY);sessionStorage.removeItem(COUPON_KEY);}catch(_){}
+    try{sessionStorage.removeItem(PAYMENT_RETURN_KEY);sessionStorage.removeItem(COUPON_KEY);sessionStorage.removeItem(PACKAGE_KEY);}catch(_){}
     if(config&&current){
       try{await fetch(config.supabase_url+"/auth/v1/logout",{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+current}})}catch(_){}
     }
@@ -388,7 +405,7 @@ const Rabbit = (() => {
     target.replaceChildren();
     const list=Array.isArray(plans)?plans:PLANS;
     for(const p of list){
-      if(!PLANS.some(plan=>plan.code===p.code))continue;
+      if(p.code==="studio"||!PLANS.some(plan=>plan.code===p.code))continue;
       const card=document.createElement("article");
       card.className="card"+(p.code==="creator"?" featured":"");
       if(p.code==="creator"){const ribbon=document.createElement("span");ribbon.className="ribbon";ribbon.textContent="MAIS ESCOLHIDO";card.append(ribbon)}
@@ -436,6 +453,7 @@ const Rabbit = (() => {
       initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";}).catch(()=>{}),
     ]);
     if(config?.oneoff_sales_enabled===true){
+      for(const link of document.querySelectorAll?.("[data-oneoff-buy]")||[])link.hidden=false;
       if(el("oneoff-launch-actions"))el("oneoff-launch-actions").hidden=false;
       if(el("oneoff-launch-description"))el("oneoff-launch-description").textContent="Pagamento único, sem renovação. Oferta para os primeiros 20 clientes, somando os dois pacotes.";
       if(el("oneoff-launch-badge"))el("oneoff-launch-badge").textContent="Lançamento";
@@ -525,6 +543,8 @@ const Rabbit = (() => {
     if(couponInput)couponInput.value=savedCoupon();
     let data=null, epoch=0, issuing=false;
     select.replaceChildren(...available.map(p=>new Option(p.display_name,p.code)));
+    const preferred=location.hash==="#oneoff-checkout"?savedPackage():"";
+    if(preferred&&available.some(p=>p.code===preferred))select.value=preferred;
     root.hidden=false;
     if(location.hash==="#oneoff-checkout")root.scrollIntoView();
     const display=async()=>{
@@ -570,7 +590,7 @@ const Rabbit = (() => {
           const target=new URL(r.checkout_url);
           if(target.origin!=="https://buy.infinitepay.io"||target.username||target.password||target.hash
             ||target.pathname.length<2||!ONEOFF_REF.test(r.order_ref))throw Error();
-          try{sessionStorage.setItem("rabbit_oneoff_order_"+user,r.order_ref);sessionStorage.removeItem(COUPON_KEY);}catch(_){}
+          try{sessionStorage.setItem("rabbit_oneoff_order_"+user,r.order_ref);sessionStorage.removeItem(COUPON_KEY);sessionStorage.removeItem(PACKAGE_KEY);}catch(_){}
           location.assign(target.href);
           return;
         }
@@ -666,6 +686,7 @@ const Rabbit = (() => {
     }
   }
   async function initDashboard(){
+    const preferred=capturePackage()||(location.hash==="#oneoff-checkout"?savedPackage():"");
     const referral=captureCoupon();
     const oneoffProof=readOneoffReturn();
     const returned=rememberPaymentReturn()||storedPaymentReturn();
@@ -685,8 +706,7 @@ const Rabbit = (() => {
       showOneoffReturn(me.id,oneoffProof,me.oneoff_active===true);
       if(!oneoffProof)showOneoffCheckout(me.oneoff_offers,me.id);
       const referralClosed=el("oneoff-referral-closed");
-      if(referralClosed&&savedCoupon()&&!me.oneoff_offers?.length)referralClosed.hidden=false;
-      if(el("legacy-plan-info"))el("legacy-plan-info").hidden=me.oneoff_active===true||!!me.oneoff_offers?.length;
+      if(referralClosed&&(preferred||savedCoupon())&&!me.oneoff_offers?.length)referralClosed.hidden=false;
       const studioAccess=me.studio_access??me.subscription_active;
       showAsaasPilot(!returned&&!studioAccess?me.asaas_pilot:null);
       const notice=el("payment-return");
