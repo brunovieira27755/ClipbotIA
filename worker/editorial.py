@@ -38,6 +38,24 @@ _KEYWORD_PATTERNS = tuple((re.compile(r"\b" + re.escape(word) + r"\b", re.I), we
                           for word, weight in KEYWORDS.items())
 _SENTENCE_END = re.compile(r"[.!?…]\s*$")
 _TOPIC_SWITCH = re.compile(r"\b(mudando de assunto|outro assunto|novo assunto)\b", re.I)
+# Only penalize recognizable ceremony in the first ASR segment. Never
+# blindly chop the first few seconds off a selected or approved clip.
+_GREETING_START = re.compile(
+    r"^(?:oi|ola|fala|e ai)[ ,]+(?:gente|pessoal|galera)\b|"
+    r"^(?:bom dia|boa tarde|boa noite)[,.! ]*(?:a todos\b|$)|"
+    r"^(?:sejam? bem[- ]vind[oa]s?|antes de comecar)\b"
+)
+# Common empty stutter/reaction before the actual opening. This intentionally
+# does not match a sentence with a noun, verb, or other new information.
+_EMPTY_PREFACE = re.compile(r"^(?:nada(?:[ ,.!]+nada)*(?:[ ,.!]+mesmo)?|mesmo)[.!? ]*$")
+_TOPIC_PREDICATE = re.compile(
+    r"^eu\s+(?:tava|estava|fiquei|entrei|perdi|ganhei|passei|encontrei|cheguei|morei)\s+"
+    r"(?!(?:isso|nisso|assim|aqui|ali|la)\b)\S+"
+)
+_DEPENDENT_REPLY = re.compile(
+    r"^(?:porque|pois|na verdade|sim|nao|por isso|isso|descobri isso|foi assim)\b"
+)
+
 
 
 @lru_cache(maxsize=1)
@@ -167,6 +185,31 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
                          if pattern.search(text)) for text in texts]
     cue_scores = {}
     switches = [bool(_TOPIC_SWITCH.search(text)) for text in texts]
+    opening_texts = [norm(text).strip() for text in texts]
+    empty_preface = [bool(_EMPTY_PREFACE.fullmatch(t)) for t in opening_texts]
+    leadin_replacements = {}
+    for i, opening in enumerate(opening_texts):
+        if not _TOPIC_PREDICATE.search(opening):
+            continue
+        # Only a contiguous, brief empty preface immediately before a clearly
+        # stated topic earns this penalty. The next segment isn't truncated:
+        # candidate selection still operates on full windows and true endings.
+        k = i-1
+        while (k >= 0 and empty_preface[k]
+               and valid[k+1]["start"]-valid[k]["end"] <= 1.0
+               and valid[i]["start"]-valid[k]["start"] <= 7):
+            leadin_replacements[k] = i
+            k -= 1
+    opener_adjustment = []
+    for i, opening in enumerate(opening_texts):
+        penalty = (12 if _GREETING_START.search(opening) else 0) + (18 if i in leadin_replacements else 0)
+        if (i and cues[i-1]["question"] and not _GREETING_START.search(opening_texts[i-1])
+                and valid[i]["start"]-valid[i-1]["end"] <= 1.25
+                and _DEPENDENT_REPLY.search(opening)):
+            # A timely answer is not a self-contained hook if it needs the
+            # previous interview question. Retain it in the preferred window.
+            penalty += 10
+        opener_adjustment.append(penalty)
     sentence_ends = [bool(_SENTENCE_END.search(text.strip())) and not cue["dangling"]
                      for text, cue in zip(texts, cues)]
     terms = set(re.findall(r"\b\w{4,}\b",norm(brief))) - {"cortes","corte","video","sobre","parte","quero","fazer","falas","favor","para","mais","completo"}
@@ -219,7 +262,7 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
             relevance = len(terms.intersection(norm(full).split())) if terms else 0
             score = round(25 + cue*1.7 + coverage/length*35 - length_penalty
                           + 8*exchange + 9*outcome + 4*closing["conclusion"]
-                          - 6*closing["question"] - 12*opening["weak_start"]
+                          - 6*closing["question"] - 12*opening["weak_start"] - opener_adjustment[i]
                           + min(18, 5*relevance), 2)
             candidates.append({
                 "start":round(start,3),"end":round(end,3),"score":score,
@@ -228,6 +271,15 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
                 "text":_excerpt(full, 2200),
                 "confidence":"heuristic_requires_review",
             })
+    # Do not offer the model the same story with a known empty prefix
+    # when it is also available starting on the real topic. The exact same
+    # ending and an already valid replacement preserve the duration contract.
+    valid_windows = {(item["start"], item["end"]) for item in candidates}
+    replacement = {round(valid[old]["start"],3): round(valid[new]["start"],3)
+                   for old, new in leadin_replacements.items()}
+    candidates = [item for item in candidates
+                  if item["start"] not in replacement
+                  or (replacement[item["start"]], item["end"]) not in valid_windows]
     candidates.sort(key=lambda x:(-x["score"],x["start"]))
     baseline = _pick_non_overlapping(candidates, count)
     if len(baseline) < count and len(candidates) > len(baseline):
