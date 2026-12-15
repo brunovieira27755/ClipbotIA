@@ -205,4 +205,6 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
                 "layout":layout,"fps":fps,"export_profile":export_profile,"fixed_camera":fixed_camera,"warnings":warnings,"director":director,"notes":clip.get("gpt_editorial_note",{}),
                 "transcript":" ".join(passage)[:14000],"subtitles":srt.read_text("utf-8")[:55000],
                 "actions":actions,"research":research,"sha256":checksum,"audit":audit,
+                **({"opening_analysis":clip["opening_analysis"]}
+                   if "opening_analysis" in clip and not clip.get("manual_range") else {}),
                 **({"soundtrack":{k:v for k,v in soundtrack.items() if k!="legacy_shape"}} if soundtrack else {})}
