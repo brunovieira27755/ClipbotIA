@@ -12,6 +12,7 @@
 #studio-preview[hidden],#review-panel[hidden],[data-page=studio] [hidden]{display:none!important}
 #review-panel{scroll-margin-top:84px}
 #review-body{display:grid;gap:12px;overflow-wrap:anywhere}
+[data-page=studio] #review-body>h3{color:#ff706b;max-width:46ch;line-height:1.2;letter-spacing:.015em;text-wrap:balance;text-shadow:none}
 .clip-player{display:block;width:min(100%,280px);max-height:58vh;border-radius:14px;background:#101016}
 .clip-feedback{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
 .clip-feedback h4,.clip-feedback label:has(textarea){grid-column:1/-1}

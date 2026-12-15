@@ -10,6 +10,8 @@ import math
 import re
 from pathlib import Path
 
+from .titles import break_lines, complete_quotes, quote_passages
+
 EDIT_SCHEMA = 'visual-432-v1'
 
 
@@ -19,20 +21,6 @@ def _clean(text):
 
 def _seconds(segment, key):
     return float(segment.get(key, 0.))
-
-
-def _quote(text, limit=44):
-    """Only use verbatim words from source transcription, no AI hallucination."""
-    txt = _clean(text).strip(' ,;:.!')
-    chunks = txt.split()
-    if not chunks:
-        return ''
-    take = []
-    for word in chunks:
-        if len(' '.join(take+[word])) > limit:
-            break
-        take.append(word)
-    return ' '.join(take).rstrip(' ,;:.!')
 
 
 def plan_visual_actions(clip, segments, source_width, source_height, focus='auto'):
@@ -47,37 +35,25 @@ def plan_visual_actions(clip, segments, source_width, source_height, focus='auto
     duration = end-start
     spoken = [s for s in segments if _seconds(s,'end')>start and _seconds(s,'start')<end and _clean(s.get('text'))]
     actions=[]
-    # Contextual phrase cards are literal fragments actually spoken, not new claims.
+    # Use complete verbatim quotes only. A subtitle can span multiple cues;
+    # an editorial card must not end mid-thought or substitute unsaid words.
     quotes=[]
-    for s in spoken:
-        phrase=_clean(s.get('text'))
-        a=max(0.,_seconds(s,'start')-start)
-        b=min(duration,_seconds(s,'end')-start)
-        if b-a<.45 or len(phrase.split())<3 or a < 1.0 or a>duration-1.5:
+    for absolute_a, absolute_b, context in quote_passages(spoken,start,end):
+        a,b=absolute_a-start,absolute_b-start
+        if b-a < .45 or a>duration-1.2:
             continue
-        score = 1 if re.search(r'[!?]|\b(não acredito|impossível|caraca|absurdo|surpresa|pior|melhor|segredo|nunca)\b',phrase,re.I) else 0
-        quotes.append((score,a,b,phrase))
+        for phrase in complete_quotes(context,max_chars=50):
+            score = 1 if re.search(r'[!?]|\b(nunca|segredo|melhor|pior|absurdo)\b',phrase,re.I) else 0
+            quotes.append((score,a,b,phrase))
     quotes.sort(key=lambda x:(-x[0],x[1]))
     used=[]
-    for _,a,b,phrase in quotes:
+    for _,a,b,display in quotes:
         if any(abs(a-t)<5.0 for t in used):continue
-        display=_quote(phrase,38)
-        if not display:continue
-        # No more than two editorial labels per short clip.
         actions.append({'type':'speech_highlight','start':round(a,3),
-                        'end':round(min(duration,a+min(2.2,max(1.2,b-a))),3),
-                        'text':display,'reason':'frase literal do áudio transcrito'})
+                        'end':round(min(duration,a+min(3.2,max(1.5,b-a))),3),
+                        'text':display,'reason':'frase completa e literal do áudio transcrito'})
         used.append(a)
         if len(used)>=2:break
-    # Short sentences near clip start deserve a real text treatment too.
-    if not any(x['type']=='speech_highlight' for x in actions) and spoken:
-        s=spoken[0]
-        a=max(0.,_seconds(s,'start')-start)
-        text=_quote(s.get('text',''),38)
-        if text and duration-a>=1.0:
-            actions.append({'type':'speech_highlight','start':round(a,3),
-                            'end':round(min(duration,a+2.0),3),'text':text,
-                            'reason':'frase literal do áudio transcrito'})
     # Hard visual cuts are allowed only for genuine portrait footage that can
     # tolerate a small crop; for landscape gameplay use safer static frame.
     portrait = source_height>0 and source_width/source_height<=0.78
@@ -179,7 +155,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             header=header.replace('&H0000FFFF,&H0000FFFF',bgr+','+bgr,1)
     lines=[]
     for a in highlights:
-        txt=_ass_escape(a['text'])
+        txt=break_lines(_ass_escape(a['text']),30)
         # An explicit fade: subtle visual motion without speed or audio changes.
         lines.append(f'Dialogue: 0,{_ass_time(a["start"])},{_ass_time(a["end"])},Focus,,0,0,0,,{{\\fad(120,120)}}{txt}')
     Path(path).write_text(header+'\n'.join(lines)+'\n',encoding='utf-8-sig')
