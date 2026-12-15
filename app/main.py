@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from .admin_security import is_owner, require_owner
+from .public_discovery import render_home, router as public_discovery_router
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SUPABASE_URL = os.getenv("SUPABASE_URL", "https://cyijeviwqusrgpoqbugx.supabase.co").rstrip("/")
@@ -113,9 +114,12 @@ def active_subscription(rows):
             return row
     return None
 
-@app.get("/",response_class=HTMLResponse)
-def home():
-    return (BASE_DIR/"static"/"index.html").read_text(encoding="utf-8")
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
+def home(request: HTTPRequest):
+    return render_home(request)
+
+
+app.include_router(public_discovery_router)
 
 @app.get("/api/health")
 def health():
