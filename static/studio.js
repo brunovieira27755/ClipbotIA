@@ -230,26 +230,65 @@ const ClipStudio = (() => {
       if(turn!==revision)return;
       const report=data.editorial_report||{},title=report.title||"Corte";
       body.replaceChildren(node("h3",title));
-      const video=document.createElement("video");video.src=media.url;video.controls=true;video.playsInline=true;
-      video.preload="metadata";video.className="clip-player";body.append(video);
+      const video=document.createElement("video");video.controls=true;video.playsInline=true;
+      video.preload="metadata";video.className="clip-player";
+      const playbackNote=node("p","Carregando a prévia…");
+      playbackNote.setAttribute("role","status");
+      const retry=button("Recarregar prévia",()=>reconnect());
+      retry.hidden=true;
       const tools=node("div","");tools.className="studio-actions";
-      const link=node("a","Baixar MP4");link.className="btn primary sm";link.href=media.url;
-      const target=new URL(media.url);target.searchParams.set("download","corte-"+item.id+".mp4");
-      link.href=target.href;link.target="_blank";link.rel="noopener noreferrer";tools.append(link);
-      // Signed playback URLs expire. Refresh on a later download or video replay.
-      link.onclick=async event=>{
-        if(Date.now()<Number(link.dataset.expires))return;
-        event.preventDefault();
-        try{const fresh=await request(base+"/download");const u=new URL(fresh.url);
-          u.searchParams.set("download","corte-"+item.id+".mp4");link.href=u.href;
-          link.dataset.expires=Date.now()+120000;link.click()}catch(e){el("review-message").textContent=e.message}
-      };
-      link.dataset.expires=Date.now()+120000;
-      video.addEventListener("error",async()=>{
-        if(turn!==revision||video.dataset.renewed)return;
-        video.dataset.renewed="1";
-        try{video.src=(await request(base+"/download")).url}catch(e){el("review-message").textContent=e.message}
+      const link=node("a","Baixar MP4");link.className="btn primary sm";
+      link.target="_blank";link.rel="noopener noreferrer";tools.append(link,retry);
+      let freshAt=0,loading=false,autoRetry=false;
+      function rememberDownload(asset){
+        const target=new URL(asset.url);
+        target.searchParams.set("download","corte-"+item.id+".mp4");
+        link.href=target.href;
+        // Refresh before the server signature expires; do not assume every response has a TTL.
+        const ttl=Number(asset.expires_in)||180;
+        freshAt=Date.now()+Math.max(1,ttl-Math.min(30,ttl/2))*1000;
+      }
+      async function freshMedia(){
+        const asset=await request(base+"/download");
+        if(turn!==revision)return null;
+        rememberDownload(asset);
+        return asset;
+      }
+      function showPlaybackError(){
+        if(turn!==revision)return;
+        playbackNote.textContent="Não foi possível carregar a prévia. Recarregue o player ou baixe o MP4.";
+        retry.hidden=false;
+      }
+      async function reconnect(){
+        if(turn!==revision||loading)return;
+        loading=true;retry.hidden=true;playbackNote.textContent="Recarregando a prévia…";
+        try{
+          const asset=await freshMedia();
+          if(asset)video.src=asset.url;
+        }catch{showPlaybackError()}
+        finally{loading=false}
+      }
+      video.addEventListener("loadedmetadata",()=>{
+        if(turn!==revision)return;
+        playbackNote.textContent="";
+        retry.hidden=true;
+        autoRetry=false;
       });
+      video.addEventListener("error",()=>{
+        if(turn!==revision||loading)return;
+        if(autoRetry){showPlaybackError();return;}
+        autoRetry=true;
+        void reconnect();
+      });
+      link.onclick=async event=>{
+        if(Date.now()<freshAt)return;
+        event.preventDefault();
+        try{if(await freshMedia())link.click()}
+        catch(e){if(turn===revision)el("review-message").textContent=e.message}
+      };
+      rememberDownload(media);
+      video.src=media.url;
+      body.append(video,playbackNote);
       const clipName="corte-"+item.id;
       if(report.subtitles)tools.append(button("Baixar legendas SRT",()=>downloadText(report.subtitles,clipName+".srt","application/x-subrip")));
       if(report.transcript)tools.append(button("Baixar texto",()=>downloadText(title+"\n\n"+report.transcript,clipName+".txt","text/plain")));
