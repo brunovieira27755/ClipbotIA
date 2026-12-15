@@ -1,6 +1,8 @@
 """Readable, transcript-grounded portrait captions for the Studio renderer."""
 import math
 import re
+from pathlib import Path
+import unicodedata
 
 _LINE = 32
 _WORDS = 9
@@ -76,8 +78,22 @@ def portrait_cues(segments, start, end):
         timed = _valid_timed(seg, bounds)
         if not timed:
             if a >= start-_EDGE and b <= end+_EDGE:
-                lines = _wrap(text.split()) or (text,)
-                cues.append((max(start, a), min(end, b), lines))
+                lo, hi = max(start, a), min(end, b)
+                blocks, group = [], []
+                for token in text.split():
+                    if group and (len(group) >= _WORDS or not _wrap(group+[token])):
+                        blocks.append(group)
+                        group = []
+                    group.append(token)
+                if group:
+                    blocks.append(group)
+                total = sum(map(len, blocks))
+                seen = 0
+                for block in blocks:
+                    begin = lo + (hi-lo)*seen/total
+                    seen += len(block)
+                    finish = lo + (hi-lo)*seen/total
+                    cues.append((begin, finish, _wrap(block)))
             continue
         for wa, wb, token in timed:
             if wa >= start-_EDGE and wb <= end+_EDGE and min(end, wb)>max(start, wa):
@@ -133,3 +149,56 @@ def context_in_cut(segments, start, end):
             yield {**seg, "start":min(w[0] for w in kept), "end":max(w[1] for w in kept),
                    "text":_join([w[2] for w in kept]),
                    "words":[{"start":wa,"end":wb,"text":token} for wa,wb,token in kept]}
+
+
+# Keep final typography independent of FFmpeg's implicit SRT/ASS canvas.
+# In the 360x640 reference pane, the single-line glyphs are ~13px tall and
+# sit over the chest, around 77% of the frame, leaving space for app chrome.
+PORTRAIT_CAPTION_FS = 52
+_CAPTION_ASS_HEADER = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,DejaVu Sans,52,&H00FFFFFF,&H00FFFFFF,&H00100E0D,&H00000000,-1,0,0,0,100,100,0,0,1,4,0,2,110,110,421,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+
+def _ass_time(centis):
+    hours, centis = divmod(centis,360000)
+    minutes, centis = divmod(centis,6000)
+    seconds, centis = divmod(centis,100)
+    return f"{hours}:{minutes:02d}:{seconds:02d}.{centis:02d}"
+
+def _caption_width_units(line):
+    # A conservative advance bound for proportional DejaVu Sans Bold.
+    return sum(1.10 if unicodedata.east_asian_width(ch) in ("W","F")
+               else 1.15 if ch in "WMwm@%"
+               else .70 if ch.isupper() or ch.isdigit()
+               else .35 if ch in " il.,!:;|'"
+               else .64 for ch in line)
+
+def write_portrait_caption_ass(cues, start, end, path):
+    """Burn the same timed words as the SRT, without interpreting ASS commands."""
+    duration = max(0, round((end-start)*100))
+    events = []
+    for cue in cues:
+        a = max(0,round((cue["start"]-start)*100))
+        b = min(duration,round((cue["end"]-start)*100))
+        if b<=a:
+            continue
+        lines = tuple(line.replace("\\","＼").replace("{","｛").replace("}","｝")
+                          for line in cue["lines"])
+        units = max((_caption_width_units(line) for line in lines),default=0)
+        size = min(PORTRAIT_CAPTION_FS,max(10, int(830/max(1,units))))
+        prefix = r"{\fs" + str(size) + "}" if size<PORTRAIT_CAPTION_FS else ""
+        body = prefix + r"\N".join(lines)
+        events.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(b)},Caption,,0,0,0,,{body}\n")
+    if not events:
+        return False
+    Path(path).write_text(_CAPTION_ASS_HEADER + "".join(events),encoding="utf-8-sig")
+    return True
