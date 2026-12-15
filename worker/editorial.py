@@ -536,12 +536,13 @@ def validate_rendered_clip(output, expected_duration):
     return output
 
 
-def pane_filter(height, track=False):
+def pane_filter(height, track=False, crop_factor=1.0):
     # Account for the source's display aspect ratio, including anamorphic video.
     ratio = f"(1080/{height})"
     crop = "crop@face" if track else "crop"
-    return (f"{crop}=w='max(2,trunc(min(iw,ih*{ratio}/sar)/2)*2)':"
-            f"h='max(2,trunc(min(ih,iw*sar/{ratio})/2)*2)',"
+    factor = f"*{crop_factor:.4f}" if crop_factor != 1.0 else ""
+    return (f"{crop}=w='max(2,trunc(min(iw,ih*{ratio}/sar){factor}/2)*2)':"
+            f"h='max(2,trunc(min(ih,iw*sar/{ratio}){factor}/2)*2)',"
             f"scale=1080:{height}:flags=lanczos,setsar=1,format=yuv420p")
 
 

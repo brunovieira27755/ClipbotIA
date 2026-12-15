@@ -6,9 +6,10 @@ from tempfile import TemporaryDirectory
 
 from . import ai_visual_editor as visual
 from . import clean_framing, gpt_editorial_director, webcam_detector
-from .captions import context_in_cut, portrait_cues
+from .captions import context_in_cut, portrait_cues, write_portrait_caption_ass
 from .editorial import face_positions, pane_filter, validate_rendered_clip, write_camera, write_srt
 from .quality import probe_source
+from .framing import podcast_crop_factor
 from .research import ResearchEngine
 from .titles import FALLBACK_TITLE, clean_title, complete_quotes, make_title_ass, quote_passages, rank_title_quotes
 from .professional_audit import audit_clip
@@ -128,7 +129,11 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
                                         for quote in complete_quotes(text))
     title = manual_title or automatic_title or (FALLBACK_TITLE if passage else "Corte")
     show_opening_title = bool(manual_title or (settings.get("opening_title") and automatic_title))
-    if show_opening_title:
+    if layout == "solo" and not lower:
+        # A close interview edit has one transcript layer, not a second
+        # oversized quote competing with the speaker and opening title.
+        actions = [a for a in actions if a["type"] != "speech_highlight"]
+    elif show_opening_title:
         actions = [a for a in actions if a["type"] != "speech_highlight" or a["start"] >= 3]
     fixed_camera = layout == "solo" and settings.get("fixed_camera") is True
     if fixed_camera:
@@ -150,8 +155,13 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
         elif fixed_camera:
             top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+","+pane_filter(height)
         else:
-            write_camera(face_positions(source,start,length,folder),length,folder/"camera.txt")
-            top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+",sendcmd=f=camera.txt,"+pane_filter(height,track=True)
+            podcast = layout == "solo" and not lower and settings["focus"] == "podcast"
+            framing_stats = [] if podcast else None
+            points = (face_positions(source,start,length,folder,framing_stats=framing_stats)
+                      if podcast else face_positions(source,start,length,folder))
+            write_camera(points,length,folder/"camera.txt")
+            scale = podcast_crop_factor(framing_stats) if podcast else 1.0
+            top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+",sendcmd=f=camera.txt,"+pane_filter(height,track=True,crop_factor=scale)
         if lower:
             if lower.suffix == ".mp4":
                 cmd += ["-stream_loop","-1","-f","mov"]
@@ -177,11 +187,11 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             graph.append(label+"[bottom]vstack=shortest=1[composed]")
             label = "[composed]"
         srt = folder/"captions.srt"
-        caption_segments = portrait_cues(segments, start, end) if settings["caption"] == "dynamic" else in_cut
+        caption_segments = portrait_cues(segments, start, end) if settings["caption"] != "clean" else in_cut
         write_srt(caption_segments, start,end,srt)
         filters = ["format=yuv420p"]
-        if settings["caption"] != "clean" and srt.stat().st_size:
-            filters.append("subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=18,Outline=2,MarginV=28'")
+        if settings["caption"] != "clean" and write_portrait_caption_ass(caption_segments,start,end,folder/"captions.ass"):
+            filters.append("ass=captions.ass")
         if visual.write_highlight_ass(actions,folder/"highlights.ass"):
             filters.append("ass=highlights.ass")
         if show_opening_title:

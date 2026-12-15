@@ -11,7 +11,7 @@ _MAX_PAN_PER_SECOND = .68
 
 
 
-def face_positions(source, start, length, folder):
+def face_positions(source, start, length, folder, *, framing_stats=None):
     import cv2
 
     cv2.setNumThreads(2)
@@ -53,6 +53,12 @@ def face_positions(source, start, length, folder):
                 break
         faces = [((x + w / 2) / width, (y + h / 2) / height, w * h / (width * height))
                  for x, y, w, h in boxes]
+        if framing_stats is not None:
+            fitting_crop_w = min(width,height*9/16)
+            fitting_crop_h = min(height,width*16/9)
+            framing_stats.append(
+                max(boxes[0][2]/fitting_crop_w,boxes[0][3]/fitting_crop_h)
+                if len(boxes)==1 else None)
         if faces:
             def score(face):
                 distance = math.dist(face[:2], previous[:2]) if previous else 0
@@ -68,6 +74,17 @@ def face_positions(source, start, length, folder):
     if not points:
         raise RuntimeError("O vídeo não contém quadros legíveis no intervalo")
     return points
+
+
+def podcast_crop_factor(stats):
+    """About 8% closer only for a reliably detected, not already tight solo face."""
+    if not stats:
+        return 1.0
+    seen = sorted(x for x in stats if x is not None)
+    if len(seen)<4 or len(seen)/len(stats)<.80:
+        return 1.0
+    largest = seen[-1]
+    return .925 if .18 <= seen[len(seen)//2] and largest <= .60 else 1.0
 
 
 def write_camera(points, length, destination):
