@@ -105,3 +105,36 @@ class CheckoutRouteTest(TestCase):
         self.provider.assert_called_once()
         reserve=next(c for c in self.db.call_args_list if c.args[0].endswith("rabbit_repeat_topup_reserve"))
         self.assertEqual(reserve.kwargs["payload"]["p_attempt"],BODY["attempt"])
+
+    def test_quick_checkout_keeps_base_price_and_uses_post_payment_reservation(self):
+        terms = TERMS | {"version": ip.PJ_TERMS}
+        self.row.update(terms_version=ip.PJ_TERMS, handle="rabbit-fixture-pj", minutes=410)
+        base_service = self.db.side_effect
+        self.db.side_effect = lambda path,*a,**kw: [terms] if path.endswith("infinitepay_oneoff_terms") else base_service(path,*a,**kw)
+        env={"RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT":"PJ","RABBIT_INFINITEPAY_PJ_HANDLE":"rabbit-fixture-pj",
+             "RABBIT_INFINITEPAY_PJ_KEY":"inchk_test_pj_fixture","RABBIT_INFINITEPAY_TERMS_VERSION":ip.PJ_TERMS}
+        with patch.dict("os.environ",env):
+            body=BODY|{"terms_version":ip.PJ_TERMS}
+            self.assertEqual(self.client.post(PATH+"/rapido",json=body|{"coupon":"CABRAL30"}).status_code,422)
+            self.provider.assert_not_called()
+            result=self.client.post(PATH+"/rapido",json=body)
+            self.assertEqual(result.status_code,200)
+            hit=next(c for c in self.db.call_args_list if c.args[0].endswith("rabbit_fast_checkout_reserve"))
+            self.assertIsNone(hit.kwargs["payload"]["p_coupon"])
+            self.assertEqual(self.provider.call_args.args[1]["items"][0]["price"],10000)
+
+    def test_coupon_endpoints_only_pass_authenticated_user_and_normalized_code(self):
+        path=PATH+"/pedidos/"+REF+"/cupom"
+        self.db.side_effect=None
+        self.db.return_value={"status":"applied","bonus_minutes":123}
+        result=self.client.post(path,json={"coupon":" cabral30 "})
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json()["bonus_minutes"],123)
+        self.assertIn("no-store",result.headers["cache-control"])
+        self.assertEqual(self.db.call_args.kwargs["payload"],{"p_user":UID,"p_ref":REF,"p_code":"CABRAL30"})
+        self.assertEqual(self.client.post(path,json={"coupon":"CABRAL30","user":OID}).status_code,422)
+        self.db.return_value={"status":"not_found"}
+        self.assertEqual(self.client.get(path).status_code,404)
+        self.assertIsNone(self.db.call_args.kwargs["payload"]["p_code"])
+        self.auth.side_effect=HTTPException(401,"Authentication required")
+        self.assertEqual(self.client.get(path).status_code,401)

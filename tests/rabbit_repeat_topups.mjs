@@ -143,5 +143,44 @@ try {
   await assert.rejects(db.query("select * from public.infinitepay_topup_debit_parts"),/permission denied/);
   await db.exec("reset role");
  }
+ await db.exec(await read("rabbit_fast_postpay_coupon.sql"));
+ const rapid=(who,sku,attempt=randomUUID())=>rpc("rabbit_fast_checkout_reserve",who,sku,"rabbit-pj-fixture","rabbit-avulso-pj-v1",null,attempt);
+ const readCoupon=(who,ref)=>rpc("rabbit_fast_checkout_coupon",who,ref,null);
+ const redeem=(who,ref,code="CABRAL30")=>rpc("rabbit_fast_checkout_coupon",who,ref,code);
+ const fastA=await rapid(user,"essencial"), fastB=await rapid(user,"creator");
+ assert.deepEqual([fastA.amount_cents,fastA.minutes,fastB.amount_cents,fastB.minutes],[10000,410,15000,815]);
+ assert.equal((await rapid(user,"essencial",fastA.checkout_attempt)).id,fastA.id);
+ assert.deepEqual(await readCoupon(user,fastA.order_ref),{status:"pending",eligible:false,bonus_minutes:0});
+ assert.deepEqual(await redeem(user,fastA.order_ref),{status:"pending"});
+ assert.deepEqual(await redeem(other,fastA.order_ref),{status:"not_found"});
+ assert.deepEqual(await redeem(user,second.order_ref),{status:"unavailable"});
+ await pay(fastB,83);
+ await pay(fastA,82);
+ const prior=(await rpc("infinitepay_studio_balance",user)).minutes;
+ assert.deepEqual(await readCoupon(user,fastA.order_ref),{status:"paid",eligible:true,bonus_minutes:0});
+ assert.deepEqual(await redeem(user,fastA.order_ref,"NOTVALID"),{status:"invalid"});
+ await db.query("update public.infinitepay_oneoff_credit_lots set remaining_minutes=remaining_minutes-20 where order_id=$1",[fastA.id]);
+ const replays=await Promise.all([redeem(user,fastA.order_ref),redeem(user,fastA.order_ref)]);
+ assert.deepEqual(replays,[{status:"applied",bonus_minutes:123},{status:"applied",bonus_minutes:123}]);
+ assert.deepEqual(await redeem(user,fastA.order_ref,"DIFFERENT"),{status:"already_used"});
+ assert.deepEqual(await readCoupon(user,fastA.order_ref),{status:"paid",eligible:false,bonus_minutes:123});
+ assert.deepEqual(await redeem(user,fastB.order_ref),{status:"applied",bonus_minutes:245});
+ assert.equal((await rpc("infinitepay_studio_balance",user)).minutes,prior-20+123+245);
+ assert.deepEqual((await db.query("select minutes,amount_cents from public.infinitepay_oneoff_orders where id=$1",[fastA.id])).rows[0],{minutes:410,amount_cents:10000});
+ assert.equal((await rpc("rabbit_partner_report",other,false)).coupons[0].paid,14);
+ const self=await rapid(other,"essencial");
+ await pay(self,84,other);
+ assert.deepEqual(await redeem(other,self.order_ref),{status:"invalid"});
+ const suspended=await rapid(user,"essencial");
+ await pay(suspended,85);
+ await db.query("update public.infinitepay_oneoff_credit_lots set suspended_at=now() where order_id=$1",[suspended.id]);
+ assert.deepEqual(await redeem(user,suspended.order_ref),{status:"unavailable"});
+ for(const role of ["anon","authenticated"]){
+  await db.exec("set role "+role);
+  await assert.rejects(redeem(user,fastA.order_ref),/permission denied/);
+  await assert.rejects(rapid(user,"creator"),/permission denied/);
+  await assert.rejects(db.query("select * from public.rabbit_fast_checkout_coupons"),/permission denied/);
+  await db.exec("reset role");
+ }
  console.log("Verified independent simultaneous checkouts, 23 paid top-ups, replay safety, attribution and split-lot spend/rollback.");
 } finally {await db.close();}

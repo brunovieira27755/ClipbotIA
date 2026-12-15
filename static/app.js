@@ -68,6 +68,7 @@ const Rabbit = (() => {
   const partnersPath=()=>new URLSearchParams(location.search).get("admin")==="1"?"/parceiros?admin=1":"/parceiros";
   const postLoginPath=()=>isUploadLogin()?STUDIO_UPLOAD:isOneoffLogin()?ONEOFF_ENTRY:isPartnersLogin()?partnersPath():"/dashboard";
   const COUPON_KEY="rabbit_partner_coupon";
+  const QUICK_RETURN_KEY="rabbit_oneoff_return";
   const PACKAGE_KEY="rabbit_oneoff_package";
   const allowedPackage=value=>value==="essencial"||value==="creator"?value:"";
   function capturePackage(){
@@ -275,7 +276,7 @@ const Rabbit = (() => {
     const current=token?.access_token;
     authEpoch++;
     save(null);
-    try{sessionStorage.removeItem(PAYMENT_RETURN_KEY);sessionStorage.removeItem(COUPON_KEY);sessionStorage.removeItem(PACKAGE_KEY);}catch(_){}
+    try{sessionStorage.removeItem(PAYMENT_RETURN_KEY);sessionStorage.removeItem(QUICK_RETURN_KEY);sessionStorage.removeItem(COUPON_KEY);sessionStorage.removeItem(PACKAGE_KEY);}catch(_){}
     if(config&&current){
       try{await fetch(config.supabase_url+"/auth/v1/logout",{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+current}})}catch(_){}
     }
@@ -428,6 +429,7 @@ const Rabbit = (() => {
   }
   async function initLanding(){
     mountAuth();
+    captureCoupon();
     token=getSaved();
     if(token?.access_token&&(isUploadLogin()||isOneoffLogin()||isPartnersLogin())){location.replace(postLoginPath());return;}
     for(const [id,authMode] of [["header-login","login"],["hero-login","signup"]]){
@@ -453,7 +455,10 @@ const Rabbit = (() => {
       initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";}).catch(()=>{}),
     ]);
     if(config?.oneoff_sales_enabled===true){
-      for(const link of document.querySelectorAll?.("[data-oneoff-buy]")||[])link.hidden=false;
+      for(const link of document.querySelectorAll?.("[data-oneoff-buy]")||[]){
+        link.hidden=false;
+        link.onclick=event=>{if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();void quickCheckout(link.dataset.oneoffBuy,link);};
+      }
       if(el("oneoff-launch-actions"))el("oneoff-launch-actions").hidden=false;
     }else if(el("oneoff-launch-status")){
       el("oneoff-launch-status").hidden=false;
@@ -511,7 +516,7 @@ const Rabbit = (() => {
       if(ref)sessionStorage.setItem(key,ref);
       else ref=sessionStorage.getItem(key);
     }catch(_){}
-    if(!proof&&!ref)return;
+    if(!proof&&!ref)return null;
     root.hidden=false;
     state.textContent=confirmed?"Pagamento confirmado. Os minutos desta compra foram adicionados.":proof?"A confirmação deste pagamento pode levar alguns instantes. Não pague novamente pelo mesmo pedido.":"Abra o resumo para conferir o último pedido.";
     if(ONEOFF_REF.test(ref||"")){
@@ -532,130 +537,135 @@ const Rabbit = (() => {
         finally{copy.disabled=false;}
       };
     }
+    return ref;
   }
-  function showOneoffCheckout(codes,user){
-    const root=el("oneoff-checkout"), select=el("oneoff-package"), terms=el("oneoff-review");
-    if(!root||!select||!terms||!Array.isArray(codes)||!codes.length)return;
-    const available=PLANS.filter(p=>p.code!=="studio"&&codes.includes(p.code));
-    if(!available.length)return;
-    const button=el("oneoff-pay"), accepted=el("oneoff-accepted"), feedback=el("oneoff-feedback");
-    const couponInput=el("oneoff-coupon"), newAttempt=el("oneoff-new-attempt");
-    if(couponInput)couponInput.value=savedCoupon();
-    let data=null, epoch=0, issuing=false;
-    select.replaceChildren(...available.map(p=>new Option(p.display_name,p.code)));
-    const preferred=location.hash==="#oneoff-checkout"?savedPackage():"";
-    if(preferred&&available.some(p=>p.code===preferred))select.value=preferred;
-    root.hidden=false;
-    if(location.hash==="#oneoff-checkout")root.scrollIntoView();
-    const display=async()=>{
-      const code=select.value, stamp=++epoch;
-      const promo=normalizeCoupon(couponInput?.value||"")==="CABRAL30";
-      data=null;accepted.checked=false;button.disabled=true;terms.hidden=true;
-      if(newAttempt)newAttempt.hidden=true;
-      el("oneoff-price").textContent="";
-      feedback.textContent="Consultando o pacote…";
-      try{
-        const info=await request(ONEOFF_PATH+"/oferta/"+code+(promo?"?coupon=CABRAL30":""),{cache:"no-store"});
-        if(stamp!==epoch)return;
-        if(info.code!==code||info.credit_days!==0||!Number.isSafeInteger(info.amount_cents)
-            ||!Number.isSafeInteger(info.minutes)||typeof info.version!=="string"
-            ||promo!==info.version.endsWith("-cabral30-bonus"))throw Error();
-        const money=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(info.amount_cents/100);
-        el("oneoff-price").textContent=money+" · "+info.minutes.toLocaleString("pt-BR")+" minutos"+(promo?" · CABRAL30: +30% de minutos":"");
-        el("oneoff-terms").textContent=info.terms_text;
-        el("oneoff-storage").textContent=info.post_expiry_text;
-        data=info;terms.hidden=false;feedback.textContent="";
-      }catch(e){if(stamp===epoch)feedback.textContent=e.message||"Pacote temporariamente indisponível.";}
-    };
-    select.onchange=display;
-    let quotedPromo=normalizeCoupon(couponInput?.value||"")==="CABRAL30";
-    if(couponInput)couponInput.oninput=()=>{
-      const promo=normalizeCoupon(couponInput.value)==="CABRAL30";
-      if(promo===quotedPromo)return;
-      quotedPromo=promo;
-      // Keep the coupon field focused while replacing price and terms.
-      display();
-    };
-    accepted.onchange=()=>{button.disabled=!accepted.checked||!data||issuing;};
-    button.onclick=async()=>{
-      if(issuing||!accepted.checked||!data)return;
-      const raw=couponInput?.value?.trim()||"", coupon=normalizeCoupon(raw);
-      if(raw&&!coupon){feedback.textContent="Confira o formato do cupom.";couponInput.focus();return;}
-      if((coupon==="CABRAL30")!==data.version.endsWith("-cabral30-bonus")){display();return;}
-      const attemptKey="rabbit_oneoff_attempt_"+user+"_"+data.code+"_"+data.version+"_"+(coupon||"");
-      let attempt;
-      if(newAttempt)newAttempt.hidden=true;
-      try{
-        attempt=sessionStorage.getItem(attemptKey);
-        if(!ONEOFF_ATTEMPT.test(attempt||"")){
-          attempt=crypto.randomUUID();
-          sessionStorage.setItem(attemptKey,attempt);
-        }
-      }catch(_){feedback.textContent="Permita o armazenamento desta aba e atualize a página para continuar.";return;}
-      issuing=true;select.disabled=true;accepted.disabled=true;button.disabled=true;
-      if(couponInput)couponInput.disabled=true;
-      feedback.textContent="Preparando o seu pedido…";
-      const resetAttempt=()=>{
-        try{if(sessionStorage.getItem(attemptKey)===attempt)sessionStorage.removeItem(attemptKey);}catch(_){}
-        accepted.checked=false;
-      };
-      const offerSeparatePurchase=()=>{
-        if(!newAttempt)return;
-        newAttempt.hidden=false;
-        newAttempt.onclick=()=>{
-          if(issuing)return;
-          resetAttempt();
-          newAttempt.hidden=true;
-          button.disabled=true;
-          feedback.textContent="Aceite as condições para abrir um pedido separado. Confira o anterior com o suporte se já pagou.";
-          accepted.focus();
-        };
-      };
-      try{
-        const r=await request(ONEOFF_PATH+"/checkout",{...ONEOFF_REQUEST,
-          body:JSON.stringify({offer:data.code,terms_version:data.version,accepted:true,attempt,...(coupon?{coupon}:{})})},false);
-        if(r.status==="pending"){
-          const target=new URL(r.checkout_url);
-          if(!["https://buy.infinitepay.io","https://checkout.infinitepay.io"].includes(target.origin)||target.username||target.password||target.hash
-            ||target.pathname.length<2||!ONEOFF_REF.test(r.order_ref))throw Error();
-          try{sessionStorage.setItem("rabbit_oneoff_order_"+user,r.order_ref);sessionStorage.setItem("rabbit_oneoff_attempt_for_"+r.order_ref,JSON.stringify({key:attemptKey,attempt}));sessionStorage.removeItem(COUPON_KEY);sessionStorage.removeItem(PACKAGE_KEY);}catch(_){}
-          location.assign(target.href);
-          // Only a successful handoff releases the click's idempotency key.
-          // A later deliberate purchase gets a fresh order, even before payment.
-          resetAttempt();
-          feedback.textContent="Checkout aberto na InfinitePay.";
-          return;
-        }
-        if(["expired","settled"].includes(r.status)){
-          resetAttempt();
-          feedback.textContent=r.status==="settled"?"Essa compra já foi confirmada. Aceite as condições novamente se quiser comprar mais minutos.":"Este checkout expirou. Aceite as condições novamente para abrir outro pedido.";
-          return;
-        }
-        if(r.status==="coupon_invalid"||r.status==="coupon_conflict"){
-          feedback.textContent=r.status==="coupon_invalid"
-            ?"Cupom indisponível para esta conta. Corrija o código ou continue sem cupom."
-            :"Este pedido já foi iniciado com outra opção de cupom. Não pague por outro link se já pagou.";
-          return;
-        }
-        if(["verification_required","attempt_conflict","active_purchase","conflict"].includes(r.status))offerSeparatePurchase();
-        feedback.textContent=({
-          active_purchase:"O pedido anterior ainda está em conferência. Você pode abrir uma compra separada.",
-          attempt_conflict:"Esta tentativa pertence a outro pacote ou cupom. Confira o pedido antes de fazer outro pagamento.",
-          verification_required:"Este pedido precisa de conferência. Se já pagou por ele, fale com o suporte.",
-          conflict:"Já existe um pedido nesta conta. Se já pagou, não pague novamente.",
-          sold_out:"Os 20 lugares da oferta já foram preenchidos.",
-          capacity_held:"Os lugares restantes estão reservados. Tente mais tarde."
-        })[r.status]||"Checkout indisponível. Nenhum novo link foi enviado.";
-      }catch(e){
-        feedback.textContent=e.status===409?e.message:"Não foi possível abrir o checkout. Tente novamente para retomar este pedido.";
-        if(e.status!==409)offerSeparatePurchase();
-      }finally{
-        issuing=false;select.disabled=false;accepted.disabled=false;
-        if(couponInput)couponInput.disabled=false;
-        button.disabled=!accepted.checked||!data;
+  let quickCheckoutBusy=false;
+  const quickAttempts=new Map();
+  function savePurchaseIntent(code){
+    try{sessionStorage.setItem(PACKAGE_KEY,JSON.stringify({code,at:Date.now()}));}catch(_){}
+  }
+  async function quickCheckout(code, trigger){
+    if(!allowedPackage(code)||quickCheckoutBusy)return false;
+    if(!token?.access_token){savePurchaseIntent(code);location.assign(ONEOFF_LOGIN);return false;}
+    const message=el("quick-checkout-state");
+    const say=text=>{if(message){message.hidden=false;message.textContent=text;}};
+    if(trigger)trigger.setAttribute("aria-busy","true");
+    quickCheckoutBusy=true;
+    say("Abrindo a InfinitePay…");
+    try{
+      const attempt=quickAttempts.get(code)||crypto.randomUUID();
+      quickAttempts.set(code,attempt);
+      const result=await request(ONEOFF_PATH+"/rapido",{...ONEOFF_REQUEST,cache:"no-store",redirect:"error",
+        body:JSON.stringify({offer:code,terms_version:"rabbit-avulso-pj-v1",accepted:true,attempt})});
+      if(result.status!=="pending"){
+        quickAttempts.delete(code);
+        say("Não foi possível abrir o checkout. Se você já pagou, confira o pedido antes de tentar de novo.");
+        return false;
       }
+      const target=new URL(result.checkout_url);
+      if(!["https://buy.infinitepay.io","https://checkout.infinitepay.io"].includes(target.origin)
+        ||target.username||target.password||target.hash||target.pathname.length<2||!ONEOFF_REF.test(result.order_ref))throw Error();
+      try{
+        const referral=savedCoupon();
+        if(referral)sessionStorage.setItem("rabbit_coupon_for_"+result.order_ref,referral);
+        sessionStorage.removeItem(PACKAGE_KEY);
+      }catch(_){}
+      quickAttempts.delete(code);
+      location.assign(target.href);
+      return true;
+    }catch(error){
+      if(error.status===401||!token?.access_token){savePurchaseIntent(code);location.assign(ONEOFF_LOGIN);return false;}
+      say(error.status===503?error.message:"Não foi possível abrir a InfinitePay agora. Tente novamente.");
+      return false;
+    }finally{
+      if(trigger)trigger.removeAttribute("aria-busy");
+      quickCheckoutBusy=false;
+    }
+  }
+  function showOneoffCheckout(codes){
+    const root=el("oneoff-checkout");
+    if(!root||!Array.isArray(codes)||!codes.length)return;
+    root.hidden=false;
+    for(const button of root.querySelectorAll("[data-buy-package]")){
+      const code=allowedPackage(button.dataset.buyPackage);
+      button.hidden=!codes.includes(code);
+      button.onclick=()=>quickCheckout(code,button);
+    }
+  }
+  async function refreshPaidBalance(){
+    try{
+      const me=await request("/api/me",{cache:"no-store"});
+      if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":String(me.available_minutes||0);
+      if(el("studio-entry")?.hidden&&me.studio_access===true){
+        el("studio-entry").hidden=false;
+        if(el("account-plan"))el("account-plan").textContent=(PLANS.find(p=>p.code===me.plan)?.display_name||me.plan)+" avulso";
+        if(el("account-expiry"))el("account-expiry").textContent=me.period_end?dateStr(me.period_end):"Sem vencimento";
+        if(el("account-status")){
+          el("account-status").className="status success";
+          el("account-status").textContent="Créditos avulsos ativos. Sem renovação.";
+        }
+        if(el("upload-state"))el("upload-state").textContent=me.editing_engine_online?"O editor está disponível.":"Seu acesso está ativo. O editor está temporariamente indisponível.";
+        void loadDashboardProjects(true);
+      }
+    }catch(_){}
+  }
+  async function loadPostpayCoupon(ref, autoOpen){
+    const dialog=el("postpay-coupon"), opener=el("postpay-coupon-open"), input=el("postpay-coupon-code");
+    const form=el("postpay-coupon-form"), feedback=el("postpay-coupon-feedback"), apply=el("postpay-coupon-apply");
+    const close=el("postpay-coupon-close"), state=el("oneoff-return-state");
+    if(!dialog||!opener||!ONEOFF_REF.test(ref||""))return;
+    const path=ONEOFF_PATH+"/pedidos/"+ref+"/cupom";
+    const epoch=authEpoch;
+    const localKey="rabbit_coupon_for_"+ref;
+    const showBonus=minutes=>{
+      if(minutes>0)state.textContent="Pagamento confirmado. Cupom aplicado: +"+minutes+" minutos.";
     };
-    void display();
+    let order;
+    // A webhook can land just after the redirect. Poll only this signed-in order.
+    for(const delay of (autoOpen?[0,1200,2400,4800,9600]:[0])){
+      if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+      if(epoch!==authEpoch)return;
+      try{order=await request(path,{cache:"no-store",redirect:"error"});}
+      catch(_){return;}
+      if(order.status==="paid")break;
+    }
+    if(order?.status!=="paid"||epoch!==authEpoch)return;
+    state.textContent="Pagamento confirmado. Os minutos desta compra foram adicionados.";
+    showBonus(order.bonus_minutes);
+    if(autoOpen)await refreshPaidBalance();
+    if(!order.eligible)return;
+    opener.hidden=false;
+    let busy=false;
+    opener.onclick=()=>{
+      if(dialog.open)return;
+      try{input.value=normalizeCoupon(sessionStorage.getItem(localKey));}catch(_){}
+      feedback.textContent="";
+      dialog.showModal();
+      input.focus();
+    };
+    close.onclick=()=>{if(!busy)dialog.close();};
+    dialog.oncancel=event=>{if(busy)event.preventDefault();};
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const coupon=normalizeCoupon(input.value);
+      if(busy)return;
+      if(!coupon){feedback.textContent="Digite um cupom válido.";return;}
+      busy=true;apply.disabled=true;close.disabled=true;
+      feedback.textContent="Aplicando…";
+      try{
+        const result=await request(path,{...ONEOFF_REQUEST,cache:"no-store",redirect:"error",body:JSON.stringify({coupon})});
+        if(result.status==="applied"){
+          showBonus(result.bonus_minutes);
+          if(!result.bonus_minutes)state.textContent="Pagamento confirmado. Cupom registrado.";
+          opener.hidden=true;dialog.close();
+          state.tabIndex=-1;state.focus();
+          try{sessionStorage.removeItem(localKey);}catch(_){}
+          await refreshPaidBalance();
+        }else feedback.textContent=({invalid:"Cupom inválido ou indisponível.",pending:"O pagamento ainda não foi confirmado.",already_used:"Este pedido já tem um cupom.",unavailable:"Este pedido não aceita cupom."})[result.status]||"Não foi possível aplicar agora.";
+      }catch(_){feedback.textContent="Não foi possível aplicar agora. Tente de novo.";}
+      finally{busy=false;apply.disabled=false;close.disabled=false;}
+    };
+    if(autoOpen)opener.onclick();
   }
 
   function showAsaasPilot(offer){
@@ -730,9 +740,16 @@ const Rabbit = (() => {
   async function initDashboard(){
     const preferred=capturePackage()||(location.hash==="#oneoff-checkout"?savedPackage():"");
     const referral=captureCoupon();
-    const oneoffProof=readOneoffReturn();
+    let oneoffProof=readOneoffReturn();
+    try{
+      if(oneoffProof?.order_nsu)sessionStorage.setItem(QUICK_RETURN_KEY,JSON.stringify({proof:oneoffProof,at:Date.now()}));
+      else{
+        const stored=JSON.parse(sessionStorage.getItem(QUICK_RETURN_KEY)||"null");
+        if(stored&&Date.now()-stored.at>=0&&Date.now()-stored.at<60*60*1000&&ONEOFF_REF.test(stored.proof?.order_nsu||""))oneoffProof=stored.proof;
+      }
+    }catch(_){}
     const returned=rememberPaymentReturn()||storedPaymentReturn();
-    const login=()=>location.replace(location.hash==="#oneoff-checkout"||referral?ONEOFF_LOGIN:returned?"/?auth=login":"/");
+    const login=()=>location.replace(location.hash==="#oneoff-checkout"||referral?ONEOFF_LOGIN:(returned||oneoffProof)?"/?auth=login":"/");
     token=getSaved();
     if(!token?.access_token){login();return}
     if(returned&&el("dashboard-plan-link"))el("dashboard-plan-link").hidden=true;
@@ -740,6 +757,11 @@ const Rabbit = (() => {
     const refresh=el("refresh-dashboard");if(refresh)refresh.onclick=()=>location.reload();
     try{
       await initConfig();
+      if(preferred&&!oneoffProof){
+        try{sessionStorage.removeItem(PACKAGE_KEY);}catch(_){}
+        const box=el("oneoff-checkout");if(box)box.hidden=false;
+        if(await quickCheckout(preferred))return;
+      }
       let confirmed=false;
       if(oneoffProof&&Object.keys(oneoffProof).length===3){
         try{
@@ -758,8 +780,11 @@ const Rabbit = (() => {
           sessionStorage.removeItem(refKey);
         }catch(_){}
       }
-      showOneoffReturn(me.id,oneoffProof,confirmed);
-      showOneoffCheckout(me.oneoff_offers,me.id);
+      const couponRef=showOneoffReturn(me.id,oneoffProof,confirmed);
+      const autoCoupon=Boolean(oneoffProof?.order_nsu);
+      try{sessionStorage.removeItem(QUICK_RETURN_KEY);}catch(_){}
+      void loadPostpayCoupon(couponRef,autoCoupon);
+      showOneoffCheckout(me.oneoff_offers);
       const referralClosed=el("oneoff-referral-closed");
       if(referralClosed&&(preferred||savedCoupon())&&!me.oneoff_offers?.length)referralClosed.hidden=false;
       const studioAccess=me.studio_access??me.subscription_active;
@@ -788,7 +813,7 @@ const Rabbit = (() => {
           :"Seu plano está ativo, mas o editor está temporariamente indisponível. Tente novamente mais tarde.";
       }
       void loadDashboardProjects(studioAccess===true);
-    }catch(err){if(returned&&(err.status===401||!token?.access_token)){save(null);login();return}if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}if(el("dashboard-projects"))el("dashboard-projects").textContent="Atualize o painel para consultar os seus projetos.";if(el("upload-state"))el("upload-state").textContent="Atualize o painel para verificar o acesso ao editor."}
+    }catch(err){if((returned||oneoffProof)&&(err.status===401||!token?.access_token)){save(null);login();return}if(el("account-status")){el("account-status").className="status danger";el("account-status").textContent="Não foi possível validar sua sessão: "+err.message}if(el("dashboard-projects"))el("dashboard-projects").textContent="Atualize o painel para consultar os seus projetos.";if(el("upload-state"))el("upload-state").textContent="Atualize o painel para verificar o acesso ao editor."}
   }
 
   async function initStudio(){
@@ -1115,8 +1140,8 @@ const Rabbit = (() => {
       ["partner-buyers","partner-paid","partner-pending","partner-gross"].forEach((id,i)=>{el(id).textContent=i===3?money(sums[i]):sums[i].toLocaleString("pt-BR");});
       for(const c of data.coupons){
         const card=node("article","");card.className="partner-coupon";
-        const url=new URL("/dashboard",location.origin);
-        url.searchParams.set("cupom",c.code);url.hash="oneoff-checkout";
+        const url=new URL("/",location.origin);
+        url.searchParams.set("cupom",c.code);url.hash="planos";
         card.append(node("h3",c.code),node("p",(c.active?"Ativo":"Pausado")+" · "+c.buyers+
           " compradores · "+c.paid+" pagos · "+c.pending+" pendentes · "+money(c.gross_cents)+" brutos"));
         if(c.active){

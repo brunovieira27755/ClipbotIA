@@ -78,7 +78,7 @@
   <link rel="stylesheet" href="/static/landing.css?v=20261214pricing">
   <link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1">
   <script src="/static/landing-rabbit.js?v=1" defer></script>
-  <script src="/static/app.js?v=20261214landing" defer></script>
+  <script src="/static/app.js?v=20261215quickpay" defer></script>
   <script src="/static/public-webmcp.js?v=1" defer></script>
 </head>
 <body data-page="home">
@@ -186,7 +186,7 @@
               <li>Até 10 cortes por podcast</li>
               <li>Até 30 cortes nos 3 episódios completos</li>
             </ul>
-            <a class="btn primary full launch-buy" data-oneoff-buy href="/dashboard?pacote=essencial#oneoff-checkout" hidden>Comprar Essencial</a>
+            <a class="btn primary full launch-buy" data-oneoff-buy="essencial" href="/dashboard?pacote=essencial#oneoff-checkout" hidden>Comprar Essencial</a>
           </article>
           <article class="card featured" aria-labelledby="offer-creator">
             <span class="plan-info-label">PARA MAIS EPISÓDIOS</span>
@@ -197,14 +197,15 @@
               <li>Até 10 cortes por podcast</li>
               <li>Até 60 cortes nos 6 episódios completos</li>
             </ul>
-            <a class="btn primary full launch-buy" data-oneoff-buy href="/dashboard?pacote=creator#oneoff-checkout" hidden>Comprar Creator</a>
+            <a class="btn primary full launch-buy" data-oneoff-buy="creator" href="/dashboard?pacote=creator#oneoff-checkout" hidden>Comprar Creator</a>
           </article>
         </div>
         <div class="landing-launch-status">
           <p id="oneoff-launch-status" role="status" hidden><strong>Compras indisponíveis no momento.</strong></p>
           <div id="oneoff-launch-actions" hidden>
-            <p>Créditos sem vencimento. Confira as condições antes de pagar.</p>
-            <p><a href="/ajuda#vendedor">Dados do vendedor</a></p>
+            <p>Créditos sem vencimento. Cupom de bônus após o pagamento.</p>
+            <p><a href="/termos">Termos</a> · <a href="/ajuda#vendedor">Dados do vendedor</a></p>
+            <p id="quick-checkout-state" role="status" hidden></p>
           </div>
           <p>A equivalência usa a duração dos vídeos originais. A quantidade de cortes depende do conteúdo de cada episódio.</p>
           <div class="landing-file-check" aria-labelledby="file-check-title">
