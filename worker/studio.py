@@ -10,7 +10,7 @@ from .captions import context_in_cut, portrait_cues
 from .editorial import face_positions, pane_filter, validate_rendered_clip, write_camera, write_srt
 from .quality import probe_source
 from .research import ResearchEngine
-from .titles import clean_title,generate_title,make_title_ass
+from .titles import FALLBACK_TITLE, clean_title, complete_quotes, make_title_ass, quote_passages, rank_title_quotes
 from .professional_audit import audit_clip
 
 
@@ -119,12 +119,17 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
     actions = []
     in_cut = list(context_in_cut(segments,start,end))
     if settings["caption"] == "dynamic":
-        actions = visual.validate_actions(visual.plan_visual_actions(clip,in_cut,meta["display_width"],
+        actions = visual.validate_actions(visual.plan_visual_actions(clip,segments,meta["display_width"],
                                           meta["display_height"],settings["focus"]),length)
     graph = []
     passage = [s["text"] for s in in_cut]
     manual_title = clean_title(settings.get("manual_title", ""))
-    title = manual_title or generate_title(" ".join(passage)) or "Corte"
+    automatic_title = rank_title_quotes(quote for _,_,text in quote_passages(segments,start,end)
+                                        for quote in complete_quotes(text))
+    title = manual_title or automatic_title or (FALLBACK_TITLE if passage else "Corte")
+    show_opening_title = bool(manual_title or (settings.get("opening_title") and automatic_title))
+    if show_opening_title:
+        actions = [a for a in actions if a["type"] != "speech_highlight" or a["start"] >= 3]
     fixed_camera = layout == "solo" and settings.get("fixed_camera") is True
     if fixed_camera:
         actions = [action for action in actions if action.get("type") != "camera_cut"]
@@ -179,7 +184,7 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             filters.append("subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=18,Outline=2,MarginV=28'")
         if visual.write_highlight_ass(actions,folder/"highlights.ass"):
             filters.append("ass=highlights.ass")
-        if manual_title or (settings.get("opening_title") and passage):
+        if show_opening_title:
             make_title_ass(title,min(length,3),folder/"title.ass")
             filters.append("ass=title.ass")
         graph.append(label+",".join(filters)+"[video]")

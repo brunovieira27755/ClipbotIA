@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from fastapi import FastAPI, Header, HTTPException, Request as HTTPRequest
@@ -50,11 +50,17 @@ async def security_headers(request,call_next):
     response.headers["X-Frame-Options"]="DENY"
     response.headers["Referrer-Policy"]="no-referrer"
     response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=(), payment=()"
+    # Studio renders local file previews and owner-authorized, short-lived Storage
+    # URLs directly in <video>. Other pages keep the restrictive media default.
+    media_directive = ""
+    if request.url.path == "/studio":
+        storage = urlsplit(SUPABASE_URL)
+        media_directive = f"; media-src 'self' blob: {storage.scheme}://{storage.netloc}"
     response.headers["Content-Security-Policy"]=(
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
         "script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: https:; font-src 'self' data:; "
-        "connect-src 'self' "+SUPABASE_URL+"; form-action 'self'"
+        "connect-src 'self' "+SUPABASE_URL+"; form-action 'self'"+media_directive
     )
     if request.url.path.startswith("/api/") or request.url.path in (
         "/auth/callback","/auth/reset","/dashboard","/studio","/admin"
