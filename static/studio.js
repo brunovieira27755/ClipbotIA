@@ -110,6 +110,24 @@ const ClipStudio = (() => {
       body.replaceChildren(node("h3","Escolha os trechos para renderizar"));
       body.append(node("p","Opcional: ajuste o começo e o fim dentro de cada sugestão, deixando de 15 a 90 segundos. Os tempos são do vídeo original."));
       const choices=[];
+      function showOpening(clip){
+        const info=clip.opening_analysis;
+        if(info?.version!==1)return;
+        const windows=info.windows_seconds;
+        const details=node("details","");details.className="studio-options";
+        details.append(node("summary","Análise da abertura sugerida"));
+        const list=node("ul","");
+        for(const seconds of [1,3,5,10]){
+          const stage=windows?.[seconds];
+          const message=stage?.status==="analisado"&&Array.isArray(stage.sinais)
+            ? stage.sinais.join(", ")||"sem sinal editorial detectado"
+            : "sem marcações de fala suficientes";
+          list.append(node("li",seconds+" s: "+message));
+        }
+        details.append(list,node("p","Leitura da transcrição, sem previsão de visualizações. Vale para o início sugerido, antes de qualquer ajuste manual."));
+        body.append(details);
+      }
+
       function bounds(value,min,max,labelText){
         const field=node("div","");field.className="field";
         const label=node("label",labelText+" ");
@@ -123,6 +141,7 @@ const ClipStudio = (() => {
         input.type="checkbox";input.checked=true;
         label.append(input,stamp(clip.start)+"–"+stamp(clip.end)+" · "+clip.reason);
         body.append(label,node("p",clip.text));
+        showOpening(clip);
         const min=Math.ceil(clip.start*1000-1e-6),max=Math.floor(clip.end*1000+1e-6);
         if(!Number.isSafeInteger(min)||!Number.isSafeInteger(max)||max-min<15000){
           choices.push({input,index});continue;

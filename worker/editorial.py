@@ -21,6 +21,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from .framing import face_positions, write_camera
 from .dialogue import norm, signals
+from .hooks import analyze_openings, evaluate_opening
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
@@ -142,7 +143,7 @@ def transcribe(source: Path, model_name: str = "base", *, duration=None, on_prog
     return output
 
 
-def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=False, brief=""):
+def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=False, brief="", hook_engine=False):
     """Select complete transcript-grounded windows of 70–90 seconds.
 
     No arbitrary padding to meet billing/user clip quotas, no fragments ending
@@ -170,6 +171,7 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
     sentence_ends = [bool(_SENTENCE_END.search(text.strip())) and not cue["dangling"]
                      for text, cue in zip(texts, cues)]
     terms = set(re.findall(r"\b\w{4,}\b",norm(brief))) - {"cortes","corte","video","sobre","parte","quero","fazer","falas","favor","para","mais","completo"}
+    openings = analyze_openings(valid) if hook_engine else None
     candidates = []
     for i, first in enumerate(valid):
         # Do not begin by cutting off a sentence mid-segment.
@@ -221,8 +223,11 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
                           + 8*exchange + 9*outcome + 4*closing["conclusion"]
                           - 6*closing["question"] - 12*opening["weak_start"]
                           + min(18, 5*relevance), 2)
+            hook_delta = evaluate_opening(openings[i], has_payoff=has_answer or has_outcome or closing["conclusion"]) if openings is not None else 0
             candidates.append({
-                "start":round(start,3),"end":round(end,3),"score":score,
+                **({"opening_analysis": {"version": 1, "windows_seconds": openings[i], "ranking_adjustment": hook_delta}}
+                   if openings is not None else {}),
+                "start":round(start,3),"end":round(end,3),"score":round(score + hook_delta, 2),
                 "reason":("Pergunta seguida de resposta" if exchange else "Preparação e desfecho" if outcome
                           else "Trecho contínuo com início e fim nas falas"),
                 "text":_excerpt(full, 2200),

@@ -214,11 +214,12 @@ def process(job):
                     if not 70<=length<=90:raise EditFailure("whole_duration")
                     selected=studio.whole_clip(segments,length)
                 else:
-                    try:selected=select_contextual_clips(segments,length,count,target,brief=brief)
+                    try:selected=select_contextual_clips(segments,length,count,target,brief=brief,
+                                                         hook_engine=os.getenv("RABBIT_HOOK_ENGINE", "0") == "1")
                     except RuntimeError as err:raise EditFailure("dialogue") from err
                 selected,director=studio.direct(selected,segments,settings,feedback)
                 if settings.get("review_first"):
-                    candidates=[{k:v for k,v in clip.items() if k in ("start","end","text","reason","gpt_editorial_note")}
+                    candidates=[{k:v for k,v in clip.items() if k in ("start","end","text","reason","gpt_editorial_note","opening_analysis")}
                                 | {"director":director} for clip in selected]
                     transcript=[s for s in segments if any(s["end"]>c["start"] and s["start"]<c["end"] for c in selected)]
                     rpc("studio_hold_for_review",{"p_job":jid,"p_candidates":candidates,"p_segments":transcript})
