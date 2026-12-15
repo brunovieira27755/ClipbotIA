@@ -78,3 +78,10 @@
   .work-account .quiet{flex:none}
   .work-hero .work-btn{padding-inline:10px;font-size:.84rem}
 }
+
+#postpay-coupon{margin:auto;width:min(26rem,calc(100% - 2rem));color:#f5f3ff;max-height:calc(100% - 2rem);overflow:auto}
+#postpay-coupon::backdrop{background:#090715bc}
+#postpay-coupon-feedback:empty{display:none}
+#postpay-coupon-feedback{margin:.5rem 0}
+#postpay-coupon .work-actions{display:flex;flex-wrap:wrap;gap:.6rem}
+#quick-checkout-state{margin-top:.75rem}

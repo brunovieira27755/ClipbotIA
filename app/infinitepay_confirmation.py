@@ -149,6 +149,15 @@ def read_offer(code: str, authorization: str | None = Header(default=None), coup
 
 @router.post("/checkout")
 async def issue_checkout(request: HTTPRequest, authorization: str | None = Header(default=None)):
+    return await issue_order(request, authorization)
+
+
+@router.post("/rapido")
+async def issue_quick_checkout(request: HTTPRequest, authorization: str | None = Header(default=None)):
+    return await issue_order(request, authorization, quick=True)
+
+
+async def issue_order(request, authorization, *, quick=False):
     from .main import verified_user
     from fastapi.responses import JSONResponse
     user, _ = await run_in_threadpool(verified_user, authorization)
@@ -157,7 +166,8 @@ async def issue_checkout(request: HTTPRequest, authorization: str | None = Heade
     body = await notice_json(request)
     code = body.get("offer")
     required = {"offer","terms_version","accepted","attempt"}
-    if not required <= set(body) <= required | {"coupon"} or type(code) is not str or code not in codes or body.get("accepted") is not True:
+    accepted_fields = (set(body) == required if quick else required <= set(body) <= required | {"coupon"})
+    if not accepted_fields or type(code) is not str or code not in codes or body.get("accepted") is not True:
         raise HTTPException(422, "Confira o pacote e aceite as condições da compra")
     try:
         attempt = uuid.UUID(body["attempt"]) if type(body["attempt"]) is str else None
@@ -168,9 +178,11 @@ async def issue_checkout(request: HTTPRequest, authorization: str | None = Heade
     from .partners import normalize_coupon
     coupon = normalize_coupon(body["coupon"]) if "coupon" in body else None
     offer, handle, key = await run_in_threadpool(current_offer, user, code, coupon) if coupon == CABRAL_CODE else await run_in_threadpool(current_offer, user, code)
-    if body.get("terms_version") != offer["version"]:
+    if body.get("terms_version") != offer["version"] or (quick and offer["version"] != PJ_TERMS):
         raise HTTPException(409, "As condições foram atualizadas. Confira o novo resumo antes de confirmar.")
     def rpc(name, data):
+        if quick and name == "rabbit_repeat_topup_reserve":
+            name = "rabbit_fast_checkout_reserve"
         return service("/rest/v1/rpc/"+name, payload=data, method="POST")
     def issue():
         return stage_checkout(user_id=user["id"], offer=code, terms_version=offer["version"],
@@ -179,6 +191,33 @@ async def issue_checkout(request: HTTPRequest, authorization: str | None = Heade
                               **({"coupon":coupon} if coupon is not None else {}))
     ret = await run_in_threadpool(issue)
     return JSONResponse(ret, headers={"Cache-Control":"private, no-store"})
+
+
+def coupon_result(authorization, ref, code=None):
+    from .main import verified_user
+    from fastapi.responses import JSONResponse
+    user, _ = verified_user(authorization)
+    plain_ref({"order_nsu": ref})
+    result = service("/rest/v1/rpc/rabbit_fast_checkout_coupon", method="POST", payload={
+        "p_user": user["id"], "p_ref": ref, "p_code": code,
+    })
+    if not isinstance(result, dict) or result.get("status") == "not_found":
+        raise HTTPException(404, "Pedido não encontrado")
+    return JSONResponse(result, headers={"Cache-Control":"private, no-store"})
+
+
+@router.get("/pedidos/{ref}/cupom")
+def read_order_coupon(ref: str, authorization: str | None = Header(default=None)):
+    return coupon_result(authorization, ref)
+
+
+@router.post("/pedidos/{ref}/cupom")
+async def redeem_order_coupon(ref: str, request: HTTPRequest, authorization: str | None = Header(default=None)):
+    from .partners import normalize_coupon
+    body = await notice_json(request)
+    if set(body) != {"coupon"}:
+        raise HTTPException(422, "Informe um cupom válido.")
+    return await run_in_threadpool(coupon_result, authorization, ref, normalize_coupon(body["coupon"]))
 
 
 def plain_ref(body):

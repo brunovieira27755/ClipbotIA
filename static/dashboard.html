@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#11101a">
   <title>Painel | Rabbit Design</title>
   <link rel="stylesheet" href="/static/styles.css">
-  <link rel="stylesheet" href="/static/dashboard.css?v=1">
+  <link rel="stylesheet" href="/static/dashboard.css?v=20261215quickpay">
   <link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1">
-  <script src="/static/app.js?v=20261214independent" defer></script>
+  <script src="/static/app.js?v=20261215quickpay" defer></script>
 </head>
 <body data-page="dashboard" class="workspace">
 <a class="work-skip" href="#workspace-main">Pular para o painel</a>
@@ -68,27 +68,18 @@
     <section id="oneoff-checkout" class="work-card" aria-labelledby="oneoff-checkout-title" hidden>
       <div class="work-kicker">COMPRA AVULSA</div>
       <h2 id="oneoff-checkout-title">Comprar minutos</h2>
-      <label for="oneoff-package">Pacote</label>
-      <select id="oneoff-package"></select>
-      <p id="oneoff-price"></p>
-        <div class="field"><label for="oneoff-coupon">Cupom (opcional)</label>
-          <input id="oneoff-coupon" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" aria-describedby="oneoff-coupon-help">
-          <small id="oneoff-coupon-help">Se o cupom tiver bônus, o total de minutos aparece antes do pagamento.</small>
-        </div>
-      <div id="oneoff-review" hidden>
-        <p>Cada compra é avulsa, sem renovação. Os minutos acumulam e não vencem. Cada novo checkout é um pedido separado. Os links de pagamento têm prazo. <a href="/ajuda#vendedor">Dados do vendedor</a> · <a href="/ajuda#help-refund">Suporte para reembolso</a>.</p>
-        <p id="oneoff-terms" style="white-space: pre-wrap"></p>
-        <p id="oneoff-storage" style="white-space: pre-wrap"></p>
-        <p><label><input id="oneoff-accepted" type="checkbox"> Li e aceito estas condições.</label></p>
-        <button type="button" class="work-btn solid" id="oneoff-pay" disabled>Continuar para a InfinitePay</button>
-        <button type="button" class="work-btn secondary" id="oneoff-new-attempt" hidden>Iniciar uma compra separada</button>
+      <div class="work-actions">
+        <button type="button" class="work-btn solid" data-buy-package="essencial" hidden>410 min · R$ 100</button>
+        <button type="button" class="work-btn secondary" data-buy-package="creator" hidden>815 min · R$ 150</button>
       </div>
-      <p id="oneoff-feedback" role="status"></p>
+      <p>Compra única, sem vencimento. <a href="/termos" target="_blank" rel="noopener">Termos</a> · <a href="/ajuda#vendedor">Vendedor e suporte</a></p>
+      <p id="quick-checkout-state" role="status" hidden></p>
     </section>
 
     <section id="oneoff-return" class="work-card" aria-labelledby="oneoff-return-title" hidden>
       <h2 id="oneoff-return-title">Pedido avulso</h2>
       <p id="oneoff-return-state" role="status"></p>
+      <button type="button" class="work-btn solid" id="postpay-coupon-open" hidden>Adicionar cupom</button>
       <button type="button" class="work-btn secondary" id="oneoff-summary" hidden>Baixar resumo do pedido</button>
     </section>
 
@@ -117,5 +108,21 @@
     <footer class="work-footer"><span>© Rabbit Design</span><a href="/ajuda">Atendimento e cancelamento</a><span>O acesso ao estúdio é vinculado à sua conta.</span></footer>
   </main>
 </div>
+<dialog id="postpay-coupon" class="auth-card" aria-labelledby="postpay-coupon-title">
+  <h2 id="postpay-coupon-title">Tem cupom?</h2>
+  <p>Use seu cupom para resgatar minutos extras neste pedido.</p>
+  <form id="postpay-coupon-form">
+    <div class="field">
+      <label for="postpay-coupon-code">Cupom</label>
+      <input id="postpay-coupon-code" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" required>
+    </div>
+    <p id="postpay-coupon-feedback" role="status"></p>
+    <div class="work-actions">
+      <button type="submit" class="work-btn solid" id="postpay-coupon-apply">Aplicar cupom</button>
+      <button type="button" class="work-btn secondary" id="postpay-coupon-close">Agora não</button>
+    </div>
+  </form>
+</dialog>
+
 </body>
 </html>
