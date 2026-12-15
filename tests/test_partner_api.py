@@ -30,7 +30,8 @@ class PartnerAPITest(TestCase):
                 self.assertNotIn('href="/parceiros',r.text)
                 self.assertNotIn("Área do influenciador",r.text)
         dashboard=self.client.get("/dashboard").text
-        self.assertIn('id="oneoff-coupon"',dashboard)
+        self.assertIn('id="postpay-coupon-code"',dashboard)
+        self.assertNotIn('id="oneoff-coupon"',dashboard)
         self.assertIn('id="oneoff-pay"',dashboard)
         self.assertIn('href="/parceiros?admin=1"',self.client.get("/admin").text)
         self.rpc.assert_not_called()
