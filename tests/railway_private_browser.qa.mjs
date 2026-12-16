@@ -45,7 +45,15 @@ async function main(){
   };
   step="fixture_accounts"; const t=await auth("QA_OWNER",owner), t2=await auth("QA_OTHER",other);
   const oldBal=(await req(t,"/api/me")).available_minutes;
-  check(oldBal>=10&&(await req(t,"/api/projects")).upload_limits.max_bytes===2_000_000_000);
+  const snapshot=await req(t,"/api/projects");
+  check(oldBal>=10&&snapshot.upload_limits.max_bytes===2_000_000_000);
+  const leftovers=snapshot.projects.filter(v=>v.status==="draft"&&/^QA navegador [0-9]{13} [AB]$/.test(v.title));
+  check(leftovers.length<=1);
+  for(const row of leftovers){
+    const stopped=await req(t,"/api/projects/"+row.id+"/multipart/cancel",{});
+    check(stopped.status==="cancelled");
+    log("previous_synthetic_draft_discarded");
+  }
   step="synthetic_input";
   const source=await fetch(supa+"/storage/v1/object/authenticated/rabbit-qa-source/synthetic.mp4",
     {headers:{apikey:cfg.supabase_publishable_key,authorization:"Bearer "+t}});
@@ -85,6 +93,7 @@ async function main(){
     if(breakPart&&r.request().method()==="PUT"&&u.searchParams.get("partNumber")==="2"){await r.abort("failed");return;}
     await r.continue();
   });
+  page.on("console",msg=>{if(msg.type()==="error"&&/CORS policy|Access-Control-Allow-Origin/i.test(msg.text()))log("browser_cors_rejected");});
   page.on("requestfailed",r=>{const u=new URL(r.url());if(u.hostname.endsWith(".storageapi.dev"))log("storage_request_failed",{
     method:r.method(),part:Number(u.searchParams.get("partNumber"))||null,reason:r.failure()?.errorText?.slice(0,60)
   });});
