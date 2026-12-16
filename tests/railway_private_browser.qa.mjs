@@ -1,5 +1,6 @@
 import {chromium} from "playwright-core";
-import executable from "@sparticuz/chromium";
+import {createServer} from "node:http";
+import {Readable} from "node:stream";
 import {writeFileSync,truncateSync} from "node:fs";
 
 const lab=process.env.QA_LAB_ENV, supa=process.env.QA_LAB_SUPABASE;
@@ -53,18 +54,28 @@ async function main(){
   const fixture="/tmp/rabbit-qabrowser-201m.mp4";writeFileSync(fixture,Buffer.concat([head,atom]));truncateSync(fixture,size);
   const stamp="QA navegador "+Date.now();
 
-  runtime=Bun.serve({hostname:"127.0.0.1",port:47815,async fetch(incoming){
-    const p=new URL(incoming.url);
-    if(!(p.pathname==="/studio"||p.pathname.startsWith("/static/")||p.pathname.startsWith("/api/")))return new Response(null,{status:404});
-    const headers=new Headers(incoming.headers);headers.delete("host");headers.delete("accept-encoding");
-    const response=await fetch(base+p.pathname+p.search,{method:incoming.method,headers,redirect:"manual",
-      body:["GET","HEAD"].includes(incoming.method)?undefined:await incoming.arrayBuffer()});
-    const out=new Headers(response.headers);if(out.has("content-encoding")){out.delete("content-encoding");out.delete("content-length");}
-    return new Response(response.body,{status:response.status,headers:out});
-  }});
+  runtime=createServer(async (incoming, outgoing)=>{
+    try{
+      const p=new URL(incoming.url,origin);
+      if(!(p.pathname==="/studio"||p.pathname.startsWith("/static/")||p.pathname.startsWith("/api/"))){
+        outgoing.writeHead(404).end();return;
+      }
+      const headers=new Headers();
+      for(const [k,v] of Object.entries(incoming.headers))if(v!==undefined&&!["host","accept-encoding","connection","transfer-encoding"].includes(k))headers.set(k,Array.isArray(v)?v.join(", "):v);
+      headers.set("accept-encoding","identity");
+      const same=await fetch(base+p.pathname+p.search,{method:incoming.method,headers,redirect:"manual",
+        body:["GET","HEAD"].includes(incoming.method)?undefined:Readable.toWeb(incoming),duplex:"half"});
+      const out=Object.fromEntries(same.headers);
+      for (const k of ["connection","transfer-encoding"])delete out[k];
+      if(out["content-encoding"]){delete out["content-encoding"];delete out["content-length"];}
+      outgoing.writeHead(same.status,out);
+      if(same.body) Readable.fromWeb(same.body).pipe(outgoing);else outgoing.end();
+    }catch{if(!outgoing.headersSent)outgoing.writeHead(502);outgoing.end();}
+  });
+  await new Promise((resolve,reject)=>{runtime.once("error",reject);runtime.listen(47815,"127.0.0.1",resolve);});
   step="launch_chromium";
-  browser=await chromium.launch({headless:true,executablePath:await executable.executablePath(),
-    args:["--no-sandbox","--disable-dev-shm-usage", "--disable-gpu"],
+  browser=await chromium.launch({headless:true,
+    args:["--no-sandbox","--disable-dev-shm-usage"],
     env:Object.fromEntries(Object.entries(process.env).filter(([k,v])=>["PATH","HOME","TMPDIR","LD_LIBRARY_PATH","FONTCONFIG_PATH"].includes(k)&&typeof v==="string"))});
   const page=await browser.newPage({viewport:{width:390,height:940}});
   await page.addInitScript(tok=>sessionStorage.setItem("rabbit_session",JSON.stringify({access_token:tok})),t);
@@ -139,4 +150,4 @@ async function main(){
   log("private_playback_and_other_denied",clip.duration_seconds);log("complete");
 }
 try{await main();}catch(err){log("failed",{stage:step,error:/^(http_|job_|unexpected_result)/.test(err?.message)?err.message:String(err?.name||"Error")});process.exitCode=1}
-finally{await browser?.close();runtime?.stop(true)}
+finally{await browser?.close();runtime?.closeAllConnections();runtime?.close();}
