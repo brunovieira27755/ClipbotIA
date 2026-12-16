@@ -20,6 +20,16 @@ class ConversionTests(unittest.TestCase):
             self.assertEqual(r.headers["Cache-Control"], "no-store")
             log.assert_called_once_with("rabbit_conversion event=%s channel=%s", "plans_view", "meta")
 
+    def test_starter_demo_and_login_are_coarse_first_party_events(self):
+        with patch("app.conversion.logger.info") as log:
+            for event in ("buy_starter","demo_play","login_complete"):
+                self.assertEqual(self.client.post(self.path, content=event+":tiktok", headers=self.headers).status_code, 204)
+                log.assert_called_with("rabbit_conversion event=%s channel=%s",event,"tiktok")
+            for body in ("buy_starter:meta:123", "demo_play:https://example.test", "login_complete:viewer@example.test"):
+                self.assertEqual(self.client.post(self.path, content=body, headers=self.headers).status_code, 422)
+            checkout_milestone("purchase_confirmed","starter")
+            log.assert_called_with("rabbit_conversion_server event=%s package=%s","purchase_confirmed","starter")
+
     def test_never_logs_private_fields_or_untrusted_origin(self):
         with patch("app.conversion.logger.info") as log:
             for body in ("plans_view:email@example.test", "purchase_confirmed:meta", "plans_view:meta\n", "plans_view:meta\n47"):

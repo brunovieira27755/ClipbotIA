@@ -11,7 +11,11 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from fastapi import APIRouter, Header, HTTPException, Request as HTTPRequest
 from starlette.concurrency import run_in_threadpool
 
-from .infinitepay_oneoff import API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, CABRAL_CODE, CABRAL_TERMS, CURRENT_TERMS, PJ_TERMS, PJ_CABRAL_TERMS, offer_values, SealedQuote, provider_headers, verify_once, stage_checkout
+from .infinitepay_oneoff import (
+    API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, CABRAL_CODE, CABRAL_TERMS,
+    CURRENT_TERMS, PJ_TERMS, PJ_CABRAL_TERMS, LEGACY_OFFERS, STARTER_CODE,
+    offer_values, SealedQuote, provider_headers, verify_once, stage_checkout,
+)
 from .projects import service, worker_available
 from .conversion import checkout_milestone
 
@@ -83,13 +87,30 @@ def create_link(url, payload, headers):
         return json.loads(raw)
 
 
-def offers_for_user(user_id):
+def starter_checkout_ready():
+    """Adding Starter is optional and fails closed without affecting old offers."""
+    if (os.getenv("RABBIT_INFINITEPAY_STARTER_ENABLED") != "1"
+            or os.getenv("RABBIT_INFINITEPAY_ONEOFF_NEW_MERCHANT") != "PJ"
+            or os.getenv("RABBIT_INFINITEPAY_TERMS_VERSION") != PJ_TERMS):
+        return False
+    try:
+        return service("/rest/v1/rpc/rabbit_starter_checkout_ready", payload={}, method="POST") is True
+    except HTTPException:
+        return False
+
+
+def public_offer_codes():
+    return ((STARTER_CODE,) + LEGACY_OFFERS if starter_checkout_ready() else LEGACY_OFFERS)
+
+
+def offers_for_user(user_id, *, include_starter=True):
     mode = os.getenv("RABBIT_INFINITEPAY_ONEOFF_SALES")
     if mode not in ("pilot","public") or os.getenv("RABBIT_INFINITEPAY_STUDIO_ENABLED") != "1" or os.getenv("RABBIT_INFINITEPAY_ONEOFF_SUMMARIES") != "1":
         raise HTTPException(404, "Compras avulsas ainda fechadas")
     if mode == "pilot" and str(user_id) not in {x.strip() for x in os.getenv("RABBIT_INFINITEPAY_PILOT_USERS","").split(",") if x.strip()}:
         raise HTTPException(404, "Compras avulsas ainda fechadas")
-    return ["essencial"] if mode=="pilot" else list(OFFERS)
+    return (["essencial"] if mode == "pilot" else
+            list(public_offer_codes() if include_starter else LEGACY_OFFERS))
 
 
 def checkout_setup(coupon=None):
@@ -130,9 +151,13 @@ def public_sales_ready():
 
 
 def current_offer(user, code, coupon=None):
-    if code not in offers_for_user(user["id"]):
+    if code not in offers_for_user(user["id"], include_starter=code == STARTER_CODE):
         raise HTTPException(404, "Pacote indisponível")
+    if code == STARTER_CODE and coupon is not None:
+        raise HTTPException(422, "Cupons não se aplicam ao Starter.")
     terms, handle, key = checkout_setup(coupon) if coupon else checkout_setup()
+    if code == STARTER_CODE and terms.get("version") != PJ_TERMS:
+        raise HTTPException(404, "Pacote indisponível")
     amount,minutes,name = offer_values(code, terms["version"])
     return {"code":code,"amount_cents":amount,"minutes":minutes,"name":name,**terms}, handle, key
 
@@ -151,7 +176,7 @@ def public_oneoff_catalog():
     if terms.get("version") != PJ_TERMS or terms.get("credit_days") != 0:
         raise HTTPException(503, "Condições da oferta indisponíveis")
     packages = []
-    for code in OFFERS:
+    for code in public_offer_codes():
         amount, minutes, name = offer_values(code, terms["version"])
         packages.append({"code": code, "name": name, "amount_cents": amount, "minutes": minutes})
     return JSONResponse({
@@ -189,12 +214,15 @@ async def issue_order(request, authorization, *, quick=False):
     from fastapi.responses import JSONResponse
     user, _ = await run_in_threadpool(verified_user, authorization)
     # Fail closed for unlisted accounts before parsing input or touching DB.
-    codes = offers_for_user(user["id"])
+    codes = offers_for_user(user["id"], include_starter=False)
     body = await notice_json(request)
     code = body.get("offer")
+    # current_offer checks the separate Starter readiness only when selected.
+    known_package = type(code) is str and (code in codes or (code == STARTER_CODE and
+                                      os.getenv("RABBIT_INFINITEPAY_ONEOFF_SALES") == "public"))
     required = {"offer","terms_version","accepted","attempt"}
     accepted_fields = (set(body) == required if quick else required <= set(body) <= required | {"coupon"})
-    if not accepted_fields or type(code) is not str or code not in codes or body.get("accepted") is not True:
+    if not accepted_fields or not known_package or body.get("accepted") is not True:
         raise HTTPException(422, "Confira o pacote e aceite as condições da compra")
     try:
         attempt = uuid.UUID(body["attempt"]) if type(body["attempt"]) is str else None
@@ -204,6 +232,8 @@ async def issue_order(request, authorization, *, quick=False):
         raise HTTPException(422, "Atualize a página para iniciar uma nova compra.")
     from .partners import normalize_coupon
     coupon = normalize_coupon(body["coupon"]) if "coupon" in body else None
+    if code == STARTER_CODE and coupon is not None:
+        raise HTTPException(422, "Cupons não se aplicam ao Starter.")
     offer, handle, key = await run_in_threadpool(current_offer, user, code, coupon) if coupon == CABRAL_CODE else await run_in_threadpool(current_offer, user, code)
     if body.get("terms_version") != offer["version"] or (quick and offer["version"] != PJ_TERMS):
         raise HTTPException(409, "As condições foram atualizadas. Confira o novo resumo antes de confirmar.")
@@ -537,7 +567,8 @@ def order_summary(order_ref: str, authorization: str | None = Header(default=Non
         return datetime.fromisoformat(value).astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y, %H:%M:%S %z")
 
     amount, minutes = summary["price_cents"], summary["minutes"]
-    name = {"essencial":"Essencial", "creator":"Creator"}.get(summary["offer"])
+    offer_details = OFFERS.get(summary["offer"])
+    name = offer_details[2] if offer_details else None
     if not name or summary["order_ref"] != ref:
         raise HTTPException(409, "Resumo precisa de conferência")
     credits_expire = summary["credit_days"] != 0
