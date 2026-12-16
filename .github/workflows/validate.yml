@@ -21,6 +21,7 @@ jobs:
           python -m unittest discover -s tests -v
           node tests/rabbit_repeat_topups.mjs
           node tests/queue_failure_recovery_fixture.mjs
+          node tests/railway_upload_slot_fixture.mjs
           node tests/asaas_live_pilot_fixture.mjs
           node tests/social_private_pilot_fixture.mjs
       - name: Validate JavaScript syntax
