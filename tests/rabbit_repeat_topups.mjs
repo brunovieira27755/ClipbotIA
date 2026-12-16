@@ -217,4 +217,67 @@ try {
  }
  console.log("Verified Starter PJ: two paid 60-minute non-expiring lots, no coupon, and replay-safe coexistence with legacy top-ups.");
  console.log("Verified independent simultaneous checkouts, 23 paid top-ups, replay safety, attribution and split-lot spend/rollback.");
+ await db.exec("alter table auth.users add column created_at timestamptz default now(), add column last_sign_in_at timestamptz, add column is_anonymous boolean not null default false");
+ await db.query("update auth.users set created_at=now()-interval '2 days',last_sign_in_at=now() where id=$1",[other]);
+ const invited=uuid(92);
+ await db.exec("alter table public.edit_jobs add primary key(id)");
+ await db.query("insert into auth.users(id,created_at,email_confirmed_at) values($1,now()-interval '2 days',now())",[invited]);
+ await db.exec(await read("rabbit_welcome_minutes.sql"));
+ const trial=uuid(97),anonTrial=uuid(96),unverified=uuid(95),never=uuid(94);
+ for(const [u,confirmed,anon,login] of [[trial,true,false,true],[anonTrial,true,true,true],[unverified,false,false,true],[never,true,false,false]]){
+  await db.query("insert into auth.users(id,email,email_confirmed_at,is_anonymous,last_sign_in_at) values($1,$2,case when $3 then clock_timestamp() end,$4,case when $5 then clock_timestamp() end)",[u,u+"@example.invalid",confirmed,anon,login]);
+ }
+ const grant=async(id=trial,issue=true)=>{const x=await rpc("rabbit_claim_welcome_minutes",id,issue);return x===null?null:Number(x);};
+ for(const excluded of [other,anonTrial,unverified,never,uuid(93)])assert.equal(await grant(excluded),null);
+ assert.equal(await grant(invited),null);
+ await db.query("update auth.users set last_sign_in_at=clock_timestamp() where id=$1",[invited]);
+ assert.equal(await grant(invited),10);
+ assert.equal(await grant(trial,false),null);
+ assert.deepEqual(await Promise.all([grant(),grant(),grant()]),[10,10,10]);
+ assert.equal(await rpc("infinitepay_studio_balance",trial),null);
+ assert.equal((await db.query("select count(*)::int n from public.infinitepay_oneoff_orders where user_id=$1",[trial])).rows[0].n,0);
+ await db.query("select set_config('req.uid',$1,false)",[trial]);
+ assert.equal((await db.query("select rabbit_oneoff_private.own_active_credit() as r")).rows[0].r,true);
+ await db.query("select set_config('req.uid',$1,false)",[unverified]);
+ assert.equal((await db.query("select rabbit_oneoff_private.own_active_credit() as r")).rows[0].r,false);
+ for(const role of ["anon","authenticated"]){
+  await db.exec("set role "+role);
+  await assert.rejects(grant(),/permission denied/);
+  await assert.rejects(db.query("select * from rabbit_oneoff_private.welcome_credits"),/permission denied/);
+  await db.exec("reset role");
+ }
+ const tj=uuid(751), tp=uuid(752);
+ await db.query("insert into public.projects(id,user_id,status) values($1,$2,'processing')",[tp,trial]);
+ const createJob=async id=>db.query("insert into public.edit_jobs(id,user_id,status,project_id) values($1,$2,'claimed',$3)",[id,trial,tp]);
+ await createJob(tj);
+ const fund=(id,mins)=>rpc("reserve_studio_job_funding",id,mins);
+ assert.equal((await fund(tj,10.01)).status,"no_active_lot");
+ assert.equal(await grant(),10);
+ assert.deepEqual(await fund(tj,4.25),{status:"reserved",replayed:false});
+ assert.deepEqual(await fund(tj,4.25),{status:"reserved",replayed:true});
+ assert.equal(await grant(trial,false),5.75);
+ await db.query("insert into public.studio_edit_plans(job_id,user_id,approved) values($1,$2,'[{}]')",[tj,trial]);
+ await db.query("update public.edit_jobs set status='claimed' where id=$1",[tj]);
+ assert.equal(await rpc("studio_resume_plan",tj),true);
+ const output={storage_path:trial+"/"+tp+"/"+tj+"/cut_1.mp4",duration_seconds:75};
+ assert.deepEqual(await rpc("complete_editorial_job",tj,JSON.stringify([output])),{status:"completed"});
+ assert.equal(await grant(),5.75);
+ const tj2=uuid(753),tj3=uuid(754);
+ const paidTrial=await rpc("rabbit_starter_reserve",trial,"starter","rabbit-pj-fixture","rabbit-avulso-pj-v1",randomUUID());
+ await pay(paidTrial,99,trial);
+ await createJob(tj2);
+ assert.deepEqual(await fund(tj2,8.25),{status:"reserved",replayed:false});
+ assert.deepEqual(await fund(tj2,8.25),{status:"reserved",replayed:true});
+ assert.equal(await grant(),0);
+ assert.equal((await rpc("infinitepay_studio_balance",trial)).minutes,57.5);
+ await db.query("update public.edit_jobs set status='failed' where id=$1",[tj2]);
+ await db.query("update public.edit_jobs set status='cancelled' where id=$1",[tj2]);
+ assert.equal(await grant(),5.75);
+ assert.equal((await rpc("infinitepay_studio_balance",trial)).minutes,60);
+ await createJob(tj3);
+ assert.deepEqual(await fund(tj3,5.75),{status:"reserved",replayed:false});
+ assert.equal(await grant(),0);
+ assert.equal(await grant(),0);
+ assert.equal((await rpc("infinitepay_studio_balance",trial)).minutes,60);
+ console.log("Verified new-first-login grant, exclusion, ACL, render/review, replay, and distinct paid balance with atomic split/refund.");
 } finally {await db.close();}

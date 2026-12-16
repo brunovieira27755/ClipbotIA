@@ -143,13 +143,17 @@ def editor_readiness():
         status_code=200 if online else 503,
     )
 
+def welcome_offer_enabled():
+    return os.getenv("RABBIT_WELCOME_MINUTES_ENABLED") == "1" and os.getenv("RABBIT_INFINITEPAY_STUDIO_ENABLED") == "1"
+
+
 @app.get("/api/config")
 def config():
     from .asaas_live import public_checkout_ready
     from .infinitepay_confirmation import public_sales_ready, order_history_enabled
     billing_mode="asaas_public_subscription"
     sales_enabled=public_checkout_ready()
-    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":sales_enabled,"billing_mode":billing_mode,"oneoff_sales_enabled":public_sales_ready(),"oneoff_order_history":order_history_enabled(),"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
+    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":sales_enabled,"billing_mode":billing_mode,"welcome_minutes":10 if welcome_offer_enabled() else 0,"oneoff_sales_enabled":public_sales_ready(),"oneoff_order_history":order_history_enabled(),"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
 
 @app.get("/api/plans")
 def plans():
@@ -178,6 +182,18 @@ def me(authorization: str | None = Header(default=None)):
     if not sub and os.getenv("RABBIT_INFINITEPAY_STUDIO_ENABLED")=="1":
         oneoff = service("/rest/v1/rpc/infinitepay_studio_balance",
                          payload={"p_user":user["id"]},method="POST")
+    welcome = None
+    if (os.getenv("RABBIT_WELCOME_MINUTES_ENABLED") in ("1","paused")
+            and os.getenv("RABBIT_INFINITEPAY_STUDIO_ENABLED") == "1" and user.get("is_anonymous") is not True):
+        try:
+            remaining = service("/rest/v1/rpc/rabbit_claim_welcome_minutes",
+                                payload={"p_user":user["id"],"p_issue":welcome_offer_enabled()},method="POST")
+            if type(remaining) in (int,float) and 0 <= remaining <= 10:
+                welcome = float(remaining)
+        except HTTPException:
+            # The promotion must not block login or any existing paid entitlement.
+            pass
+    studio = bool(sub or oneoff or welcome is not None)
     is_preview = bool(sub and sub.get("provider") == "owner_preview")
     from .asaas_live import pilot_offer
     offer = pilot_offer(user["id"]) if not sub and not is_owner(user) else None
@@ -194,14 +210,15 @@ def me(authorization: str | None = Header(default=None)):
       "id":user["id"],"email":user.get("email"),
       "admin_access":is_owner(user),"owner_preview":is_preview,
       "subscription_active":bool(sub),
-      "studio_access":bool(sub or oneoff),
+      "studio_access":studio,
+      "welcome_minutes_remaining":welcome,
       "oneoff_active":bool(oneoff),
-      "plan":sub["plan_code"] if sub else oneoff["offer"] if oneoff else None,
+      "plan":sub["plan_code"] if sub else oneoff["offer"] if oneoff else "welcome" if welcome is not None else None,
       "period_end":sub["period_end"] if sub else oneoff["expires_at"] if oneoff else None,
       "unlimited_minutes":bool(sub and sub["plan_code"]=="studio"),
-      "available_minutes":None if sub and sub["plan_code"]=="studio" else credits if sub else float(oneoff["minutes"]) if oneoff else 0,
-      "access_message":("Cortesia sem cobrança" if is_preview else "Assinatura confirmada") if sub else "Créditos avulsos ativos" if oneoff else "Sem plano ativo ou pagamento pendente",
-      "editing_engine_online":bool(sub or oneoff) and worker_available()
+      "available_minutes":None if sub and sub["plan_code"]=="studio" else credits if sub else (float(oneoff["minutes"]) if oneoff else 0)+(welcome or 0),
+      "access_message":("Cortesia sem cobrança" if is_preview else "Assinatura confirmada") if sub else "Créditos avulsos ativos" if oneoff else "Crédito de boas-vindas" if welcome is not None else "Sem plano ativo ou pagamento pendente",
+      "editing_engine_online":studio and worker_available()
     }
 
 @app.get("/api/payment-claims")

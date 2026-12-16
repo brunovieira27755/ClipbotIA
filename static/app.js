@@ -507,7 +507,7 @@ const Rabbit = (() => {
     }
     await Promise.all([
       (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
-      initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";}).catch(()=>{}),
+      initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";const free=el("welcome-offer");if(free)free.hidden=config?.welcome_minutes!==10;}).catch(()=>{}),
     ]);
     if(!el("rd-catalog")){
     if(config?.oneoff_sales_enabled===true){
@@ -1008,13 +1008,21 @@ const Rabbit = (() => {
       if(renewal&&me.subscription_active===true&&me.owner_preview!==true){
         renewal.hidden=false;renewal.textContent="Para confirmar o valor da renovação ou gerenciar a assinatura, consulte o comprovante da contratação ou fale com o suporte.";
       }
-      if(el("account-plan")){const name=packageLabels[allowedPackage(me.plan)]||PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem plano";el("account-plan").textContent=me.owner_preview===true?"Cortesia":me.oneoff_active?name+" avulso":name;}
+      if(el("account-plan")){const name=(me.plan==="welcome"?"Teste grátis":null)||packageLabels[allowedPackage(me.plan)]||PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem plano";el("account-plan").textContent=me.owner_preview===true?"Cortesia":me.oneoff_active?name+" avulso":name;}
       if(el("admin-navigation"))el("admin-navigation").hidden=me.admin_access!==true;
       if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":minuteLabel(me.available_minutes);
-      if(el("account-expiry"))el("account-expiry").textContent=me.oneoff_active&&!me.period_end?"Sem vencimento":dateStr(me.period_end);
+      const welcome=el("welcome-credit-summary");
+      if(welcome&&Number.isFinite(me.welcome_minutes_remaining)){
+        const left=me.welcome_minutes_remaining;
+        welcome.hidden=false;
+        welcome.textContent=left>0
+          ? "Saldo de boas-vindas: "+minuteLabel(left)+" para editar. Concedido uma vez, no primeiro login."
+          : "Seus 10 minutos de boas-vindas foram usados ou estão reservados em projetos.";
+      }
+      if(el("account-expiry"))el("account-expiry").textContent=(me.oneoff_active||me.plan==="welcome")&&!me.period_end?"Sem vencimento":dateStr(me.period_end);
       if(el("account-status")){
         el("account-status").className="status "+(studioAccess?"success":"danger");
-        el("account-status").textContent=me.oneoff_active?"Créditos avulsos ativos. Sem renovação.":me.subscription_active?(me.owner_preview===true?"Acesso de cortesia. Sem cobrança ou renovação.":"Assinatura confirmada."):"O acesso ao editor ainda não está ativo.";
+        el("account-status").textContent=me.oneoff_active?"Créditos avulsos ativos. Sem renovação.":me.subscription_active?(me.owner_preview===true?"Acesso de cortesia. Sem cobrança ou renovação.":"Assinatura confirmada."):me.plan==="welcome"?"Teste grátis. Sem cobrança.":"O acesso ao editor ainda não está ativo.";
       }
       if(el("studio-entry"))el("studio-entry").hidden=!studioAccess;
       const uploadState=el("upload-state");
