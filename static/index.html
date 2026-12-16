@@ -80,7 +80,9 @@
   <link rel="stylesheet" href="/static/fusao.css?v=20261216-conversao">
   <script src="/static/landing-rabbit.js?v=20261216" defer></script>
   <script src="/static/fusao.js?v=4" defer></script>
-  <script src="/static/app.js?v=20261216-conversao" defer></script>
+  <link rel="stylesheet" href="/static/landing-analytics.css?v=1">
+  <!-- RABBIT_LANDING_ANALYTICS -->
+  <script src="/static/app.js?v=20261216-clarity" defer></script>
   <script src="/static/public-webmcp.js?v=1" defer></script>
 </head>
 <body class="rd-home fusion" data-page="home">
@@ -217,7 +219,7 @@
   </section>
   <section class="fx-width closeout fx-rise" id="publicacao"><h2>Seu primeiro corte começa <span>aqui.</span></h2><p class="note">O tamanho do arquivo e o saldo de minutos são limites diferentes. A publicação automática ainda está em testes privados.</p><a class="rd-primary" href="/studio#project-form">Ir para o upload</a></section>
 </main>
-<footer class="fx-width end"><span>© Rabbit Design</span><nav><a href="/sobre">Sobre</a><a href="/contato">Contato</a><a href="/termos">Termos</a><a href="/ajuda">Ajuda</a><a href="#conteudo">Voltar ao início</a></nav></footer>
+<footer class="fx-width end"><span>© Rabbit Design</span><nav><a href="/sobre">Sobre</a><a href="/contato">Contato</a><a href="/termos">Termos</a><a href="/ajuda">Ajuda</a><button id="cookie-preferences" type="button" hidden>Preferências de cookies</button><a href="#conteudo">Voltar ao início</a></nav></footer>
 <dialog id="demo" aria-labelledby="demo-title">
  <div class="dialog-top"><h2 id="demo-title">Do original ao corte</h2><button type="button" class="exit" aria-label="Fechar comparação">×</button></div>
  <div class="angles" role="group" aria-label="Enquadramento"><button data-view="original">Original 16:9</button><button data-view="cut">Corte 9:16</button></div>
@@ -230,7 +232,7 @@
  <p class="note" id="demo-note" aria-live="polite">Mesmo trecho nos dois formatos. O editor processou uma gravação e voz sintéticas com transcrição fornecida; não é depoimento de cliente.</p>
  <details><summary>Ver transcrição</summary><p>Como escolher um trecho que faz sentido fora do podcast? Primeiro, escute a primeira frase como se você nunca tivesse visto o episódio. Se ela começa com “isso mudou tudo”, você provavelmente vai perguntar: isso o quê? Nesse caso, volte um pouco e encontre a pergunta que apresenta o assunto.</p></details>
 </dialog>
-<dialog class="auth-card landing-auth" id="login-card" aria-labelledby="auth-title" aria-describedby="auth-description">
+<dialog class="auth-card landing-auth" id="login-card" data-clarity-mask="true" aria-labelledby="auth-title" aria-describedby="auth-description">
     <button class="auth-close" id="auth-close" type="button" aria-label="Fechar janela">×</button>
     <h2 id="auth-title">Entre na sua conta</h2>
     <p class="muted" id="auth-description">Acesse seu painel Rabbit Design.</p><p class="mini-caption" id="auth-trial-note" hidden>Você recebe 10 minutos para testar quando entrar pela primeira vez. Não pedimos cartão.</p>
@@ -252,5 +254,10 @@
     <button type="button" class="auth-text-button" id="back-to-login" hidden>Voltar para entrar</button>
     <div id="auth-message" role="status" aria-atomic="true"></div>
   </dialog>
+<section id="cookie-analytics" class="cookie-analytics" aria-labelledby="cookie-analytics-title" hidden>
+  <div><h2 id="cookie-analytics-title">Medição opcional</h2>
+  <p>Com sua permissão, o Microsoft Clarity registra cliques, rolagem e gravações da navegação nesta página pública. Você pode recusar sem perder acesso. <a href="/termos#medicao">Como funciona</a></p></div>
+  <div class="cookie-actions"><button type="button" id="cookie-decline">Recusar</button><button type="button" id="cookie-allow">Aceitar medição</button></div>
+</section>
 </body>
 </html>

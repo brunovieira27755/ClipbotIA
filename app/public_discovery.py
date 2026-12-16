@@ -6,6 +6,8 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
+from .landing_analytics import PROJECT_ID, landing_analytics_allowed
+
 PUBLIC = "https://app.rabbitdesign.com.br"
 ORIGINS = {PUBLIC, "https://rabbitdesign.com.br"}
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -84,7 +86,12 @@ def render_home(request: Request) -> Response:
     headers = {**CACHE, "Vary": "Accept", "Link": INDEX_LINKS}
     if wants_markdown(request.headers.get("accept", "")):
         return Response(markdown_home(), media_type="text/markdown", headers=headers)
-    return HTMLResponse((STATIC / "index.html").read_text(encoding="utf-8"), headers=headers)
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    if landing_analytics_allowed(request):
+        html = html.replace("<!-- RABBIT_LANDING_ANALYTICS -->",
+                            f'<script defer src="/static/landing-analytics.js?v=1" data-project="{PROJECT_ID}"></script>')
+        headers["Cache-Control"] = "no-store"
+    return HTMLResponse(html, headers=headers)
 
 
 @router.api_route("/home.md", methods=["GET", "HEAD"])
