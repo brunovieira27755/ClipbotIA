@@ -1,0 +1,8 @@
+# Clarity na landing pública
+Projeto `zu4dmz4jg4`. Primeiro carregamento só após escolha positiva. ConsentV2 libera analytics e mantém Ads em denied. Login, cadastro, Estúdio, painel, pedidos, checkout e URL com parâmetros não reconhecidos não carregam a ferramenta. São aceitos links UTM com os códigos pré-definidos dos criativos Rabbit; parâmetros de autenticação e identificadores de clique não são permitidos. Usuário com sessão salva não inicia o Clarity na página pública. No rodapé, Preferências de cookies permite mudar a escolha. Ao recusar numa página já medida, a preferência é registrada e o navegador recarrega sem o script; as gravações já enviadas não são apagadas por essa ação.
+
+A política de recursos em CSP abre só os domínios necessários do Clarity e só na landing autorizada. Localmente, CI usa um stub, sem enviar eventos de teste a terceiros. No Clarity, confira a ativação do projeto e recomendo manter mascaramento Strict e evitar integrações de anúncios. Não use gravação para inspecionar dados pessoais, nem deduza venda a partir de um clique gravado.
+
+Para desligar novas medições, ajuste `RABBIT_CLARITY_LANDING=0` no serviço web e confirme o cabeçalho e o HTML. Não altere arquivos de pagamento ou autenticação por isso.
+
+Referências: [ConsentV2](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-consent-api-v2); [CSP](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-csp); [Guia ANPD](https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes/guia-orientativo-cookies-e-protecao-de-dados-pessoais.pdf).

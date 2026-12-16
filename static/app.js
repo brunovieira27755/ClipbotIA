@@ -146,6 +146,11 @@ const Rabbit = (() => {
   function showAuth(next, trigger,{trial=false}={}){
     const dialog=el("login-card");
     if(dialog.open)return;
+    // An opted-in landing never opens an authentication form in that document.
+    if(document.documentElement?.dataset?.rabbitClarity === "active"){
+      location.assign(next==="signup"?(trial?"/?auth=signup&entry=teste":"/?auth=signup"):"/?auth=login");
+      return;
+    }
     authTrigger=trigger;trialAuth=trial;
     setMode(next);
     dialog.showModal();

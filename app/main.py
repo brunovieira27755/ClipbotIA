@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .admin_security import is_owner, require_owner
 from .public_discovery import render_home, router as public_discovery_router
+from .landing_analytics import landing_analytics_allowed
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SUPABASE_URL = os.getenv("SUPABASE_URL", "https://cyijeviwqusrgpoqbugx.supabase.co").rstrip("/")
@@ -56,13 +57,18 @@ async def security_headers(request,call_next):
     if request.url.path == "/studio":
         storage = urlsplit(SUPABASE_URL)
         media_directive = f"; media-src 'self' blob: {storage.scheme}://{storage.netloc}"
+    analytics = (response.status_code == 200 and response.headers.get("Content-Type", "").startswith("text/html")
+                 and landing_analytics_allowed(request))
+    clarity_scripts = " https://www.clarity.ms https://scripts.clarity.ms" if analytics else ""
+    clarity_connect = " https://*.clarity.ms" if analytics else ""
+    image_hosts = "https://*.clarity.ms" if analytics else "https:"
     response.headers["Content-Security-Policy"]=(
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
-        "script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data: https:; font-src 'self' data:; "
-        "connect-src 'self' "+SUPABASE_URL+"; form-action 'self'"+media_directive
+        f"script-src 'self'{clarity_scripts}; style-src 'self' 'unsafe-inline'; "
+        f"img-src 'self' data: {image_hosts}; font-src 'self' data:; "
+        "connect-src 'self' "+SUPABASE_URL+clarity_connect+"; form-action 'self'"+media_directive
     )
-    if request.url.path.startswith("/api/") or request.url.path in (
+    if (request.url.path == "/" and "auth" in request.query_params) or request.url.path.startswith("/api/") or request.url.path in (
         "/auth/callback","/auth/reset","/dashboard","/studio","/admin"
     ):
         response.headers["Cache-Control"]="no-store"
