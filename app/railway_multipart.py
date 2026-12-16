@@ -130,10 +130,12 @@ def cleanup_cancelled(row):
 
 @router.post("/api/projects/{pid}/multipart/cancel")
 def cancel(pid:uuid.UUID,authorization:str|None=Header(default=None)):
-    user,row=current(authorization,pid,("draft","cancelled"))
-    if row["status"]=="draft":
+    user,row=current(authorization,pid,("draft","uploaded","cancelled"))
+    if row["status"] in ("draft","uploaded"):
+        # The queue RPC locks the same row before checking 'uploaded' and
+        # switching to 'queued'. If it wins, this compare-and-set cannot delete.
         changed=projects.service("/rest/v1/projects",
-            {"id":"eq."+str(pid),"user_id":"eq."+user["id"],"status":"eq.draft"},
+            {"id":"eq."+str(pid),"user_id":"eq."+user["id"],"status":"eq."+row["status"]},
             payload={"status":"cancelled"},method="PATCH")
         if not isinstance(changed,list) or len(changed)!=1:
             _,row=current(authorization,pid,("cancelled",))

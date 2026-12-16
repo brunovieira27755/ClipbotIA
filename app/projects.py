@@ -143,10 +143,10 @@ def list_projects(authorization:str|None=Header(default=None)):
     return {"projects":rows,"worker_online":worker_available(),"upload_limits":project_upload_limits(user["id"])}
 
 def large_draft_conflict(user_id, previous, fallback):
-    if (railway_upload_mode() and previous["status"]=="draft"
+    if (railway_upload_mode() and previous["status"] in ("draft","uploaded")
             and previous["source_path"]==f'{user_id}/{previous["id"]}/{S3_SOURCE}'):
         return HTTPException(409,{"code":"large_draft_open","project_id":previous["id"],
-            "message":fallback+" Você também pode descartar o envio incompleto."})
+            "message":fallback+" Você também pode descartar esse envio antes de gerar cortes."})
     return HTTPException(409,fallback)
 
 

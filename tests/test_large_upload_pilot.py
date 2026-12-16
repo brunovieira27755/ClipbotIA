@@ -86,3 +86,12 @@ class LargeUploadPilot(TestCase):
             self.assertEqual(filters["user_id"],"eq."+OWNER)
             self.assertEqual(filters["status"],"in.(draft,uploaded)")
             self.assertEqual(db.call_count,2)
+
+
+    def test_railway_conflict_after_upload_still_offers_discard_before_queueing(self):
+        row=self.draft|{"status":"uploaded","source_path":f"{OWNER}/{ID}/source-s3-v1.mp4"}
+        with patch.object(projects,"railway_upload_mode",return_value=True),patch.object(projects,"pilot_origin",return_value="https://bucket.example"),patch.object(projects,"service",side_effect=[[],[row]]):
+            r=self.client.post("/api/projects",headers=AUTH,json=self.payload)
+            self.assertEqual(r.status_code,409,r.text)
+            self.assertEqual(r.json()["detail"]["code"],"large_draft_open")
+            self.assertEqual(r.json()["detail"]["project_id"],ID)

@@ -1094,7 +1094,7 @@ const Rabbit = (() => {
     if(discardLarge)discardLarge.onclick=async()=>{
       const id=blockedDraft;
       if(!id||discardLarge.disabled||el("upload-btn").disabled)return;
-      if(!window.confirm("Descartar o envio incompleto? Nenhum minuto será usado."))return;
+      if(!window.confirm("Descartar o envio anterior? O vídeo ainda não entrou na fila e nenhum minuto será usado."))return;
       discardLarge.disabled=true;
       el("upload-btn").disabled=true;
       try{

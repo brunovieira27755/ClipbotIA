@@ -66,8 +66,8 @@ class RailwayMultipart(unittest.TestCase):
             self.assertEqual(len(storage.call_args.kwargs["MultipartUpload"]["Parts"]),63)
 
 
-    def test_cancel_cannot_touch_another_owner_or_an_uploaded_or_queued_project(self):
-        for rows,status in (([],404),([ROW|{"status":"uploaded"}],409),([ROW|{"status":"queued"}],409)):
+    def test_cancel_cannot_touch_another_owner_or_a_queued_or_processing_project(self):
+        for rows,status in (([],404),([ROW|{"status":"processing"}],409),([ROW|{"status":"queued"}],409)):
             with patch.object(rm.projects,"service",return_value=rows) as db,patch.object(rm,"call") as s3:
                 response=self.c.post(BASE+"/cancel",headers=HEADERS)
                 self.assertEqual(response.status_code,status,response.text)
@@ -93,3 +93,15 @@ class RailwayMultipart(unittest.TestCase):
             self.assertEqual(self.c.post(BASE+"/finish",headers=HEADERS).status_code,409)
             self.assertEqual([c.args[0] for c in storage.call_args_list],
                              ["list_parts","complete_multipart_upload","abort_multipart_upload","delete_object"])
+
+
+    def test_only_unqueued_uploaded_project_can_be_discarded(self):
+        uploaded=ROW|{"status":"uploaded"}
+        cancelled=ROW|{"status":"cancelled"}
+        with patch.object(rm.projects,"service",side_effect=[[uploaded],[cancelled]]) as db,patch.object(rm,"call") as s3:
+            self.assertEqual(self.c.post(BASE+"/cancel",headers=HEADERS).status_code,200)
+            self.assertEqual(db.call_args.args[1]["status"],"eq.uploaded")
+            self.assertEqual(s3.call_args.args,("delete_object",))
+        with patch.object(rm.projects,"service",side_effect=[[uploaded],[],[ROW|{"status":"queued"}]]) as db,patch.object(rm,"call") as s3:
+            self.assertEqual(self.c.post(BASE+"/cancel",headers=HEADERS).status_code,409)
+            s3.assert_not_called()
