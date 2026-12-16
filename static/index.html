@@ -79,7 +79,7 @@
   <link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1">
   <link rel="stylesheet" href="/static/redesign.css?v=20261216-vitrine">
   <script src="/static/redesign-media.js?v=1" defer></script>
-  <script src="/static/app.js?v=20261216-vitrine" defer></script>
+  <script src="/static/app.js?v=20261216-pedidos" defer></script>
   <script src="/static/public-webmcp.js?v=1" defer></script>
 </head>
 <body class="rd-home" data-page="home">
@@ -186,6 +186,7 @@
     <button class="auth-close" id="auth-close" type="button" aria-label="Fechar janela">×</button>
     <h2 id="auth-title">Entre na sua conta</h2>
     <p class="muted" id="auth-description">Acesse seu painel Rabbit Design.</p>
+    <p class="mini-caption" id="plan-hint" hidden aria-live="polite"></p>
     <div id="auth-methods">
       <div class="switches" role="group" aria-label="Acesso à conta">
         <button id="tab-login" type="button" aria-pressed="true" class="active">Entrar</button>
@@ -202,7 +203,6 @@
     <button type="button" class="auth-text-button" id="forgot-password">Esqueci minha senha</button>
     <button type="button" class="auth-text-button" id="back-to-login" hidden>Voltar para entrar</button>
     <div id="auth-message" role="status" aria-atomic="true"></div>
-    <p class="mini-caption" id="plan-hint" hidden></p>
   </dialog>
 </body>
 </html>

@@ -9,7 +9,7 @@ const keep="rabbit_subscription_return";
 const route="/dashboard";
 const store=(entries={})=>new Map(Object.entries(entries));
 async function run(fn,params={}){
- const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200,oneoffEnabled=false,topup=null}=params;
+ const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200,oneoffEnabled=false,topup=null,orderHistory=null}=params;
  const calls=[],nav=[],replaced=[],purchases=[],purchaseLinks=[{hidden:true,dataset:{oneoffBuy:"essencial"}},{hidden:true,dataset:{oneoffBuy:"creator"}}];
  const make=()=>({hidden:true,textContent:"",value:"",dataset:{},firstChild:{},classList:{toggle(){}},children:[],setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},reset(){},showModal(){this.open=true;},close(){this.open=false;},replaceChildren(...children){this.children=children},append(...children){this.children.push(...children)}});
  const dom={"studio-entry":make(),"oneoff-package":Object.assign(make(),{value:"essencial"})};
@@ -28,7 +28,7 @@ async function run(fn,params={}){
   setTimeout:fn=>{queueMicrotask(fn);return 1;},
   fetch:async(p,opts)=>{
    calls.push([p,opts?.method||"GET"]);
-   if(p==="/api/config")return ok({...cfg,billing_mode:mode,oneoff_sales_enabled:oneoffEnabled});
+   if(p==="/api/config")return ok({...cfg,billing_mode:mode,oneoff_sales_enabled:oneoffEnabled,oneoff_order_history:orderHistory!==null});
    if(p.endsWith("/catalogo"))return (oneoffEnabled||topup)?ok({provider:"InfinitePay",billing:"one_off",terms_version:"rabbit-avulso-pj-v1",credit_days:0,packages:[
      {code:"essencial",name:"Essencial",amount_cents:10000,minutes:410},{code:"creator",name:"Creator",amount_cents:15000,minutes:815}
    ]}):ok({},503);
@@ -38,6 +38,7 @@ async function run(fn,params={}){
    if(p==="/api/projects")return ok({projects},projectsCode);
    if(p==="/api/me")return ok({subscription_active:active,editing_engine_online:active,
       ...(topup?{id:"fixture-buyer",oneoff_active:topup.active,oneoff_offers:["essencial","creator"]}:{})},code);
+   if(orderHistory&&p.endsWith("/avulso/pedidos"))return ok({orders:orderHistory});
    if(topup&&p.endsWith("/oferta/essencial"))return ok({code:"essencial",amount_cents:10000,minutes:410,credit_days:0,version:"rabbit-avulso-pj-v1",terms_text:"teste",post_expiry_text:"teste"});
    if(topup&&p.endsWith("/avulso/rapido")){purchases.push(JSON.parse(opts.body));return ok(typeof topup.checkout==="function"?topup.checkout(purchases.length):topup.checkout);}
    if(topup&&p.endsWith("/avulso/verify"))return ok({status:topup.verification||"pending"});
@@ -319,4 +320,40 @@ test("invalid provider host is never followed, and another purchase is always po
  assert.equal(page.purchases[0].attempt,page.purchases[1].attempt);
  await page.buys[0].onclick();
  assert.notEqual(page.purchases[1].attempt,page.purchases[2].attempt);
+});
+
+
+test("a fresh tab finds old orders without issuing or settling anything",async()=>{
+ const paidRef="rabbit-infinite-oneoff-"+"f".repeat(32);
+ const expiredRef="rabbit-infinite-oneoff-"+"a".repeat(32);
+ const fixture={offer:"essencial",amount_cents:10000,minutes:410,created_at:"2026-12-15T13:00:00Z"};
+ const result=await run("initDashboard",{saved:store({rabbit_session:auth}),topup:{active:true,verification:"credited"},
+   orderHistory:[{...fixture,order_ref:paidRef,state:"confirmed"},{...fixture,order_ref:expiredRef,state:"expired_link"}]});
+ assert.equal(result.dom["oneoff-history"].hidden,false);
+ const list=result.dom["oneoff-history-list"].children;
+ assert.equal(list.length,2);
+ list[1].children[1].onclick();
+ assert.match(result.dom["oneoff-return-state"].textContent,/Link expirado/);
+ assert.match(result.dom["oneoff-return-reference"].textContent,new RegExp(expiredRef));
+ assert.equal(result.dom["postpay-coupon-open"].hidden,true);
+ assert.equal(result.calls.some(([p])=>p.endsWith(expiredRef+"/cupom")),false);
+ list[0].children[1].onclick();
+ await new Promise(setImmediate);
+ assert.match(result.dom["oneoff-return-state"].textContent,/Pagamento confirmado/);
+ assert.match(result.dom["oneoff-return-reference"].textContent,new RegExp(paidRef));
+ assert.ok(result.calls.some(([p,m])=>p.endsWith(paidRef+"/cupom")&&m==="GET"));
+ assert.equal(result.calls.some(([,m])=>m==="POST"),false);
+});
+
+
+test("buy login uses the verified package price and clear signup/login paths",async()=>{
+ const page=await run("initLanding",{pathname:"/",search:"?auth=login&entry=oneoff",oneoffEnabled:true,
+   saved:store({rabbit_oneoff_package:JSON.stringify({code:"creator",at:Date.now(),approved:true})})});
+ assert.equal(page.dom["login-card"].open,true);
+ assert.equal(page.dom["tab-login"].textContent,"Já tenho conta");
+ assert.equal(page.dom["tab-signup"].textContent,"Criar conta");
+ assert.match(page.dom["plan-hint"].textContent,/Creator.*150,00.*815/);
+ page.dom["tab-signup"].onclick();
+ assert.match(page.dom["plan-hint"].textContent,/Creator.*150,00.*815/);
+ assert.equal(page.purchases.length,0);
 });
