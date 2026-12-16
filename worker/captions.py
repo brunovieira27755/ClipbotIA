@@ -6,6 +6,8 @@ import unicodedata
 
 _LINE = 32
 _WORDS = 9
+_PREFERRED_WORDS = 6
+_PROTECTED_GROUPS = (("não", "é", "possível"), ("de", "jeito", "nenhum"), ("nunca", "mais"))
 _SECONDS = 3.4
 _PAUSE = .48
 _EDGE = .035
@@ -29,11 +31,41 @@ def _join(words):
     return re.sub(r"\s+([,.;:!?…%])", r"\1", text)
 
 
-def _wrap(words):
+def _plain(word):
+    return word.casefold().strip(".,!?…:;()\"'“”«»")
+
+
+def _protected_boundaries(words):
+    """Keep compact PT-BR phrases and negation attached when there is room."""
+    normalized = tuple(map(_plain, words))
+    keep = {i + 1 for i, word in enumerate(normalized[:-1])
+            if word == "não" and normalized[i + 1]}
+    for phrase in _PROTECTED_GROUPS:
+        for i in range(len(words) - len(phrase) + 1):
+            if normalized[i:i+len(phrase)] == phrase:
+                keep.update(range(i + 1, i + len(phrase)))
+    return keep
+
+
+def _prefers_boundary(size, index, protected, tokens):
+    if size < 3 or index in protected or len(tokens) - index < 3:
+        return False
+    # Start a protected phrase together instead of leaving a single orphan.
+    # Prefer a slightly longer cue to one or two words before a sentence ends.
+    if any(_TERMINATOR.search(token) for token in tokens[index:index + 2]):
+        return False
+    take = 1
+    while take < _PREFERRED_WORDS and index + take in protected:
+        take += 1
+    return size + take > _PREFERRED_WORDS
+
+
+def _wrap(words, editorial=False):
     text = _join(words)
     if len(text) <= _LINE or len(words) == 1:
         return (text,)
     candidates = []
+    protected = _protected_boundaries(words) if editorial else set()
     for i in range(1, len(words)):
         if words[i][0] in ',.;:!?…%':
             continue
@@ -41,10 +73,11 @@ def _wrap(words):
         if len(left) <= _LINE and len(right) <= _LINE:
             orphan = words[i-1].casefold() in _WORD_GLUE
             break_at_pause = left.endswith((",", ";", ":"))
-            candidates.append((orphan * 16 - break_at_pause * 8 + abs(len(left)-len(right)), i, left, right))
+            candidates.append((i in protected, orphan * 16 - break_at_pause * 8 + abs(len(left)-len(right)),
+                               i, left, right))
     if not candidates:
         return None
-    _, _, left, right = min(candidates)
+    _, _, _, left, right = min(candidates)
     return left, right
 
 
@@ -61,11 +94,12 @@ def _valid_timed(seg, bounds):
     return words
 
 
-def portrait_cues(segments, start, end):
+def portrait_cues(segments, start, end, *, editorial=False, reveal_times=()):
     """Keep measured words, no subtitles from outside a reviewed cut.
 
     Do not estimate timings from untimed transcript at a cut edge. For a full
     untimed segment keep the source text and timing instead of guessing.
+    In editorial mode, an explicit reveal must match a measured word onset.
     """
     cues, words = [], []
     for seg in segments:
@@ -80,8 +114,11 @@ def portrait_cues(segments, start, end):
             if a >= start-_EDGE and b <= end+_EDGE:
                 lo, hi = max(start, a), min(end, b)
                 blocks, group = [], []
-                for token in text.split():
-                    if group and (len(group) >= _WORDS or not _wrap(group+[token])):
+                tokens = text.split()
+                keep = _protected_boundaries(tokens) if editorial else set()
+                for i, token in enumerate(tokens):
+                    soft_break = editorial and _prefers_boundary(len(group), i, keep, tokens)
+                    if group and (soft_break or len(group) >= _WORDS or not _wrap(group+[token], editorial)):
                         blocks.append(group)
                         group = []
                     group.append(token)
@@ -93,28 +130,34 @@ def portrait_cues(segments, start, end):
                     begin = lo + (hi-lo)*seen/total
                     seen += len(block)
                     finish = lo + (hi-lo)*seen/total
-                    cues.append((begin, finish, _wrap(block)))
+                    cues.append((begin, finish, _wrap(block, editorial)))
             continue
         for wa, wb, token in timed:
             if wa >= start-_EDGE and wb <= end+_EDGE and min(end, wb)>max(start, wa):
                 words.append((max(start, wa), min(end, wb), token))
     words.sort(key=lambda w: (w[0], w[1]))
     group = []
+    tokens = [w[2] for w in words] if editorial else []
+    keep = _protected_boundaries(tokens)
+    reveals = {round(t * 1000) for t in reveal_times
+               if type(t) in (int, float) and math.isfinite(t) and start <= t < end} if editorial else set()
 
     def emit():
         if group:
-            lines = _wrap([w[2] for w in group])
+            lines = _wrap([w[2] for w in group], editorial)
             cues.append((group[0][0], max(w[1] for w in group), lines))
             group.clear()
 
-    for word in words:
+    for i, word in enumerate(words):
         if group:
             prev = group[-1]
             mark_only = bool(re.fullmatch(r"[,.;:!?…%]+", word[2]))
             previous_sentence = bool(_TERMINATOR.search(prev[2])) and not mark_only
-            if (word[0]-prev[1] >= _PAUSE or previous_sentence
-                or (not mark_only and (len(group) >= _WORDS or word[1]-group[0][0] > _SECONDS))
-                or not _wrap([w[2] for w in group]+[word[2]])):
+            reveal = not mark_only and round(word[0] * 1000) in reveals
+            soft_break = editorial and _prefers_boundary(len(group), i, keep, tokens)
+            if (reveal or word[0]-prev[1] >= _PAUSE or previous_sentence
+                or (not mark_only and (soft_break or len(group) >= _WORDS or word[1]-group[0][0] > _SECONDS))
+                or not _wrap([w[2] for w in group]+[word[2]], editorial)):
                 emit()
         group.append(word)
     emit()
@@ -128,6 +171,17 @@ def portrait_cues(segments, start, end):
             output[-1]["end"] = a
         if round(b*1000) > round(a*1000):
             output.append({"start":a,"end":b,"text":" ".join(lines),"lines":lines})
+    if editorial:
+        # ASS can represent only centiseconds. Round both outputs to that same
+        # grid and never display an observed word before its measured onset.
+        last = max(0, math.floor((end - start) * 100 + 1e-7))
+        quantized = []
+        for cue in output:
+            lo = max(0, math.ceil((cue["start"] - start) * 100 - 1e-7))
+            hi = min(last, math.ceil((cue["end"] - start) * 100 - 1e-7))
+            if hi > lo:
+                quantized.append({**cue, "start": start + lo / 100, "end": start + hi / 100})
+        return quantized
     return [cue for cue in output if round((cue["end"]-start)*1000)>round((cue["start"]-start)*1000)]
 
 
@@ -202,3 +256,18 @@ def write_portrait_caption_ass(cues, start, end, path):
         return False
     Path(path).write_text(_CAPTION_ASS_HEADER + "".join(events),encoding="utf-8-sig")
     return True
+
+def transcription_review_times(segments, start, end, *, maximum=4):
+    """Flag low-confidence words using source context; don't guess replacement text."""
+    times = set()
+    for segment in segments:
+        for word in segment.get("words", []):
+            confidence = word.get("confidence")
+            time = word.get("start")
+            if (type(confidence) not in (int, float) or not 0 <= confidence < 0.40
+                    or type(time) not in (int, float) or not start <= time < end):
+                continue
+            token = str(word.get("text", "")).strip(" .,!?:;—–").casefold()
+            if len(token) >= 3 or (len(token) > 0 and token.isdigit()):
+                times.add(int(time - start))
+    return sorted(times)[:maximum]

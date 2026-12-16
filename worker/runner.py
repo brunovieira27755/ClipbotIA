@@ -20,6 +20,7 @@ BUCKET_OUT="videos-editados"
 MAX_OUTPUT_BYTES=50*1024*1024
 WORKER_ID=os.getenv("RABBIT_WORKER_ID","rabbit-editor-primary")
 ACTIVE_JOB={"id":None}
+_RESOLVED_CAPTION_MODES=("classic","dynamic","clean")
 
 
 class EditFailure(RuntimeError):
@@ -197,29 +198,65 @@ def process(job):
                                     duration=length,on_progress=report_transcription_progress)
         update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":35})
         if settings:
-            from . import studio
+            from . import gpt_editorial_director as editorial_director, studio
             reviews=table("video_outputs",{"select":"editorial_feedback","user_id":"eq."+uid,
                           "editorial_report->>focus":"eq."+settings["focus"],
                           "editorial_report->>profile":"eq."+settings.get("profile","Principal"),"editorial_feedback":"not.is.null",
                           "order":"created_at.desc","limit":"3"})
             feedback=[r["editorial_feedback"] for r in reviews]
+            settings=dict(settings)
             if settings["caption"]=="adaptive":
-                settings["caption"]=next((f["next_caption"] for f in feedback if f.get("next_caption")),"dynamic")
+                approved=(saved_plan or {}).get("approved") or []
+                frozen=approved[0].get("caption_resolved") if approved else None
+                if (frozen in _RESOLVED_CAPTION_MODES
+                        and all(clip.get("caption_resolved")==frozen for clip in approved)):
+                    settings["caption"]=frozen
+                else:
+                    settings["caption"]=next((f["next_caption"] for f in feedback
+                                               if f.get("next_caption") in _RESOLVED_CAPTION_MODES),"dynamic")
+            if saved_plan and not all(
+                clip.get("editorial_version")==2 for clip in (saved_plan.get("approved") or [])
+            ):
+                settings["legacy_review"] = True
             brief=" ".join([settings["instruction"],settings["focus"]])
             if saved_plan:
                 selected=saved_plan["approved"]
                 director=selected[0]["director"]
             else:
+                trial = False
                 if settings.get("keep_whole"):
                     if not 70<=length<=90:raise EditFailure("whole_duration")
                     selected=studio.whole_clip(segments,length)
                 else:
-                    try:selected=select_contextual_clips(segments,length,count,target,brief=brief)
-                    except RuntimeError as err:raise EditFailure("dialogue") from err
-                selected,director=studio.direct(selected,segments,settings,feedback)
+                    trial = editorial_director.continuous_layout_enabled(settings)
+                    alternatives = [] if trial else None
+                    try:
+                        selected=select_contextual_clips(
+                            segments,length,count,target,brief=brief,
+                            **({"continuous_alternatives":alternatives} if alternatives is not None else {}),
+                        )
+                    except RuntimeError as err:
+                        raise EditFailure("dialogue") from err
+                if trial:
+                    with timed_stage("editorial_direction_v2"):
+                        current = {"clips":selected,"segments":segments,"instruction":brief}
+                        if editorial_director.enabled():
+                            plan = editorial_director.apply_continuous_to_plan(current,alternatives or [],length)
+                        else:
+                            plan = editorial_director.apply_local_direction(current,alternatives or [],length)
+                    selected = plan["clips"]
+                    director = plan.get("gpt_editorial",{}).get("status","local")
+                else:
+                    selected,director=studio.direct(selected,segments,settings,feedback)
                 if settings.get("review_first"):
                     candidates=[{k:v for k,v in clip.items() if k in ("start","end","text","reason","gpt_editorial_note")}
                                 | {"director":director} for clip in selected]
+                    if trial:
+                        # Stored intact by hold and approval. Manual trim removes
+                        # stale editorial notes, but must preserve caption mode.
+                        for candidate in candidates:
+                            candidate["caption_resolved"] = settings["caption"]
+                            candidate["editorial_version"] = 2
                     transcript=[s for s in segments if any(s["end"]>c["start"] and s["start"]<c["end"] for c in selected)]
                     rpc("studio_hold_for_review",{"p_job":jid,"p_candidates":candidates,"p_segments":transcript})
                     return
@@ -234,7 +271,9 @@ def process(job):
             report={}
             with timed_stage("render_clip"):
                 if settings:
-                    report["report"]=studio.render(source_file,lower_file,music_file,out,clip,segments,settings,meta,director,research)
+                    clip_director = ("manual" if clip.get("manual_range") and clip.get("caption_resolved")
+                                     else director)
+                    report["report"]=studio.render(source_file,lower_file,music_file,out,clip,segments,settings,meta,clip_director,research)
                 else:
                     write_srt(segments,clip["start"],clip["end"],srt)
                     render_clip(source_file,out,clip,srt,lower_file)
@@ -253,7 +292,10 @@ def process(job):
 def loop():
     from .publication import poll
     threading.Thread(target=poll,args=(rpc,request,update,SUPA),daemon=True).start()
+    from . import gpt_editorial_director as editorial_director
     print("Rabbit beta worker: Whisper/context and optional GPT, single-instance",flush=True)
+    print("rabbit_editorial_ready continuous_v2=%s remote_director=%s" %
+          (editorial_director.continuous_trial_enabled(), editorial_director.enabled()),flush=True)
     threading.Thread(target=_heartbeat_loop,daemon=True).start()
     last_recovery=0
     while True:

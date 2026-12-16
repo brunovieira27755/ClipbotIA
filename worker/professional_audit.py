@@ -2,6 +2,7 @@
 from __future__ import annotations
 import math
 import re
+import subprocess
 import unicodedata
 
 VERSION = 'professional-audit-439-v1'
@@ -77,3 +78,32 @@ def audit_plan(plan):
     return {'version':VERSION,'clips':rows,'ready':bool(rows) and all(c['pass_to_render'] for c in rows),
             'score_mean':round(sum(c['score'] for c in rows)/len(rows),1) if rows else 0,
             'disclaimer':'Auditoria semântica aproximada: timestamps de fala não comprovam acontecimentos visuais ou qualidade de montagem.'}
+
+
+def audit_rendered_frames(path, duration, change_times=()):
+    """Bounded final composition check; dark imagery can be source-intentional."""
+    # Core cadence plus positions distributed across the actual change list.
+    # Limit subprocess work on very frenetic sources; this is not full decoding.
+    last = max(0., duration - .25)
+    changes = sorted({min(last, t) for value in change_times if 0 <= (t := _num(value)) <= duration})
+    if len(changes) > 6:
+        changes = [changes[round(i * (len(changes) - 1) / 5)] for i in range(6)]
+    offsets = sorted({round(x, 3) for x in [0., min(last, duration/2), last, *changes]})
+    dark, unreadable = [], []
+    for offset in offsets:
+        try:
+            result = subprocess.run([
+                "ffmpeg", "-v", "error", "-nostdin", "-ss", f"{offset:.3f}",
+                "-threads", "2", "-i", str(path), "-map", "0:V:0",
+                "-vf", "scale=48:86,format=gray", "-frames:v", "1",
+                "-threads:v", "1", "-f", "rawvideo", "pipe:1",
+            ], check=True, capture_output=True, timeout=4)
+            pixels = result.stdout
+            if len(pixels) != 48*86:
+                unreadable.append(offset)
+            elif sum(px <= 14 for px in pixels) >= .98 * len(pixels):
+                dark.append(offset)
+        except (OSError, subprocess.SubprocessError):
+            unreadable.append(offset)
+    return {"sample_times_s":offsets,"mostly_dark_s":dark,"unreadable_s":unreadable,
+            "disclaimer":"Amostras do MP4 final; quadros escuros podem pertencer ao original."}

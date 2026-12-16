@@ -97,6 +97,7 @@ def _whisper_segments(model, audio, *, offset=0, limit=math.inf, min_start=0,
     segments, _ = model.transcribe(audio, beam_size=3, vad_filter=True,
                                    word_timestamps=True, language="pt")
     owned_from = max(min_start, previous_end)
+    capture_confidence = os.getenv("RABBIT_EDITORIAL_V2_ENABLED") == "1"
     for seg in segments:
         start = round(float(seg.start) + offset, 3)
         end = min(round(float(seg.end) + offset, 3), limit)
@@ -112,7 +113,11 @@ def _whisper_segments(model, audio, *, offset=0, limit=math.inf, min_start=0,
             w_end = min(end, round(float(word.end) + offset, 3))
             w_text = word.word.strip()
             if w_end > w_start and w_text:
-                words.append({"start": w_start, "end": w_end, "text": w_text})
+                row = {"start": w_start, "end": w_end, "text": w_text}
+                probability = getattr(word, "probability", None)
+                if capture_confidence and isinstance(probability, (int,float)) and 0 <= probability <= 1:
+                    row["confidence"] = round(float(probability), 3)
+                words.append(row)
         # A resegmented phrase may begin in the previous core yet still
         # contain clearly timed words that window did not retain. Keep only
         # words after both the core boundary and the last accepted segment.
@@ -160,7 +165,7 @@ def transcribe(source: Path, model_name: str = "base", *, duration=None, on_prog
     return output
 
 
-def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=False, brief=""):
+def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=False, brief="", continuous_alternatives=None):
     """Select complete transcript-grounded windows of 70–90 seconds.
 
     No arbitrary padding to meet billing/user clip quotas, no fragments ending
@@ -304,7 +309,45 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
                 )
                 if len(selected) >= len(baseline):
                     chosen = selected
-    return sorted(chosen, key=lambda item: item["start"])
+    chosen = sorted(chosen, key=lambda item: item["start"])
+    if continuous_alternatives is not None:
+        continuous_alternatives.extend(_continuous_alternatives(chosen, candidates, valid, cues))
+    return chosen
+
+
+def _continuous_alternatives(batch, candidates, segments, cues):
+    """Attach up to two meaningful, locally admissible alternatives per story."""
+    starts = {round(seg["start"], 3): i for i, seg in enumerate(segments)}
+    alternatives = []
+    for index, clip in enumerate(batch):
+        peers = batch[:index] + batch[index+1:]
+        opening_variant = ending_variant = None
+        for option in candidates:
+            start, end = option["start"], option["end"]
+            ds, de = abs(start - clip["start"]), abs(end - clip["end"])
+            if (not (1.0 <= max(ds, de) <= 9.0 and min(ds, de) <= 2.5)
+                    or _overlap(clip, option) < .82 * max(end-start, clip["end"]-clip["start"])
+                    or option["score"] < clip["score"] - 18
+                    or any(_overlap(option, other) for other in peers)):
+                continue
+            first = starts[start]
+            if ds and first:
+                previous = segments[first-1]
+                gap = segments[first]["start"] - previous["end"]
+                text = norm(segments[first]["text"]).strip()
+                if (gap < 0 or cues[first]["weak_start"] or _GREETING_START.search(text)
+                        or _EMPTY_PREFACE.fullmatch(text)
+                        or (gap <= 2 and cues[first-1]["question"] and _DEPENDENT_REPLY.search(text))
+                        or (gap < .55 and not _SENTENCE_END.search(previous["text"].strip()))):
+                    continue
+            if de >= 1 and ending_variant is None:
+                ending_variant = option
+            elif de < 1 and opening_variant is None:
+                opening_variant = option
+            if opening_variant is not None and ending_variant is not None:
+                break
+        alternatives.append([x for x in (clip, opening_variant, ending_variant) if x is not None])
+    return alternatives
 
 
 def _overlap(a, b):

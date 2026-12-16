@@ -5,14 +5,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import ai_visual_editor as visual
-from . import clean_framing, gpt_editorial_director, webcam_detector
-from .captions import context_in_cut, portrait_cues, write_portrait_caption_ass
+from . import clean_framing, editorial_audio, gpt_editorial_director, webcam_detector
+from .captions import context_in_cut, portrait_cues, transcription_review_times, write_portrait_caption_ass
 from .editorial import face_positions, pane_filter, validate_rendered_clip, write_camera, write_srt
 from .quality import probe_source
-from .framing import podcast_crop_factor
+from .framing import guarded_podcast_crop_factor, podcast_crop_factor
 from .research import ResearchEngine
 from .titles import FALLBACK_TITLE, clean_title, complete_quotes, make_title_ass, quote_passages, rank_title_quotes
-from .professional_audit import audit_clip
+from .professional_audit import audit_clip, audit_rendered_frames
 
 
 def whole_clip(segments,length):
@@ -104,6 +104,7 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
     fps = meta["fps_ratio"] if 1 <= meta["fps"] <= 60 else "60" if meta["fps"] > 60 else "30"
     layout = settings["layout"]
     warnings = []
+    editorial_v2 = gpt_editorial_director.continuous_layout_enabled(settings) and not settings.get("legacy_review")
     soundtrack = soundtrack_window(settings.get("soundtrack"),length) if music else None
     if music and not soundtrack and (settings.get("soundtrack") or {}).get("volume_percent",12):
         warnings.append("O início da trilha ficou fora deste corte.")
@@ -119,7 +120,20 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
     height = 864 if (lower and not broll) or webcam else 1920
     actions = []
     in_cut = list(context_in_cut(segments,start,end))
-    if settings["caption"] == "dynamic":
+    if editorial_v2 and settings["caption"] != "clean":
+        review_times = transcription_review_times(in_cut, start, end)
+        if review_times:
+            stamps = ", ".join(f"{seconds // 60}:{seconds % 60:02d}" for seconds in review_times)
+            warnings.append("Confira a transcrição nos pontos de baixa confiança: " + stamps + ".")
+    fixed_camera = layout == "solo" and settings.get("fixed_camera") is True
+    if editorial_v2:
+        dynamic = settings["caption"] == "dynamic"
+        camera = layout == "solo" and not lower and not fixed_camera
+        if dynamic or camera:
+            actions = visual.validate_actions(visual.plan_visual_actions(
+                clip,segments,meta["display_width"],meta["display_height"],settings["focus"],
+                highlights=dynamic,camera=camera),length)
+    elif settings["caption"] == "dynamic":
         actions = visual.validate_actions(visual.plan_visual_actions(clip,segments,meta["display_width"],
                                           meta["display_height"],settings["focus"]),length)
     graph = []
@@ -135,12 +149,13 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
         actions = [a for a in actions if a["type"] != "speech_highlight"]
     elif show_opening_title:
         actions = [a for a in actions if a["type"] != "speech_highlight" or a["start"] >= 3]
-    fixed_camera = layout == "solo" and settings.get("fixed_camera") is True
     if fixed_camera:
         actions = [action for action in actions if action.get("type") != "camera_cut"]
     export_profile = "compact" if settings.get("export_profile") == "compact" else "standard"
     crf,maxrate,bufsize = ("23","2400k","4800k") if export_profile == "compact" else ("19","3800k","7600k")
-    audit=audit_clip({**clip,"ai_edit_actions":actions},in_cut)
+    audit = None if editorial_v2 else audit_clip({**clip,"ai_edit_actions":actions},in_cut)
+    scale = 1.
+    tracking = None
     with TemporaryDirectory(prefix="rabbit_studio_") as tmp:
         folder = Path(tmp)
         cmd = ["ffmpeg","-v","error","-nostdin","-y","-ss",str(start),"-threads","2","-f","mov","-i",str(source.resolve())]
@@ -156,12 +171,51 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+","+pane_filter(height)
         else:
             podcast = layout == "solo" and not lower and settings["focus"] == "podcast"
-            framing_stats = [] if podcast else None
-            points = (face_positions(source,start,length,folder,framing_stats=framing_stats)
-                      if podcast else face_positions(source,start,length,folder))
-            write_camera(points,length,folder/"camera.txt")
-            scale = podcast_crop_factor(framing_stats) if podcast else 1.0
-            top = "[0:V:0]setpts=PTS-STARTPTS,fps="+fps+",sendcmd=f=camera.txt,"+pane_filter(height,track=True,crop_factor=scale)
+            solo_v2 = editorial_v2 and layout in {"solo","broll"} and not lower
+            if solo_v2:
+                tracking, framing_stats = {}, []
+                points=face_positions(source,start,length,folder,framing_stats=framing_stats,tracking_stats=tracking)
+                output_rate = min(60.,meta["fps"]) if meta["fps"] >= 1 else 30.
+                write_camera(points,length,folder/"camera.txt",fps=output_rate)
+                # A second crop is unsafe against unknown pixel geometry or
+                # when the face/composition is already tight.
+                square_sar = meta.get("sample_aspect_ratio") in (None,"1:1","0:1","N/A")
+                if podcast and square_sar and not tracking["open_intervals"]:
+                    scale=guarded_podcast_crop_factor(framing_stats,meta["display_width"],meta["display_height"])
+                known=sorted(x for x in framing_stats if x is not None)
+                safe_effect=(len(known)>=4 and len(known)>=.80*len(framing_stats)
+                             and .18<=known[len(known)//2]<=.38 and known[-1]<=.45
+                             and not tracking["open_intervals"] and square_sar and scale == 1.)
+                if not safe_effect:
+                    actions=[a for a in actions if a["type"]!="camera_cut"]
+                else:
+                    for action in actions:
+                        if action["type"]=="camera_cut":
+                            action["reason"]="Após a frase transcrita; reação visual não confirmada"
+            else:
+                framing_stats = [] if podcast else None
+                points = (face_positions(source,start,length,folder,framing_stats=framing_stats)
+                          if podcast else face_positions(source,start,length,folder))
+                write_camera(points,length,folder/"camera.txt")
+                scale = podcast_crop_factor(framing_stats) if podcast else 1.
+            top_proc = "setpts=PTS-STARTPTS,fps="+fps+",sendcmd=f=camera.txt,"+pane_filter(height,track=True,crop_factor=scale)
+            if tracking and tracking["open_intervals"]:
+                intervals=tracking["open_intervals"]
+                # Limit filter-expression work for very choppy videos.
+                if len(intervals)>8:
+                    intervals=[(0.,length)]
+                tracking["open_intervals"]=intervals
+                when="+".join(f"gte(t,{a:.3f})*lt(t,{b:.3f})" for a,b in intervals)
+                graph.append("[0:V:0]split=2[tracked_src][wide_src]")
+                graph.append("[wide_src]setpts=PTS-STARTPTS,fps="+fps+
+                             ",scale=w='max(2,trunc(min(1080,1920*dar)/2)*2)':"
+                             "h='max(2,trunc(min(1920,1080/dar)/2)*2)':flags=lanczos,setsar=1,"
+                             "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,format=yuv420p[wide]")
+                graph.append("[tracked_src]"+top_proc+"[tracked]")
+                top="[tracked][wide]overlay=enable='"+when+"':shortest=1"
+                warnings.append("O plano abriu onde o rosto não pôde ser seguido com segurança.")
+            else:
+                top="[0:V:0]"+top_proc
         if lower:
             if lower.suffix == ".mp4":
                 cmd += ["-stream_loop","-1","-f","mov"]
@@ -173,7 +227,8 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             lower_plan = clean_framing.pane_plan(lower,1080,pane_height,duration=length)
             graph.append(clean_framing.pane_filter("[1:V:0]","bottom",1080,pane_height,fps,lower_plan))
         graph.append(top+"[framed]")
-        effects, label = visual.camera_filter("[framed]",actions if layout=="solo" else [],1080,height)
+        effects, label = visual.camera_filter("[framed]",actions if layout=="solo" else [],1080,height,
+                                              guard_zoom=editorial_v2)
         graph.extend(effects)
         if broll:
             cue=next((s for s in segments if start+2<=s["start"]<end-2 and
@@ -187,7 +242,8 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             graph.append(label+"[bottom]vstack=shortest=1[composed]")
             label = "[composed]"
         srt = folder/"captions.srt"
-        caption_segments = portrait_cues(segments, start, end) if settings["caption"] != "clean" else in_cut
+        caption_segments = (portrait_cues(segments, start, end, editorial=editorial_v2)
+                            if settings["caption"] != "clean" else in_cut)
         write_srt(caption_segments, start,end,srt)
         filters = ["format=yuv420p"]
         if settings["caption"] != "clean" and write_portrait_caption_ass(caption_segments,start,end,folder/"captions.ass"):
@@ -199,20 +255,42 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             filters.append("ass=title.ass")
         graph.append(label+",".join(filters)+"[video]")
         audio = "[0:a:0]asetpts=PTS-STARTPTS"
-        if settings["normalize_audio"]:
-            audio += ",highpass=f=65,loudnorm=I=-16:TP=-1.5:LRA=11"
         if soundtrack:
             cmd += ["-stream_loop","-1","-f","mp3","-i",str(music.resolve())]
-            graph.extend([audio+"[voice]",soundtrack_filter(2 if lower else 1,soundtrack),
-                          "[voice][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.94[audio]"])
+        if editorial_v2:
+            graph.extend(editorial_audio.final_mix_graph(
+                audio, soundtrack_filter(2 if lower else 1,soundtrack) if soundtrack else None,
+                settings["normalize_audio"]))
         else:
-            graph.append(audio+"[audio]")
+            if settings["normalize_audio"]:
+                audio += ",highpass=f=65,loudnorm=I=-16:TP=-1.5:LRA=11"
+            if soundtrack:
+                graph.extend([audio+"[voice]",soundtrack_filter(2 if lower else 1,soundtrack),
+                              "[voice][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.94[audio]"])
+            else:
+                graph.append(audio+"[audio]")
         cmd += ["-filter_complex_threads","2","-filter_complex",";".join(graph),"-map","[video]","-map","[audio]",
                 "-t",str(length),"-r:v",fps,"-fps_mode:v","cfr","-c:v","libx264","-threads:v","2","-preset","veryfast","-crf",crf,
                 "-maxrate",maxrate,"-bufsize",bufsize,"-pix_fmt","yuv420p","-c:a","aac","-ar","48000",
                 "-b:a","192k","-movflags","+faststart",str(dest.resolve())]
         subprocess.run(cmd,cwd=folder,capture_output=True,check=True,timeout=1800)
         validate_rendered_clip(dest,length)
+        mix_metrics = editorial_audio.measure_final_audio(dest) if editorial_v2 and settings["normalize_audio"] else None
+        if mix_metrics and mix_metrics["true_peak_dbtp"] > -1.5:
+            warnings.append("O pico da mixagem exportada ficou acima da referência de −1,5 dBTP.")
+        if editorial_v2:
+            # Include only the actions that reached the final composition.
+            audit=audit_clip({**clip,"ai_edit_actions":actions},in_cut)
+            changes=[t for a in actions if a["type"] in {"camera_cut","broll"} for t in (a["start"],a["end"])]
+            if tracking:
+                changes+=tracking["scene_times"]+[t for span in tracking["open_intervals"] for t in span]
+                audit["framing_observations"]=tracking
+            media=audit_rendered_frames(dest,length,changes)
+            audit["final_frames"]=media
+            if media["mostly_dark_s"]:
+                warnings.append("Há quadros quase pretos nas amostras do MP4; confira se fazem parte da fonte.")
+            if media["unreadable_s"]:
+                warnings.append("A auditoria visual não conseguiu ler todas as amostras do MP4.")
         with dest.open("rb") as output:
             checksum=hashlib.file_digest(output,"sha256").hexdigest()
         return {"title":title,"start":start,"end":end,"reason":clip["reason"],"focus":settings["focus"],
@@ -220,4 +298,5 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
                 "layout":layout,"fps":fps,"export_profile":export_profile,"fixed_camera":fixed_camera,"warnings":warnings,"director":director,"notes":clip.get("gpt_editorial_note",{}),
                 "transcript":" ".join(passage)[:14000],"subtitles":srt.read_text("utf-8")[:55000],
                 "actions":actions,"research":research,"sha256":checksum,"audit":audit,
+                **({"audio_measurement":mix_metrics} if mix_metrics else {}),
                 **({"soundtrack":{k:v for k,v in soundtrack.items() if k!="legacy_shape"}} if soundtrack else {})}
