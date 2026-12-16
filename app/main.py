@@ -56,11 +56,18 @@ async def security_headers(request,call_next):
     if request.url.path == "/studio":
         storage = urlsplit(SUPABASE_URL)
         media_directive = f"; media-src 'self' blob: {storage.scheme}://{storage.netloc}"
+    resumable_directive=""
+    if request.url.path=="/studio" and os.getenv("RABBIT_TUS_LARGE_UPLOAD")=="1":
+        from .projects import pilot_origin
+        try:
+            resumable_directive=" "+pilot_origin()
+        except HTTPException:
+            pass
     response.headers["Content-Security-Policy"]=(
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
         "script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: https:; font-src 'self' data:; "
-        "connect-src 'self' "+SUPABASE_URL+"; form-action 'self'"+media_directive
+        "connect-src 'self' "+SUPABASE_URL+resumable_directive+"; form-action 'self'"+media_directive
     )
     if request.url.path.startswith("/api/") or request.url.path in (
         "/auth/callback","/auth/reset","/dashboard","/studio","/admin"
@@ -448,6 +455,8 @@ from .asaas_live import router as asaas_live_router
 from .projects import router as projects_router
 from .assistant import router as assistant_router
 app.include_router(projects_router)
+from .railway_multipart import router as railway_multipart_router
+app.include_router(railway_multipart_router)
 from app.social import router as social_router
 app.include_router(social_router)
 app.include_router(assistant_router)

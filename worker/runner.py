@@ -4,14 +4,15 @@ Contextual transcript selection, optional GPT ranking and portrait FFmpeg export
 Requires a dedicated Railway service with RAM/CPU, ffmpeg, private Supabase key.
 Deploy ONE instance until a production-safe distributed queue is implemented.
 """
-import json,os,subprocess,tempfile,time,math,threading
+import json,os,subprocess,tempfile,time,math,threading,shutil
 from contextlib import contextmanager
 from datetime import datetime,timezone
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode,quote
 from urllib.request import Request,urlopen
-from media_uploads import MAX_FILE_BYTES, storage_objects
+from railway_upload import S3_SOURCE, get_response as s3_response
+from media_uploads import MAX_FILE_BYTES, PILOT_MAX_BYTES, PILOT_BUCKET, PILOT_SOURCE, storage_objects
 
 SUPA=os.environ["SUPABASE_URL"].rstrip("/")
 KEY=os.environ["SUPABASE_SERVICE_ROLE_KEY"]
@@ -94,16 +95,28 @@ def _heartbeat_loop():
 
 def download_storage(object_path,dest,bucket=BUCKET_IN,declared_size=None):
     count=0
+    on_railway=bucket==BUCKET_IN and object_path.endswith("/"+S3_SOURCE)
+    if on_railway and (type(declared_size) is not int or not MAX_FILE_BYTES<declared_size<=PILOT_MAX_BYTES):
+        raise EditFailure("media")
+    objects=[("railway-source-v1",object_path,declared_size)] if on_railway else storage_objects(bucket,object_path,declared_size)
+    large=on_railway or objects[0][0]==PILOT_BUCKET
+    if large and shutil.disk_usage(Path(dest).parent).free<declared_size+512*1024*1024:
+        raise EditFailure("processing")
+    max_bytes=PILOT_MAX_BYTES if large else MAX_FILE_BYTES
     with open(dest,"wb") as fp:
-        for b,key,expected in storage_objects(bucket,object_path,declared_size):
+        for b,key,expected in objects:
             req=Request(SUPA+"/storage/v1/object/"+b+"/"+quote(key,safe="/"),
                         headers={"apikey":KEY,"Authorization":"Bearer "+KEY})
             part_size=0
-            with urlopen(req,timeout=120) as response:
+            if on_railway:
+                from contextlib import closing
+                body=closing(s3_response(key))
+            else:body=urlopen(req,timeout=120)
+            with body as response:
                 while chunk:=response.read(1024*1024):
                     part_size+=len(chunk)
                     count+=len(chunk)
-                    if count>MAX_FILE_BYTES or (expected is not None and part_size>expected):
+                    if count>max_bytes or (expected is not None and part_size>expected):
                         raise EditFailure("media")
                     fp.write(chunk)
             if expected is not None and part_size!=expected:raise EditFailure("media")
@@ -119,6 +132,20 @@ def duration(path):
     if not math.isfinite(seconds) or seconds<=1 or seconds>8*3600:
         raise EditFailure("media")
     return seconds
+
+def validate_pilot_mp4(path):
+    cmd=["ffprobe","-v","error","-show_entries","format=format_name:stream=codec_type:stream_disposition=attached_pic","-of","json",str(path)]
+    try:
+        report=json.loads(subprocess.check_output(cmd,text=True,timeout=40,stderr=subprocess.DEVNULL))
+        formats=report.get("format",{}).get("format_name","").split(",")
+        if "mp4" not in formats or not any(
+            stream.get("codec_type")=="video" and stream.get("disposition",{}).get("attached_pic")==0
+            for stream in report.get("streams",[])
+        ):
+            raise ValueError("missing original video")
+    except (subprocess.SubprocessError,ValueError,TypeError,AttributeError) as exc:
+        raise EditFailure("media") from exc
+
 
 def update(name,filters,fields):
     return table(name,filters,fields,"PATCH")
@@ -145,6 +172,7 @@ def process(job):
         if projects[0].get("music_bytes"):
             music_file=Path(tmp)/"music.mp3"
             download_storage(f"{uid}/{job['project_id']}/music.mp3",music_file,"project-soundtracks",projects[0]["music_bytes"])
+        if source.endswith(("/"+PILOT_SOURCE,"/"+S3_SOURCE)):validate_pilot_mp4(source_file)
         length=duration(source_file)
         minutes=math.ceil(length/60*100)/100
         saved_plan=None
