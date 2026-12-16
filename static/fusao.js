@@ -22,13 +22,22 @@
   }
   const demo=$("#demo"),original=$("#rd-source"), cut=$("#rd-cut"), films=[original,cut], scrub=$("#seek"),toggle=$("#switch"), expand=$("#expand");
   const phone=matchMedia("(max-width:760px)");
-  let active="cut",run=0,playing=false,time=0;
+  const sound=$("#demo-sound");
+  const description="Mesmo trecho nos dois formatos. O editor processou uma gravação e voz sintéticas com transcrição fornecida; não é depoimento de cliente.";
+  let active="cut",run=0,playing=false,time=0,duration=22.06,withSound=false;
+  const stamp=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");
+  function applySound(){
+    for(const v of films)v.muted=!withSound||v!==master();
+    sound.setAttribute("aria-pressed",String(withSound));
+    sound.textContent=withSound?"Silenciar":"Ativar som";
+  }
+  sound.onclick=()=>{withSound=!withSound;applySound();};
+  for(const a of all("[data-close-demo]"))a.onclick=()=>demo.close();
   function clock(){
-    scrub.value=time; $("#stamp").textContent="0:0"+Math.floor(time)+" / 0:06";
-    $(".crop").classList.toggle("right",time>=3);
+    scrub.value=time; $("#stamp").textContent=stamp(time)+" / "+stamp(duration);
   }
   function seek(t){
-    time=Math.min(5.97,Math.max(0,t));clock();
+    time=Math.min(duration-.01,Math.max(0,t));clock();
     for(const v of films)if(v.readyState)v.currentTime=time;
   }
   function control(){
@@ -36,11 +45,11 @@
     toggle.querySelector("use").setAttribute("href",playing?"#pause":"#play");
   }
   function pause(){run++;playing=false;films.forEach(v=>v.pause());control();}
-  const master=()=>phone.matches&&active==="cut"?cut:original;
+  const master=()=>active==="cut"?cut:original;
   async function play(){
     if(!demo.open)return;
     const attempt=++run;
-    playing=true;control();
+    playing=true;control();applySound();
     const visible=phone.matches?[master()]:films;
     for(const v of films)if(!visible.includes(v))v.pause();
     try{
@@ -56,15 +65,19 @@
   function choose(view){
     active=view;demo.dataset.view=view;
     all(".angles button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===view)));
-    seek(time);
+    seek(time);applySound();
     if(playing)play();
   }
   for(const v of films){
-    v.addEventListener("loadedmetadata",()=>{v.currentTime=time;});
+    v.addEventListener("loadedmetadata",()=>{
+      if(Number.isFinite(v.duration)&&v.duration>0){duration=Math.min(duration,v.duration);scrub.max=duration;}
+      v.currentTime=Math.min(time,duration-.01);clock();
+    });
     v.addEventListener("timeupdate",()=>{
       if(v!==master()||!playing||v.seeking)return;
       time=v.currentTime;clock();
-      if(!phone.matches && Math.abs(cut.currentTime-time)>.135 && cut.readyState && !cut.seeking)cut.currentTime=time;
+      const follower=v===cut?original:cut;
+      if(!phone.matches && Math.abs(follower.currentTime-time)>.18 && follower.readyState && !follower.seeking)follower.currentTime=time;
     });
     v.addEventListener("click",()=>toggle.click());
   }
@@ -73,9 +86,13 @@
   for(const b of all("[data-demo]"))b.onclick=()=>{
     if(typeof Rabbit!=="undefined")Rabbit.trackDemo?.();
     demo.showModal();
-    $("#demo-note").textContent="Demonstração ilustrativa, sem áudio. O enquadramento acompanha quem está falando.";
-    for(const v of films){if(!v.hasAttribute("src"))v.src=v.dataset.src;}
-    time=b.dataset.demo==="focus"?2.35:0;
+    $("#demo-note").textContent=description;
+    withSound=false;applySound();
+    for(const v of films){
+      if(!v.hasAttribute("src"))v.src=v.dataset.src;
+      for(const track of v.querySelectorAll("track[data-src]"))if(!track.hasAttribute("src"))track.src=track.dataset.src;
+    }
+    time=0;
     choose(b.dataset.demo==="original"?"original":"cut");
     play();
   };
@@ -89,23 +106,10 @@
     try{if(v.requestFullscreen)await v.requestFullscreen();else v.webkitEnterFullscreen();}
     catch{expand.hidden=true;}
   };
-  demo.addEventListener("close",pause);document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();});
+  demo.addEventListener("close",()=>{pause();withSound=false;applySound();});document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();});
   phone.addEventListener("change",()=>{if(demo.open)choose(active);});
-  for(const d of [demo,$("#review")]){
+  for(const d of [demo]){
     d.querySelector(".exit").onclick=()=>d.close();
     d.addEventListener("click",e=>{if(e.target!==d)return;const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();});
   }
-  const stars=all("[data-stars]"), score=$("#nota");
-  function highlight(n){stars.forEach(b=>{b.classList.toggle("filled",+b.dataset.stars<=n);b.setAttribute("aria-pressed",String(b.dataset.stars===score.value));});}
-  for(const b of stars){
-    b.onmouseenter=()=>highlight(+b.dataset.stars);
-    b.onclick=()=>{score.value=b.dataset.stars;highlight(+score.value);};
-  }
-  $(".rating").onmouseleave=score.onchange=()=>highlight(+score.value);
-  $("#review-open").onclick=()=>$("#review").showModal();
-  $("#review-form").onsubmit=e=>{
-    e.preventDefault();
-    const message="Minha nota para a Rabbit Design é "+score.value+"/5.\r\n\r\n"+$("#comment").value.trim();
-    location.href="mailto:conta@rabbitdesign.com.br?subject="+encodeURIComponent("Avaliação da Rabbit Design")+"&body="+encodeURIComponent(message);
-  };
 })();

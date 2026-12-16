@@ -24,7 +24,7 @@ class InfiniteOneOffTests(TestCase):
     def test_expiry_and_payload_are_sealed_and_payment_unique(self):
         a=request_payload(self.a); b=request_payload(self.b)
         self.assertEqual(a,request_payload(self.a))
-        self.assertEqual(a["options"],{"single_payment":True,"valid_until":"2026-12-11T22:40:00+00:00"})
+        self.assertEqual(a["options"],{"single_payment":True,"require_delivery_address":False,"valid_until":"2026-12-11T22:40:00+00:00"})
         self.assertEqual((a["items"][0]["price"],b["items"][0]["price"]),(10000,15000))
         self.assertIn("sem vencimento",a["items"][0]["description"]); self.assertIn("sem vencimento",b["items"][0]["description"])
         self.assertEqual(a["handle"],"rabbit-test-pj")

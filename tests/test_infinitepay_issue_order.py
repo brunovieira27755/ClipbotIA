@@ -56,7 +56,7 @@ class IssuanceTest(TestCase):
         self.assertEqual(headers,{"X-Api-Key":KEY})
         self.assertEqual(payload["handle"],HANDLE)
         self.assertEqual(payload["items"][0]["price"],10000)
-        self.assertEqual(payload["options"],{"single_payment":True,"valid_until":self.row["valid_until"]})
+        self.assertEqual(payload["options"],{"single_payment":True,"require_delivery_address":False,"valid_until":self.row["valid_until"]})
         self.assertEqual(self.issue(now=NOW+timedelta(hours=1)),{"status":"verification_required"})
 
     def test_timeout_or_wrong_link_does_not_retry(self):

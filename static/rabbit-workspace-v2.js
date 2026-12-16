@@ -109,6 +109,7 @@ const RabbitWorkspace = (() => {
     const panels=Array.from(form.querySelectorAll("[data-wizard-step]"));
     const steps=Array.from(document.querySelectorAll(".rabbit-steps li"));
     const note=el("project-file-note"), preview=el("studio-preview"), demo=document.querySelector(".rabbit-studio-sample");
+    const balanceWarnings=[el("project-balance-warning"),el("studio-review-balance-warning")].filter(Boolean);
     const originalNote=el("studio-preview-caption"),summary=el("studio-step-summary"),rights=el("studio-source-rights"),drop=el("project-drop");
     let step=0,busy=false,duration=null,currentFile=null,videoListener=null,mainVideo=null,hasTriedFile=false;
     const filePick=el("project-file-pick");
@@ -135,8 +136,9 @@ const RabbitWorkspace = (() => {
     };
     function paintReview(){
       const values=typeof ClipStudio==="undefined"?{}:ClipStudio.readSettings();
-      const minutes=duration===null?"A confirmar pelo servidor"
-        : account.unlimited_minutes?"Não consome franquia de minutos neste acesso":quantity(Math.ceil(duration/60*100)/100)+" min estimados";
+      const estimate=estimatedMinutes();
+      const minutes=estimate===null?"A confirmar pelo servidor"
+        : account.unlimited_minutes?"Não consome franquia de minutos neste acesso":quantity(estimate)+" min estimados";
       const balance=account.unlimited_minutes?"Ilimitado":Number.isFinite(account.available_minutes)?quantity(account.available_minutes)+" min":"A confirmar";
       const selectText=id=>el(id).selectedOptions[0]?.textContent||"—";
       summary.replaceChildren();
@@ -145,15 +147,28 @@ const RabbitWorkspace = (() => {
         dt.textContent=label;dd.textContent=value;pair.append(dt,dd);summary.append(pair);
       }
     }
+    // Mirror the worker's rounding for a hint only. Never block on stale balance or browser duration.
+    const estimatedMinutes=()=>Number.isFinite(duration)&&duration>0?Math.ceil(duration/60*100)/100:null;
+    function warnBalance(valid){
+      const estimate=estimatedMinutes(), balance=account.available_minutes;
+      const message=valid&&!account.unlimited_minutes&&estimate!==null&&Number.isFinite(balance)&&balance>=0&&estimate>balance
+        ?"Este vídeo pede cerca de "+quantity(estimate)+" min. Seu saldo exibido cobre "+quantity(balance)+" min de vídeo original. Escolha um trecho mais curto ou confira o saldo em Meu painel. O servidor confirma o consumo."
+        :"";
+      for(const warning of balanceWarnings){
+        if(warning.textContent!==message)warning.textContent=message;
+        warning.hidden=!message;
+      }
+    }
     function fileDetail(){
-      if(!currentFile){note.textContent=hasTriedFile?"Escolha um MP4 para continuar.":"";return;}
-      try{checkSourceFile(currentFile);}catch(error){note.textContent=error.message;return;}
+      if(!currentFile){warnBalance(false);note.textContent=hasTriedFile?"Escolha um MP4 para continuar.":"";return;}
+      try{checkSourceFile(currentFile);}catch(error){warnBalance(false);note.textContent=error.message;return;}
+      warnBalance(true);
       note.textContent=currentFile.name+" · "+quantity(currentFile.size/1e6)+" MB"+(duration!==null?" · "+stamp(duration):" · duração a confirmar");
     }
     function followPlayer(){
       if(mainVideo&&videoListener)mainVideo.removeEventListener("loadedmetadata",videoListener);
       const media=preview.querySelector("video");
-      if(!media)return;
+      if(!media||!file.files[0])return;
       mainVideo=media;const source=file.files[0];
       videoListener=()=>{
         if(source!==file.files[0]||!Number.isFinite(media.duration)||media.duration<=0)return;

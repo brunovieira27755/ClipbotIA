@@ -77,10 +77,10 @@
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/landing.css?v=20261214pricing">
   <link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1">
-  <link rel="stylesheet" href="/static/fusao.css?v=3">
+  <link rel="stylesheet" href="/static/fusao.css?v=20261216-conversao">
   <script src="/static/landing-rabbit.js?v=20261216" defer></script>
-  <script src="/static/fusao.js?v=3" defer></script>
-  <script src="/static/app.js?v=20261216-welcome" defer></script>
+  <script src="/static/fusao.js?v=4" defer></script>
+  <script src="/static/app.js?v=20261216-conversao" defer></script>
   <script src="/static/public-webmcp.js?v=1" defer></script>
 </head>
 <body class="rd-home fusion" data-page="home">
@@ -130,15 +130,15 @@
       </svg>
       <div class="dotfield"></div>
     </div>
-    <section class="fx-width intro" aria-labelledby="hero-title">
+    <section class="fx-width intro" id="teste" aria-labelledby="hero-title">
       <div class="pitch">
         <p class="eyebrow"><svg class="i" aria-hidden="true"><use href="#cut"/></svg> Cortes com IA</p>
-        <h1 id="hero-title">Pare de perder<br>horas editando<br><span>podcasts.</span></h1>
-        <p class="lede">Transforme um episódio em até <b>10 cortes verticais</b> com legendas automáticas em português.</p>
-        <div class="actions"><a class="rd-primary" href="#planos">Escolher meu pacote</a><button type="button" data-demo="cut" class="watch"><svg class="i" aria-hidden="true"><use href="#play"/></svg> Ver um corte</button></div>
+        <h1 id="hero-title">Grave uma vez.<br><span>Crie cortes para a semana.</span></h1>
+        <p class="lede">Transforme podcasts, entrevistas e lives em até <b>10 cortes verticais</b> com legendas em português. Revise, baixe e publique nas suas redes.</p>
+        <div class="actions"><a id="hero-trial" class="rd-primary" href="/?auth=signup&amp;entry=teste" aria-haspopup="dialog" hidden>Criar meus cortes grátis</a><a id="hero-packages" class="rd-primary" href="#planos">Ver pacotes</a><button type="button" data-demo="cut" class="watch"><svg class="i" aria-hidden="true"><use href="#play"/></svg> Ver exemplo</button></div>
         <p id="rd-hero-price" class="fx-from" hidden></p>
-        <p id="welcome-offer" class="note" hidden><a href="/?auth=login">Teste com 10 minutos grátis</a> no primeiro login. Sem cartão.</p>
-        <div class="promise"><svg class="i" aria-hidden="true"><use href="#check"/></svg>Sem mensalidade. Seus minutos não expiram.</div>
+        <p id="welcome-offer" class="note" hidden><strong>10 minutos de vídeo no primeiro login.</strong> Sem cartão. Já tem conta? Use Entrar.</p>
+        <div class="promise"><svg class="i" aria-hidden="true"><use href="#check"/></svg>Compra avulsa. Minutos comprados sem vencimento.</div>
       </div>
       <div class="stage" role="group" aria-label="Exemplo ilustrativo de edição para redes sociais">
         <div class="monitor" aria-hidden="true">
@@ -151,7 +151,7 @@
         </div>
         <div class="smartphone" aria-hidden="true"><img class="photo" src="/static/media/fusao/mulher.webp" alt=""><span class="ratio"><svg class="i" aria-hidden="true"><use href="#phone"/></svg> 9:16</span><strong>Esse é o<br><b>segredo</b></strong><i></i></div>
         <div class="generated" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#check"/></svg> Corte gerado</div>
-        <button type="button" class="orb" data-demo="cut" aria-label="Assistir à comparação animada"><svg class="i" aria-hidden="true"><use href="#play"/></svg></button>
+        <button type="button" class="orb" data-demo="cut" aria-label="Assistir à demonstração"><svg class="i" aria-hidden="true"><use href="#play"/></svg></button>
       </div>
     </section>
     <div class="networks fx-width" aria-label="Formatos de redes sociais"><span><svg class="i" aria-hidden="true"><use href="#ig"/></svg> Instagram Reels</span><span><svg class="i" aria-hidden="true"><use href="#tt"/></svg> TikTok</span><span><svg class="i" aria-hidden="true"><use href="#yt"/></svg> YouTube Shorts</span></div>
@@ -178,11 +178,11 @@
         <span class="step-label"><b>03</b> Revise e baixe os cortes</span>
       </button>
     </div>
-    <button type="button" class="watch compare-link" id="comparacao" data-demo="cut"><svg class="i" aria-hidden="true"><use href="#film"/></svg> Comparar original e corte</button>
+    <div id="demonstracao"><button type="button" class="watch compare-link" id="comparacao" data-demo="cut"><svg class="i" aria-hidden="true"><use href="#film"/></svg> Comparar original e corte</button></div>
   </section>
   <section class="packages fx-rise" id="planos" aria-labelledby="plans-title">
     <div class="fx-width">
-      <h2 id="plans-title">Escolha seu <span>pacote</span></h2>
+      <h2 id="plans-title">Mais minutos, <span>menos custo por hora</span></h2>
       <p class="sub">Pagamento único. Créditos sem vencimento.</p>
       <p id="oneoff-launch-status" role="status">Consultando os pacotes disponíveis…</p>
       <button class="ghost" id="rd-catalog-retry" type="button" hidden>Tentar novamente</button>
@@ -190,22 +190,28 @@
         <div id="rd-catalog"></div>
       </div>
       <p id="quick-checkout-state" role="status" hidden></p>
-      <p class="note">O saldo cobre a duração do vídeo enviado. Entre ou crie sua conta para continuar. O pagamento é feito na InfinitePay. Cupons elegíveis podem ser resgatados depois da confirmação. O Starter não inclui cupom.</p>
+      <ul class="rd-checkout-trust" aria-label="Como funciona o pagamento">
+        <li><svg class="i" aria-hidden="true"><use href="#check"/></svg> Checkout pela InfinitePay</li>
+        <li><svg class="i" aria-hidden="true"><use href="#check"/></svg> Saldo após a confirmação do pagamento</li>
+        <li><svg class="i" aria-hidden="true"><use href="#check"/></svg> Sem renovação automática</li>
+      </ul>
+      <p class="note">O saldo cobre a duração do vídeo original. Cada arquivo também precisa respeitar o limite mostrado no Estúdio. Entre ou crie sua conta para pagar. Consulte na InfinitePay as formas de pagamento disponíveis e o valor total.</p>
       <p class="note">Ao comprar, você aceita os <a href="/termos">termos</a>. <a href="/ajuda#vendedor">Dados do vendedor</a> · <a href="/ajuda#help-refund">Reembolso</a></p>
     </div>
   </section>
   <section class="fx-width qa fx-rise" id="duvidas" aria-labelledby="faq-title">
     <div class="feedback">
-      <h2>Avaliações</h2><p>Como foi editar com a Rabbit?</p>
-      <div class="rating" role="group" aria-label="Sua nota"><button type="button" data-stars="1" aria-pressed="false" aria-label="1 estrela"><svg class="i" aria-hidden="true"><use href="#star"/></svg></button><button type="button" data-stars="2" aria-pressed="false" aria-label="2 estrelas"><svg class="i" aria-hidden="true"><use href="#star"/></svg></button><button type="button" data-stars="3" aria-pressed="false" aria-label="3 estrelas"><svg class="i" aria-hidden="true"><use href="#star"/></svg></button><button type="button" data-stars="4" aria-pressed="false" aria-label="4 estrelas"><svg class="i" aria-hidden="true"><use href="#star"/></svg></button><button type="button" data-stars="5" aria-pressed="false" aria-label="5 estrelas"><svg class="i" aria-hidden="true"><use href="#star"/></svg></button></div>
-      <button class="ghost" id="review-open" type="button">Deixe sua avaliação</button>
+      <h2>Quer ajuda para começar?</h2><p>Confira como o saldo funciona, acompanhe seus pedidos ou fale com o atendimento.</p>
+      <a class="ghost" href="/ajuda">Ver atendimento</a>
     </div>
     <div class="questions">
       <h2 id="faq-title">Dúvidas frequentes</h2>
-      <details><summary>Posso ver um corte antes de comprar?</summary><p>Sim. <button class="inlink" data-demo="cut">Assista à demonstração ilustrativa</button> sem cadastro e compare os dois formatos. Para processar seu próprio vídeo, use os minutos da sua conta.</p></details>
+      <details><summary>Posso ver um corte antes de comprar?</summary><p>Sim. <button class="inlink" data-demo="cut">Assista ao exemplo gerado pelo editor</button> sem cadastro e compare os dois formatos. Para processar seu próprio vídeo, use os minutos da sua conta.</p></details>
       <details><summary>Preciso pagar mensalidade?</summary><p>Não. Cada compra adiciona minutos ao seu saldo. Eles ficam disponíveis até você usá-los, sem renovação automática.</p></details>
       <details><summary>Como os minutos são descontados?</summary><p>Um episódio de 60 minutos consome 60 minutos de saldo. A quantidade de cortes exportados não muda esse cálculo.</p></details>
       <details><summary>Como envio o vídeo e publico os cortes?</summary><p>Abra o <a href="/studio#project-form">Estúdio</a>, confira o limite de arquivo e envie o MP4. Revise o enquadramento e as legendas, baixe os cortes e publique nas suas redes. Salve os arquivos que quer guardar. <a href="/termos">Veja as condições de armazenamento</a>.</p></details>
+      <details><summary>Já paguei. Onde vejo meus minutos?</summary><p>Depois que a InfinitePay confirma o pagamento, os minutos entram no saldo da conta usada na compra. Abra <a href="/dashboard#oneoff-history">Meus pedidos</a> para acompanhar. Se o pedido ainda estiver pendente, confira o status antes de pagar novamente.</p></details>
+      <details><summary>Como funciona um cupom de bônus?</summary><p>Depois da confirmação do pagamento, resgate o cupom no Rabbit, se o pedido for elegível. Ele não reduz o valor pago. O Starter não participa.</p></details>
       <details><summary>Como peço reembolso?</summary><p>Consulte a <a href="/ajuda#help-refund">página de reembolso</a> ou fale com o <a href="/contato">atendimento</a> sobre sua compra.</p></details>
     </div>
   </section>
@@ -216,24 +222,18 @@
  <div class="dialog-top"><h2 id="demo-title">Do original ao corte</h2><button type="button" class="exit" aria-label="Fechar comparação">×</button></div>
  <div class="angles" role="group" aria-label="Enquadramento"><button data-view="original">Original 16:9</button><button data-view="cut">Corte 9:16</button></div>
  <div class="reels">
-   <div class="wide-reel"><video id="rd-source" muted playsinline preload="none" loop poster="/static/media/redesign/estudio-violeta.webp" data-src="/static/media/redesign/estudio-violeta.mp4" aria-label="Original ilustrativo"></video><div class="crop"></div></div>
-   <div class="tall-reel"><video id="rd-cut" muted playsinline preload="none" loop poster="/static/media/redesign/corte-vertical.webp" data-src="/static/media/redesign/corte-vertical.mp4" aria-label="Exemplo legendado"></video></div>
+   <div class="wide-reel"><video id="rd-source" muted playsinline preload="none" loop poster="/static/media/rabbit-demo/rabbit-demo-web-original.webp" data-src="/static/media/rabbit-demo/rabbit-demo-web-original.mp4" aria-label="Gravação sintética original"><track kind="captions" srclang="pt-BR" label="Português (Brasil)" data-src="/static/media/rabbit-demo/rabbit-demo-web.vtt"></video></div>
+   <div class="tall-reel"><video id="rd-cut" muted playsinline preload="none" loop poster="/static/media/rabbit-demo/rabbit-demo-web-corte.webp" data-src="/static/media/rabbit-demo/rabbit-demo-web-corte.mp4" aria-label="Corte de demonstração exportado pelo editor"></video></div>
  </div>
- <div class="transport"><button type="button" id="switch" aria-label="Reproduzir"><svg class="i" aria-hidden="true"><use href="#play"/></svg></button><button id="again" type="button" aria-label="Recomeçar"><svg class="i" aria-hidden="true"><use href="#back"/></svg></button><input type="range" min="0" max="6" value="0" step="0.01" aria-label="Posição da demonstração" id="seek"><output id="stamp">0:00 / 0:06</output><button id="expand" aria-label="Tela cheia"><svg class="i" aria-hidden="true"><use href="#bigger"/></svg></button></div>
- <p class="note" id="demo-note">Demonstração ilustrativa, sem áudio. O enquadramento acompanha quem está falando.</p>
- <details><summary>Ver transcrição</summary><p>“Quando você perdeu o medo?”<br>“Depois do primeiro vídeo.”</p></details>
+ <div class="transport"><button type="button" id="switch" aria-label="Reproduzir"><svg class="i" aria-hidden="true"><use href="#play"/></svg></button><button id="again" type="button" aria-label="Recomeçar"><svg class="i" aria-hidden="true"><use href="#back"/></svg></button><input type="range" min="0" max="22.06" value="0" step="0.01" aria-label="Posição da demonstração" id="seek"><output id="stamp">0:00 / 0:22</output><button id="expand" aria-label="Tela cheia"><svg class="i" aria-hidden="true"><use href="#bigger"/></svg></button></div>
+ <div class="demo-choices"><button type="button" class="watch" id="demo-sound" aria-pressed="false">Ativar som</button><a class="watch" href="#planos" data-close-demo>Ver pacotes</a><a class="watch" href="#teste" data-close-demo>Testar com meu vídeo</a></div>
+ <p class="note" id="demo-note" aria-live="polite">Mesmo trecho nos dois formatos. O editor processou uma gravação e voz sintéticas com transcrição fornecida; não é depoimento de cliente.</p>
+ <details><summary>Ver transcrição</summary><p>Como escolher um trecho que faz sentido fora do podcast? Primeiro, escute a primeira frase como se você nunca tivesse visto o episódio. Se ela começa com “isso mudou tudo”, você provavelmente vai perguntar: isso o quê? Nesse caso, volte um pouco e encontre a pergunta que apresenta o assunto.</p></details>
 </dialog>
-<dialog id="review" aria-labelledby="review-title">
- <div class="dialog-top"><h2 id="review-title">Avalie a Rabbit</h2><button type="button" class="exit" aria-label="Fechar avaliação">×</button></div>
- <form id="review-form"><label for="nota">Sua nota</label><select id="nota" required><option value="">Escolha uma nota</option><option value="5">5 de 5</option><option value="4">4 de 5</option><option value="3">3 de 5</option><option value="2">2 de 5</option><option value="1">1 de 5</option></select>
- <label for="comment">Como foi sua experiência?</label><textarea id="comment" rows="4" maxlength="750" required></textarea>
- <p class="note">O botão abre seu aplicativo de e-mail. Revise e envie sua mensagem para conta@rabbitdesign.com.br.</p>
- <button type="submit" class="rd-primary">Abrir e-mail</button></form>
-</dialog>
-  <dialog class="auth-card landing-auth" id="login-card" aria-labelledby="auth-title" aria-describedby="auth-description">
+<dialog class="auth-card landing-auth" id="login-card" aria-labelledby="auth-title" aria-describedby="auth-description">
     <button class="auth-close" id="auth-close" type="button" aria-label="Fechar janela">×</button>
     <h2 id="auth-title">Entre na sua conta</h2>
-    <p class="muted" id="auth-description">Acesse seu painel Rabbit Design.</p>
+    <p class="muted" id="auth-description">Acesse seu painel Rabbit Design.</p><p class="mini-caption" id="auth-trial-note" hidden>Você recebe 10 minutos para testar quando entrar pela primeira vez. Não pedimos cartão.</p>
     <p class="mini-caption" id="plan-hint" hidden aria-live="polite"></p>
     <div id="auth-methods">
       <div class="switches" role="group" aria-label="Acesso à conta">

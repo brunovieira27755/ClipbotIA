@@ -9,7 +9,7 @@ const keep="rabbit_subscription_return";
 const route="/dashboard";
 const store=(entries={})=>new Map(Object.entries(entries));
 async function run(fn,params={}){
- const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200,oneoffEnabled=false,topup=null,orderHistory=null}=params;
+ const {saved=store(),search="",hash="",pathname=route,active=false,mode=cfg.billing_mode,code=200,projects=[],projectsCode=200,oneoffEnabled=false,topup=null,orderHistory=null,welcomeMinutes=0}=params;
  const calls=[],nav=[],replaced=[],purchases=[],purchaseLinks=[{hidden:true,dataset:{oneoffBuy:"essencial"}},{hidden:true,dataset:{oneoffBuy:"creator"}}];
  const make=()=>({hidden:true,textContent:"",value:"",dataset:{},firstChild:{},classList:{toggle(){}},children:[],setAttribute(){},removeAttribute(){},addEventListener(){},focus(){},reset(){},showModal(){this.open=true;},close(){this.open=false;},replaceChildren(...children){this.children=children},append(...children){this.children.push(...children)}});
  const dom={"studio-entry":make(),"oneoff-package":Object.assign(make(),{value:"essencial"})};
@@ -28,7 +28,7 @@ async function run(fn,params={}){
   setTimeout:fn=>{queueMicrotask(fn);return 1;},
   fetch:async(p,opts)=>{
    calls.push([p,opts?.method||"GET"]);
-   if(p==="/api/config")return ok({...cfg,billing_mode:mode,oneoff_sales_enabled:oneoffEnabled,oneoff_order_history:orderHistory!==null});
+   if(p==="/api/config")return ok({...cfg,billing_mode:mode,oneoff_sales_enabled:oneoffEnabled,oneoff_order_history:orderHistory!==null,welcome_minutes:welcomeMinutes});
    if(p.endsWith("/catalogo"))return (oneoffEnabled||topup)?ok({provider:"InfinitePay",billing:"one_off",terms_version:"rabbit-avulso-pj-v1",credit_days:0,packages:[
      {code:"essencial",name:"Essencial",amount_cents:10000,minutes:410},{code:"creator",name:"Creator",amount_cents:15000,minutes:815}
    ]}):ok({},503);
@@ -238,7 +238,10 @@ test("each price card sends its own package through login; only known packages a
 test("landing uses the verified catalogue; no fallback prices or buy action appear on outage",async()=>{
  const html=readFileSync("static/index.html","utf8");
  assert.doesNotMatch(html,/Pro ilimitado|R\$ 100|R\$ 150/i);
- assert.match(html,/Demonstração ilustrativa/);
+ assert.match(html,/transcrição fornecida; não é depoimento de cliente/);
+ assert.match(html,/rabbit-demo-web-corte\.mp4/);
+ assert.match(html,/id="demo-sound"/);
+ assert.doesNotMatch(html,/id="review-open"/);
  for(const oneoffEnabled of [false,true]){
   const page=await run("initLanding",{pathname:"/",oneoffEnabled});
   assert.equal(page.dom["rd-catalog"].children.length,oneoffEnabled?2:0);
@@ -356,4 +359,27 @@ test("buy login uses the verified package price and clear signup/login paths",as
  page.dom["tab-signup"].onclick();
  assert.match(page.dom["plan-hint"].textContent,/Creator.*150,00.*815/);
  assert.equal(page.purchases.length,0);
+});
+
+
+test("free CTA opens signup with no payment and falls back when the welcome offer is off",async()=>{
+ const page=await run("initLanding",{pathname:"/",oneoffEnabled:true,welcomeMinutes:10});
+ assert.equal(page.dom["hero-trial"].hidden,false);
+ assert.equal(page.dom["hero-packages"].hidden,true);
+ let intercepted=false;
+ page.dom["hero-trial"].onclick({preventDefault(){intercepted=true;}});
+ assert.ok(intercepted);
+ assert.equal(page.dom["login-card"].open,true);
+ assert.equal(page.dom["auth-title"].textContent,"Crie sua conta");
+ assert.equal(page.dom["auth-trial-note"].hidden,false);
+ page.dom["tab-login"].onclick();
+ assert.equal(page.dom["auth-trial-note"].hidden,true);
+ assert.equal(page.purchases.length,0);
+ const direct=await run("initLanding",{pathname:"/",search:"?auth=signup&entry=teste",welcomeMinutes:10});
+ assert.equal(direct.dom["login-card"].open,true);
+ assert.equal(direct.dom["auth-title"].textContent,"Crie sua conta");
+ assert.equal(direct.dom["auth-trial-note"].hidden,false);
+ const off=await run("initLanding",{pathname:"/",oneoffEnabled:true});
+ assert.equal(off.dom["hero-trial"].hidden,true);
+ assert.equal(off.dom["hero-packages"].hidden,false);
 });

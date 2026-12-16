@@ -42,5 +42,6 @@ class LaunchReadinessTests(unittest.TestCase):
         self.assertIn('id="oneoff-launch-status" role="status"', response.text)
         self.assertIn("Consultando os pacotes disponíveis", response.text)
         self.assertNotIn("Pré-lançamento", response.text)
-        self.assertIn("O pagamento é feito na InfinitePay.", response.text)
+        self.assertIn("Checkout pela InfinitePay", response.text)
         self.assertNotIn("R$ 100", response.text)
+        self.assertIn("Consulte na InfinitePay as formas de pagamento disponíveis", response.text)
