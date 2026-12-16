@@ -1,0 +1,36 @@
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.conversion import checkout_milestone
+
+
+class ConversionTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        self.headers = {"Origin": "https://app.rabbitdesign.com.br", "Sec-Fetch-Site": "same-origin", "Content-Type": "text/plain;charset=UTF-8"}
+        self.path = "/api/public/conversion"
+
+    def test_only_fixed_events_and_categories_get_logged(self):
+        with patch("app.conversion.logger.info") as log:
+            r = self.client.post(self.path, content="plans_view:meta", headers=self.headers)
+            self.assertEqual(r.status_code, 204)
+            self.assertEqual(r.headers["Cache-Control"], "no-store")
+            log.assert_called_once_with("rabbit_conversion event=%s channel=%s", "plans_view", "meta")
+
+    def test_never_logs_private_fields_or_untrusted_origin(self):
+        with patch("app.conversion.logger.info") as log:
+            for body in ("plans_view:email@example.test", "purchase_confirmed:meta", "plans_view:meta\n", "plans_view:meta\n47"):
+                self.assertEqual(self.client.post(self.path, content=body, headers=self.headers).status_code, 422)
+            self.assertEqual(self.client.post(self.path, content="x"*65, headers=self.headers).status_code, 413)
+            self.assertEqual(self.client.post(self.path, content="plans_view:meta", headers=self.headers | {"Origin":"https://other.example","Sec-Fetch-Site":"cross-site"}).status_code, 403)
+            log.assert_not_called()
+
+    def test_server_milestones_do_not_accept_extra_dimensions(self):
+        with patch("app.conversion.logger.info") as log:
+            checkout_milestone("purchase_confirmed", "creator")
+            checkout_milestone("purchase_confirmed", "email@example.test")
+            checkout_milestone("fake_key", "creator")
+            log.assert_called_once_with("rabbit_conversion_server event=%s package=%s", "purchase_confirmed", "creator")

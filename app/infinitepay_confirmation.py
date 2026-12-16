@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .infinitepay_oneoff import API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, CABRAL_CODE, CABRAL_TERMS, CURRENT_TERMS, PJ_TERMS, PJ_CABRAL_TERMS, offer_values, SealedQuote, provider_headers, verify_once, stage_checkout
 from .projects import service, worker_available
+from .conversion import checkout_milestone
 
 router = APIRouter(prefix="/api/checkout/infinitepay/avulso")
 MAX_NOTICE_BYTES = 32_768
@@ -300,6 +301,8 @@ def process_notice(body, *, user_id=None):
         (settlement.get("granted") is True and settlement.get("minutes") == minutes)
     ):
         raise HTTPException(409, "Crédito precisa de conferência")
+    if settlement.get("granted") is True and settlement.get("duplicate") is not True:
+        checkout_milestone("purchase_confirmed", quote.offer)
     return {"status":"credited"}
 
 

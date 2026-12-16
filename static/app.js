@@ -427,6 +427,26 @@ const Rabbit = (() => {
       card.append(heading,price,minutes,listEl,cta);target.append(card);
     }
   }
+  const conversionSent=new Set();
+  function conversion(name){
+    // First-party diagnostics only: no ad SDK, cookies, session identifier or raw URL.
+    if(typeof navigator==="undefined"||!navigator.sendBeacon||navigator.globalPrivacyControl===true||navigator.doNotTrack==="1"||conversionSent.has(name))return;
+    const url=new URLSearchParams(location.search);
+    const source=(url.get("utm_source")||"").trim().toLowerCase();
+    let channel="none";
+    if(["facebook","fb","instagram","ig","meta"].includes(source)||url.has("fbclid"))channel="meta";
+    else if(source==="google"||url.has("gclid"))channel="google";
+    else if(source==="tiktok"||url.has("ttclid"))channel="tiktok";
+    else if(source)channel="other";
+    try{if(navigator.sendBeacon("/api/public/conversion",name+":"+channel))conversionSent.add(name);}catch(_){}
+  }
+  function watchVisiblePlans(grid){
+    if(typeof IntersectionObserver!=="function")return;
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting)){conversion("plans_view");observer.disconnect();}
+    },{threshold:.15});
+    observer.observe(grid);
+  }
   async function initLanding(){
     mountAuth();
     captureCoupon();
@@ -449,7 +469,10 @@ const Rabbit = (() => {
     renderPlans(PLANS);
     let plans=PLANS;
     let publicLimitsVerified=false;
-    if(el("rd-catalog"))void initRedesignCatalog();
+    if(el("rd-catalog")){
+      if(!new URLSearchParams(location.search).has("auth"))conversion("landing_view");
+      void initRedesignCatalog();
+    }
     await Promise.all([
       (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
       (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)publicLimitsVerified=readUploadLimits(await r.json())===true}catch(_){}})(),
@@ -493,21 +516,34 @@ const Rabbit = (() => {
     retry.hidden=true;status.hidden=false;status.textContent="Consultando os pacotes disponíveis…";
     grid.replaceChildren();
     try{
-      for(const p of await readRedesignCatalog()){
+      const packages=await readRedesignCatalog();
+      const heroPrice=el("rd-hero-price");
+      if(heroPrice){heroPrice.textContent="Pacotes a partir de "+formatBRL(Math.min(...packages.map(p=>p.amount_cents)));heroPrice.hidden=false;}
+      for(const p of packages){
         const node=(tag,cls,content)=>{const n=document.createElement(tag);n.className=cls;n.textContent=content;return n;};
         const card=node("article","rd-offer","");
         const name=node("h3","",p.name);
         const cost=node("p","rd-price",formatBRL(p.amount_cents));
         const minutes=node("p","rd-minutes",formatIncluded(p.minutes)+" minutos de vídeo de origem");
+        const episodes=Math.floor(p.minutes/120);
+        const usage=episodes ? node("p","rd-podcast-count",`Cobre a duração de ${episodes} podcasts de 2 horas. Até 10 sugestões por vídeo, conforme o conteúdo.`) : null;
         const features=node("p","", "Compra única · Sem vencimento · Exportação vertical em MP4.");
         const select=node("button","rd-primary","Comprar "+p.name);
         select.type="button";select.dataset.oneoffBuy=p.code;
-        select.onclick=()=>quickCheckout(p.code,select);
-        card.append(name,cost,minutes,features,select);grid.append(card);
+        select.onclick=()=>{
+          conversion("buy_"+p.code);
+          return quickCheckout(p.code,select);
+        };
+        card.append(name,cost,minutes);
+        if(usage)card.append(usage);
+        card.append(features,select);grid.append(card);
       }
       status.hidden=true;
+      watchVisiblePlans(grid);
     }catch(_){
-      status.textContent="Não foi possível confirmar os preços e as condições agora.";
+      const heroPrice=el("rd-hero-price");if(heroPrice)heroPrice.hidden=true;
+      conversion("catalog_unavailable");
+      status.textContent="Não conseguimos carregar os preços agora. Tente novamente antes de comprar.";
       retry.hidden=false;
     }
   }
@@ -588,7 +624,7 @@ const Rabbit = (() => {
   }
   async function quickCheckout(code, trigger){
     if(!allowedPackage(code)||quickCheckoutBusy)return false;
-    if(!token?.access_token){savePurchaseIntent(code);location.assign(ONEOFF_LOGIN);return false;}
+    if(!token?.access_token){conversion("buy_login");savePurchaseIntent(code);location.assign(ONEOFF_LOGIN);return false;}
     const message=el("quick-checkout-state");
     const say=text=>{if(message){message.hidden=false;message.textContent=text;}};
     if(trigger){trigger.disabled=true;trigger.setAttribute("aria-busy","true");}
@@ -600,6 +636,7 @@ const Rabbit = (() => {
       const result=await request(ONEOFF_PATH+"/rapido",{...ONEOFF_REQUEST,cache:"no-store",redirect:"error",
         body:JSON.stringify({offer:code,terms_version:"rabbit-avulso-pj-v1",accepted:true,attempt})});
       if(result.status!=="pending"){
+        conversion("checkout_error");
         quickAttempts.delete(code);
         say("Não foi possível abrir o checkout. Se você já pagou, confira o pedido antes de tentar de novo.");
         return false;
@@ -617,6 +654,7 @@ const Rabbit = (() => {
       return true;
     }catch(error){
       if(error.status===401||!token?.access_token){savePurchaseIntent(code);location.assign(ONEOFF_LOGIN);return false;}
+      conversion("checkout_error");
       say(error.status===503?error.message:"Não foi possível abrir a InfinitePay agora. Tente novamente.");
       return false;
     }finally{
@@ -727,6 +765,10 @@ const Rabbit = (() => {
     if(!box||!button||!status)return;
     box.hidden=true;
     if(!offer||offer.code!=="essencial"||offer.amount_cents!==10000)return;
+    if(el("asaas-pilot-kicker"))el("asaas-pilot-kicker").textContent="CHECKOUT PRIVADO";
+    if(el("asaas-pilot-title"))el("asaas-pilot-title").textContent="Teste privado do checkout";
+    if(el("asaas-pilot-help"))el("asaas-pilot-help").textContent="O link não faz cobrança. O Asaas confirma o pagamento e a renovação no cartão. Não pague de novo se o painel ainda estiver atualizando.";
+    button.textContent="Abrir checkout privado no Asaas";
     el("asaas-pilot-price").textContent="Essencial · R$ 100,00 por mês, com renovação automática.";
     box.hidden=false;
     button.onclick=async()=>{
