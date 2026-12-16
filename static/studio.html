@@ -1,5 +1,5 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=editor-review-20261211-2">
-  <link rel="stylesheet" href="/static/dashboard.css?v=20261215quickpay"><link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1"><script src="/static/social.js?v=studio-redesign-20261215" defer></script><script src="/static/studio.js?v=studio-redesign-20261215" defer></script><script src="/static/app.js?v=20261216-welcome" defer></script><script src="/static/chat.js?v=studio-redesign-20261215" defer></script><link rel="stylesheet" href="/static/rabbit-workspace-v2.css?v=1"><script src="/static/rabbit-workspace-v2.js?v=1" defer></script></head>
+  <link rel="stylesheet" href="/static/dashboard.css?v=20261215quickpay"><link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1"><script src="/static/social.js?v=studio-redesign-20261215" defer></script><script src="/static/studio.js?v=studio-redesign-20261215" defer></script><script src="/static/app.js?v=20261216-conversao" defer></script><script src="/static/chat.js?v=studio-redesign-20261215" defer></script><link rel="stylesheet" href="/static/rabbit-workspace-v2.css?v=20261216-conversao"><script src="/static/rabbit-workspace-v2.js?v=20261216-conversao" defer></script></head>
 <body data-page="studio" class="workspace rabbit-work-v2 rabbit-studio-v2">
 <a class="work-skip" href="#workspace-main">Pular para o estúdio</a><div class="work-shell">
   <header class="work-rail">
@@ -27,7 +27,7 @@
   <div><span class="work-kicker">RABBIT DESIGN STUDIO</span><h1 id="studio-view-title">Estúdio</h1></div>
   <details class="rabbit-account"><summary>Minha conta</summary><div><span id="account-email">Verificando sua conta…</span><button class="work-btn quiet" id="logout" type="button">Sair</button></div></details>
 </div>
-<div id="studio-status" class="status" role="status">Verificando assinatura e disponibilidade...</div>
+<div id="studio-status" class="status" role="status">Verificando acesso e disponibilidade…</div>
 <button class="btn ghost sm" id="revoke-expired" hidden>Remover minha conexão de publicação</button>
 <section class="dashboard-card rabbit-studio-task" data-studio-pane="edit">
 <div class="rabbit-task-layout"><div class="rabbit-task-main">
@@ -41,7 +41,7 @@
 <p>Arraste o MP4 até aqui ou escolha o arquivo no seu dispositivo.</p>
 <input id="project-file" aria-describedby="project-file-note" type="file" accept=".mp4,video/mp4" required>
 <button id="project-file-pick" class="btn primary" type="button" aria-describedby="project-file-note" hidden>Escolher arquivo</button>
-<p id="project-file-note" class="rabbit-task-note" role="status"></p></div>
+<p id="project-file-note" class="rabbit-task-note" role="status"></p><p id="project-balance-warning" class="rabbit-task-note rabbit-balance-warning" role="status" hidden></p></div>
 <p class="rabbit-task-note">Enviar um MP4 não publica nas redes.</p>
 </div><div data-wizard-step="1">
 <div class="field"><label for="project-layout">Enquadramento</label><select id="project-layout"><option value="solo">Tela cheia · Smart Face</option><option value="split">Tela dividida · mídia na parte de baixo</option><option value="broll">Inserir imagem ou vídeo de apoio durante a fala</option><option value="gameplay">Smart Gameplay · webcam e jogo no mesmo vídeo</option></select></div>
@@ -80,7 +80,7 @@
 <p id="studio-edit-note" class="rabbit-task-note" role="status"></p>
 </div>
 <div data-wizard-step="2">
-  <dl class="rabbit-review-summary" id="studio-step-summary"></dl>
+  <dl class="rabbit-review-summary" id="studio-step-summary"></dl><p id="studio-review-balance-warning" class="rabbit-task-note rabbit-balance-warning" hidden></p>
   <p class="rabbit-task-note">Envie apenas conteúdo que você tem autorização para usar. Consulte os <a href="/termos">termos e condições</a>.</p>
   <label class="studio-check" id="source-rights-field"><input id="studio-source-rights" type="checkbox" required> Tenho autorização para usar esta gravação e as mídias anexadas.</label>
   <label class="studio-check" id="auto-post-field" hidden><input id="auto-post" type="checkbox">Publicar automaticamente os cortes finalizados deste projeto em <span id="social-destination"></span></label>

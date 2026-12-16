@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from .infinitepay_oneoff import (
     API, HANDLE, IDENTIFIER, OFFERS, REFERENCE, CABRAL_CODE, CABRAL_TERMS,
     CURRENT_TERMS, PJ_TERMS, PJ_CABRAL_TERMS, LEGACY_OFFERS, STARTER_CODE,
-    offer_values, SealedQuote, provider_headers, verify_once, stage_checkout,
+    offer_values, SealedQuote, provider_headers, validate_link_url, verify_once, stage_checkout,
 )
 from .projects import service, worker_available
 from .conversion import checkout_milestone
@@ -543,6 +543,68 @@ def my_orders(authorization: str | None = Header(default=None)):
         result.append({"order_ref": ref, "offer": row["offer"], "amount_cents": amount,
                        "minutes": minutes, "state": state, "created_at": created.isoformat()})
     return JSONResponse({"orders": result}, headers={"Cache-Control":"private, no-store"})
+
+
+@router.get("/pedidos/{order_ref}/retomar")
+def resume_order(order_ref: str, authorization: str | None = Header(default=None)):
+    """Read an existing own link. Never reserve, issue or charge another order."""
+    from .main import verified_user
+    from fastapi.responses import JSONResponse
+
+    if not order_history_enabled():
+        raise HTTPException(404, "Histórico indisponível")
+    user, _ = verified_user(authorization)
+    owner = str(uuid.UUID(str(user["id"])))
+    ref = plain_ref({"order_nsu":order_ref})
+    response_headers = {"Cache-Control":"private, no-store", "Referrer-Policy":"no-referrer"}
+
+    def reply(state, **details):
+        return JSONResponse({"state":state, **details}, headers=response_headers)
+
+    spec = {"select":"id,user_id,state,order_ref,handle,valid_until,link_url",
+            "order_ref":"eq."+ref,"user_id":"eq."+owner,"limit":"1"}
+    def own_order():
+        rows = service("/rest/v1/infinitepay_oneoff_orders", spec)
+        if not isinstance(rows, list):
+            raise HTTPException(503, "Não foi possível consultar o pedido")
+        if len(rows) != 1 or rows[0].get("user_id") != owner or rows[0].get("order_ref") != ref:
+            raise HTTPException(404, "Pedido não encontrado")
+        return rows[0]
+
+    order = own_order()
+    if order.get("state") == "settled":
+        return reply("confirmed")
+    if order.get("state") != "pending":
+        return reply("checking")
+    try:
+        expires = datetime.fromisoformat(order["valid_until"])
+        if expires.tzinfo is None:
+            return reply("checking")
+        if expires <= datetime.now(timezone.utc):
+            return reply("expired_link")
+        row_id = str(uuid.UUID(order["id"]))
+        url = validate_link_url(order["link_url"])
+    except (KeyError, TypeError, AttributeError, ValueError):
+        return reply("checking")
+    if order.get("handle") not in configured_merchants():
+        return reply("checking")
+    # Any known notice is reconciled by the existing worker, not by reissuing or
+    # sending a customer back to pay. A missing notice is not payment proof.
+    notices = service("/rest/v1/infinitepay_oneoff_notices", {
+        "select":"state","order_id":"eq."+row_id,"limit":"1",
+    })
+    if not isinstance(notices, list):
+        raise HTTPException(503, "Não foi possível consultar a confirmação")
+    if notices:
+        return reply("checking")
+    # Re-read immediately before returning the immutable same single-payment
+    # link to narrow the gap in which the asynchronous worker can settle it.
+    current = own_order()
+    if current.get("state") == "settled":
+        return reply("confirmed")
+    if current != order or expires <= datetime.now(timezone.utc):
+        return reply("checking")
+    return reply("pending", checkout_url=url)
 
 
 @router.get("/pedidos/{order_ref}/resumo.txt")

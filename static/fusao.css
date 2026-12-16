@@ -330,3 +330,23 @@ html:has(dialog[open]){overflow:hidden}
 .fusion #preview-starter .rd-primary{min-height:44px;margin-top:8px;font-size:1rem}
 
 .fusion .fx-from:not([hidden]){color:#e4c4ff;font-weight:700;margin:.85rem 0 .2rem}
+
+/* Conversão: CTA de teste, comparação de preço e confirmação de pagamento. */
+.fusion #auth-trial-note:not([hidden]),.fusion #plan-hint:not([hidden]) {
+  margin-top:12px;padding:9px 12px;border:1px solid #9064b1;border-radius:9px;
+  background:#b469e21a;color:#f3e5ff;font-size:.88rem;
+}
+.fusion .rd-offer p.rd-package-use{padding-left:0;color:#e9cfff}
+.fusion .rd-offer p.rd-package-use::before{display:none}
+.fusion .rd-offer p.rd-package-difference{color:#f2d9ff;font-weight:630}
+.fusion .rd-checkout-trust{
+  display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;
+  padding:0;margin:22px auto 12px;list-style:none;color:#ecdaf5;font-size:.88rem;
+}
+.fusion .rd-checkout-trust li{display:flex;align-items:center;gap:7px}
+.fusion .rd-checkout-trust .i{color:#e0adff;width:1.05em}
+
+.demo-choices{display:flex;gap:.65rem;flex-wrap:wrap;align-items:center;margin:.75rem 0}.demo-choices .watch{padding:.45rem .72rem;border:1px solid #594577;border-radius:8px;font-size:.875rem}.demo-choices .watch[aria-pressed=true]{background:#3c245c}
+#demo .angles{display:flex;gap:.5rem;margin-bottom:.7rem}
+#demo .angles button{padding:.35rem .65rem;border:1px solid #594577;border-radius:.5rem}
+#demo .angles button[aria-pressed=true]{background:#60309a}

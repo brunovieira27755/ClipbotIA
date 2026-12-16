@@ -141,3 +141,7 @@
   .rabbit-work-v2 *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   .rabbit-work-v2 :is(.work-btn,.btn):hover{transform:none}
 }
+
+.rabbit-work-v2 .rabbit-balance-warning{
+  padding:9px 11px;border:1px solid #a98657;border-radius:8px;color:#ffdfa4;background:#2c2118;
+}

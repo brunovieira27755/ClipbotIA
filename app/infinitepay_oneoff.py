@@ -77,7 +77,8 @@ def request_payload(quote):
     return {"handle":quote.handle,"order_nsu":quote.order_ref,
             "items":[{"description":label,"quantity":1,"price":amount}],
             "redirect_url":DASHBOARD+"?infinitepay_return=1","webhook_url":NOTIFY,
-            "options":{"single_payment":True,"valid_until":quote.valid_until.isoformat()}}
+            "options":{"single_payment":True,"require_delivery_address":False,
+                       "valid_until":quote.valid_until.isoformat()}}
 
 
 def validate_link_url(value):

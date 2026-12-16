@@ -120,7 +120,7 @@ const Rabbit = (() => {
       return Number.isFinite(age)&&age>=0&&age<=30*60*1000?normalizeCoupon(item.code):"";
     }catch(_){return "";}
   }
-  let config=null, token=null,mode="login";
+  let config=null, token=null,mode="login",trialAuth=false;
   let authTrigger=null, authPending=false, authEpoch=0;
   function sessionFields(x){
     if(typeof x?.access_token!=="string"||!x.access_token)return null;
@@ -143,10 +143,10 @@ const Rabbit = (() => {
   function save(x){token=sessionFields(x);token?sessionStorage.setItem("rabbit_session",JSON.stringify(token)):sessionStorage.removeItem("rabbit_session")}
   function feedback(id,msg,kind=""){const v=el(id);if(!v)return;v.hidden=false;v.className="feedback "+kind;v.textContent=msg}
   function clear(id){const v=el(id);if(v){v.hidden=true;v.textContent=""}}
-  function showAuth(next, trigger){
+  function showAuth(next, trigger,{trial=false}={}){
     const dialog=el("login-card");
     if(dialog.open)return;
-    authTrigger=trigger;
+    authTrigger=trigger;trialAuth=trial;
     setMode(next);
     dialog.showModal();
     el("auth-email").focus();
@@ -293,6 +293,7 @@ const Rabbit = (() => {
   async function signOut(){
     const current=token?.access_token;
     authEpoch++;
+    quickAttempts.clear();
     save(null);
     try{sessionStorage.removeItem(PAYMENT_RETURN_KEY);sessionStorage.removeItem(QUICK_RETURN_KEY);sessionStorage.removeItem(COUPON_KEY);sessionStorage.removeItem(PACKAGE_KEY);}catch(_){}
     if(config&&current){
@@ -319,6 +320,7 @@ const Rabbit = (() => {
     }
     el("auth-title").textContent=recovery?"Recupere sua senha":signup?"Crie sua conta":"Entre na sua conta";
     el("auth-description").textContent=recovery?"Informe seu e-mail para receber o link de recuperação.":signup?"Crie seu acesso ao Rabbit Design.":"Acesse seu painel Rabbit Design.";
+    if(el("auth-trial-note"))el("auth-trial-note").hidden=!signup||!trialAuth||config?.welcome_minutes!==10;
     el("auth-submit").textContent=recovery?"Enviar link de recuperação":signup?"Criar minha conta":"Entrar na conta";
     el("auth-methods").hidden=recovery;
     el("auth-password-field").hidden=recovery;
@@ -358,7 +360,7 @@ const Rabbit = (() => {
       if(dialog.open)return;
       form.reset();
       authMessage("");
-      el("plan-hint").hidden=true;
+      el("plan-hint").hidden=true;trialAuth=false;
       const trigger=authTrigger;
       authTrigger=null;
       if(trigger?.isConnected){trigger.focus();return;}
@@ -496,8 +498,18 @@ const Rabbit = (() => {
         button.onclick=()=>showAuth(authMode,button);
       }
     }
-    if(el("login-card") && new URLSearchParams(location.search).get("auth")==="login"){
-      showAuth("login",el("header-login"));
+    const params=new URLSearchParams(location.search);
+    const trial=el("hero-trial");
+    if(trial)trial.onclick=event=>{
+      if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      event.preventDefault();
+      if(getSaved()?.access_token){location.assign("/dashboard");return;}
+      showAuth("signup",trial,{trial:true});
+    };
+    const auth=params.getAll("auth");
+    if(el("login-card")&&auth.length===1&&(auth[0]==="login"||auth[0]==="signup")){
+      if(auth[0]==="signup"&&token?.access_token){location.replace("/dashboard");return;}
+      showAuth(auth[0],el("header-login"),{trial:auth[0]==="signup"&&params.get("entry")==="teste"});
     }
     renderPlans(PLANS);
     let plans=PLANS;
@@ -507,7 +519,14 @@ const Rabbit = (() => {
     }
     await Promise.all([
       (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
-      initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";const free=el("welcome-offer");if(free)free.hidden=config?.welcome_minutes!==10;}).catch(()=>{}),
+      initConfig().then(()=>{
+        const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";
+        const showTrial=config?.welcome_minutes===10&&!token?.access_token;
+        if(trial)trial.hidden=!showTrial;
+        if(el("hero-packages"))el("hero-packages").hidden=showTrial;
+        if(el("welcome-offer"))el("welcome-offer").hidden=!showTrial;
+        if(el("auth-trial-note"))el("auth-trial-note").hidden=!trialAuth||mode!=="signup"||!showTrial;
+      }).catch(()=>{}),
     ]);
     if(!el("rd-catalog")){
     if(config?.oneoff_sales_enabled===true){
@@ -553,7 +572,8 @@ const Rabbit = (() => {
         const selected=packages.find(p=>p.code===savedPackage());
         const hint=el("plan-hint");
         if(selected&&hint){
-          hint.textContent=selected.name+" · "+formatBRL(selected.amount_cents)+" · "+formatIncluded(selected.minutes)+" minutos. Após entrar, você segue para o pagamento.";
+          const next=savedPackage(true)?"Depois de entrar, abriremos a InfinitePay.":"Depois de entrar, selecione este pacote para abrir a InfinitePay.";
+          hint.textContent=selected.name+" · "+formatBRL(selected.amount_cents)+" · "+formatIncluded(selected.minutes)+" min de vídeo original. Compra única; minutos sem vencimento. "+next;
           hint.hidden=false;
         }
       }
@@ -569,16 +589,27 @@ const Rabbit = (() => {
         const usage=p.code==="starter"
           ?node("p","rd-podcast-count","Cobre 1 vídeo de 1 hora ou 2 de 30 minutos.")
           :episodes ? node("p","rd-podcast-count",`Cobre ${episodes} podcasts de 2 horas${remaining?" e sobram "+remaining+" min":""}.`) : null;
-        const features=node("p","", "Até 10 sugestões por vídeo, conforme o conteúdo. Compra única, sem vencimento.");
+        const description={
+          starter:"Para testar com seus próprios vídeos.",
+          essencial:"Para produzir cortes com frequência.",
+          creator:"Para editar uma fila de gravações.",
+        };
+        const useCase=node("p","rd-package-use",description[p.code]);
+        const rate=node("p","rd-package-rate",formatBRL(Math.round(p.amount_cents*60/p.minutes))+" por hora de vídeo enviado.");
+        const previous=p.code==="creator"?packages.find(item=>item.code==="essencial"):null;
+        const extra=previous&&p.amount_cents>previous.amount_cents&&p.minutes>previous.minutes
+          ?node("p","rd-package-difference","Por "+formatBRL(p.amount_cents-previous.amount_cents)+" a mais que o Essencial, você leva "+formatIncluded(p.minutes-previous.minutes)+" min extras.")
+          :null;
         const select=node("button","rd-primary",p.code==="starter"?"Escolher Starter":"Comprar "+p.name);
         select.type="button";select.dataset.oneoffBuy=p.code;
         select.onclick=()=>{
           conversion("buy_"+p.code);
           return quickCheckout(p.code,select);
         };
-        card.append(name,cost,minutes);
+        card.append(name,cost,useCase,minutes,rate);
         if(usage)card.append(usage);
-        card.append(features,select);grid.append(card);
+        if(extra)card.append(extra);
+        card.append(select);grid.append(card);
       }
       status.hidden=true;
       watchVisiblePlans(grid);
@@ -647,7 +678,35 @@ const Rabbit = (() => {
           target.tabIndex=-1;target.focus();
           if(order.state==="confirmed"){void refreshPaidBalance();void loadPostpayCoupon(ref,false);}
         };
-        detail.append(heading,status);row.append(detail,action);nodes.push(row);
+        detail.append(heading,status);row.append(detail,action);
+        if(order.state==="pending"){
+          const resume=document.createElement("button");
+          resume.className="work-btn secondary";
+          resume.type="button";
+          resume.textContent="Continuar na InfinitePay";
+          resume.onclick=async()=>{
+            if(epoch!==authEpoch||resume.disabled)return;
+            resume.disabled=true;
+            try{
+              const result=await request(ONEOFF_PATH+"/pedidos/"+ref+"/retomar",{cache:"no-store",redirect:"error"},false);
+              if(epoch!==authEpoch)return;
+              if(result.state==="pending"){
+                const url=checkedCheckoutURL(result.checkout_url);
+                location.assign(url.href);
+                return;
+              }
+              note.textContent=result.state==="confirmed"?"Pagamento confirmado. Atualize os pedidos para ver o saldo."
+                :result.state==="expired_link"?"O link expirou. Se já pagou, fale com o suporte com a referência do pedido."
+                :"Pagamento em conferência. Se já pagou, não pague de novo.";
+              resume.hidden=true;
+              if(result.state==="confirmed")void refreshPaidBalance();
+            }catch(_){
+              if(epoch===authEpoch)note.textContent="Não foi possível reabrir o link. Consulte o pedido antes de tentar de novo.";
+            }finally{resume.disabled=false;}
+          };
+          row.append(resume);
+        }
+        nodes.push(row);
       }
       list.replaceChildren(...nodes);
       note.textContent=nodes.length?"Se já pagou, consulte o pedido antes de tentar de novo.":"Você ainda não tem pedidos avulsos.";
@@ -691,6 +750,13 @@ const Rabbit = (() => {
     }
     return ref;
   }
+  function checkedCheckoutURL(value){
+    if(typeof value!=="string"||!value||value.length>1000||/[\\\s]/.test(value))throw Error();
+    const target=new URL(value);
+    if(!["https://buy.infinitepay.io","https://checkout.infinitepay.io"].includes(target.origin)
+      ||target.username||target.password||target.hash||target.pathname.length<2)throw Error();
+    return target;
+  }
   let quickCheckoutBusy=false;
   const quickAttempts=new Map();
   function savePurchaseIntent(code){
@@ -703,6 +769,7 @@ const Rabbit = (() => {
     const say=text=>{if(message){message.hidden=false;message.textContent=text;}};
     if(trigger){trigger.disabled=true;trigger.setAttribute("aria-busy","true");}
     quickCheckoutBusy=true;
+    const epoch=authEpoch;
     say("Abrindo a InfinitePay…");
     try{
       if(code==="starter"&&!(await readRedesignCatalog()).some(o=>o.code==="starter")){
@@ -715,13 +782,14 @@ const Rabbit = (() => {
         body:JSON.stringify({offer:code,terms_version:"rabbit-avulso-pj-v1",accepted:true,attempt})});
       if(result.status!=="pending"){
         conversion("checkout_error");
-        quickAttempts.delete(code);
-        say("Não foi possível abrir o checkout. Se você já pagou, confira o pedido antes de tentar de novo.");
+        if(["expired","settled","terms_unavailable"].includes(result.status))quickAttempts.delete(code);
+        say(result.status==="verification_required"
+          ?"O link ainda está em conferência. Abra Meus pedidos antes de tentar pagar de novo."
+          :"Não foi possível abrir o checkout. Se você já pagou, confira o pedido antes de tentar de novo.");
         return false;
       }
-      const target=new URL(result.checkout_url);
-      if(!["https://buy.infinitepay.io","https://checkout.infinitepay.io"].includes(target.origin)
-        ||target.username||target.password||target.hash||target.pathname.length<2||!ONEOFF_REF.test(result.order_ref))throw Error();
+      if(epoch!==authEpoch||!ONEOFF_REF.test(result.order_ref))return false;
+      const target=checkedCheckoutURL(result.checkout_url);
       try{
         const referral=savedCoupon();
         if(referral&&code!=="starter")sessionStorage.setItem("rabbit_coupon_for_"+result.order_ref,referral);
