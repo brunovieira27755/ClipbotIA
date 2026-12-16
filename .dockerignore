@@ -14,3 +14,6 @@ uploads
 *.mov
 *.mkv
 *.webm
+
+# Public, illustrative design assets only (no user uploads).
+!static/media/redesign/*.mp4

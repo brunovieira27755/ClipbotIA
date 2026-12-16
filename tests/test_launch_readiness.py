@@ -33,10 +33,12 @@ class LaunchReadinessTests(unittest.TestCase):
         with patch.object(main, "me", return_value={"subscription_active": True, "editing_engine_online": True}):
             self.assertTrue(self.web.get("/api/editor/access").json()["editing_engine_online"])
 
-    def test_landing_discloses_cap_and_keeps_offline_message_hidden_until_checked(self):
+    def test_landing_checks_cap_and_prices_before_displaying_them(self):
         response = self.web.get("/")
-        self.assertIn("200 MB por arquivo", response.text)
-        self.assertIn('id="oneoff-launch-status" role="status" hidden', response.text)
-        self.assertIn("Compras indisponíveis no momento.", response.text)
+        self.assertIn('id="upload-note"', response.text)
+        self.assertNotIn("200 MB por arquivo", response.text)
+        self.assertIn('id="oneoff-launch-status" role="status"', response.text)
+        self.assertIn("Consultando os pacotes disponíveis", response.text)
         self.assertNotIn("Pré-lançamento", response.text)
-        self.assertNotIn("InfinitePay", response.text)
+        self.assertIn("O pagamento é feito na InfinitePay.", response.text)
+        self.assertNotIn("R$ 100", response.text)

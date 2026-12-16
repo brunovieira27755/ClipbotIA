@@ -1,29 +1,63 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=editor-review-20261211-2">
-  <link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1"><script src="/static/social.js?v=private-pilot-1" defer></script><script src="/static/studio.js?v=studio-playback-20261215-1" defer></script><script src="/static/app.js?v=publication-upload-1" defer></script><script src="/static/chat.js" defer></script></head>
-<body data-page="studio"><header class="header"><div class="wrap header-inner"><a href="/" class="brand"><span class="mark rabbit-interface-logo" aria-hidden="true"><img src="/static/media/rabbit-brand-20261211.png" width="36" height="36" alt=""></span><span>Rabbit <strong>Design</strong></span></a><nav class="nav" aria-label="Navegação do estúdio"><a href="/dashboard">Meu painel</a><a href="/#planos">Planos</a><button class="btn ghost sm" id="logout">Sair</button></nav></div></header>
-<main class="wrap app-layout"><aside class="sidebar"><div class="panel-kicker">ESPAÇO DE TRABALHO</div><a href="/dashboard">▦ Visão geral</a><a href="/studio" class="active">▷ Estúdio e conversas</a><a href="#publicacao">Publicação</a><a href="/#planos">◇ Planos</a></aside>
-<div class="main-panel stack">
-<div><div class="eyebrow">RABBIT DESIGN STUDIO</div><h1>Seu estúdio de criação</h1><p class="muted">Envie a gravação, escolha como editar e acompanhe seus cortes até a exportação.</p></div>
-
-
+  <link rel="stylesheet" href="/static/dashboard.css?v=20261215quickpay"><link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1"><script src="/static/social.js?v=studio-redesign-20261215" defer></script><script src="/static/studio.js?v=studio-redesign-20261215" defer></script><script src="/static/app.js?v=studio-redesign-20261215" defer></script><script src="/static/chat.js?v=studio-redesign-20261215" defer></script><link rel="stylesheet" href="/static/rabbit-workspace-v2.css?v=1"><script src="/static/rabbit-workspace-v2.js?v=1" defer></script></head>
+<body data-page="studio" class="workspace rabbit-work-v2 rabbit-studio-v2">
+<a class="work-skip" href="#workspace-main">Pular para o estúdio</a><div class="work-shell">
+  <header class="work-rail">
+    <a href="/" class="work-brand" aria-label="Rabbit Design, página inicial">
+      <span class="work-logo rabbit-interface-logo" aria-hidden="true"><img src="/static/media/rabbit-brand-20261211.png" width="36" height="36" alt=""></span>
+      <span><strong>Rabbit Design</strong><small>ESTÚDIO DE VÍDEO</small></span></a>
+    <button type="button" class="work-btn quiet rabbit-menu-toggle" aria-expanded="false" aria-controls="rabbit-work-menu" hidden>☰ Menu</button>
+    <div id="rabbit-work-menu">
+      <nav class="work-nav" aria-label="Navegação do painel">
+        <span class="work-nav-label">ESPAÇO DE TRABALHO</span>
+        <a href="/dashboard"><span aria-hidden="true">▦</span> Visão geral</a>
+        <a href="/studio#project-form" aria-current="page"><span aria-hidden="true">▷</span> Estúdio</a>
+        <a href="/studio#studio-projects"><span aria-hidden="true">▤</span> Projetos</a>
+        <a href="/studio#publicacao"><span aria-hidden="true">↗</span> Publicação</a>
+        <a href="/studio#assistente"><span aria-hidden="true">✦</span> Assistente</a>
+        <a href="/dashboard#financeiro"><span aria-hidden="true">◇</span> Meu plano</a>
+        <a href="/admin" id="admin-navigation" hidden><span aria-hidden="true">◈</span> Administração</a>
+      </nav>
+      <nav class="work-links" aria-label="Links do Rabbit">
+        <a href="/ajuda">Ajuda</a><a href="/">Página inicial <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+<main class="work-main" id="workspace-main"><div class="work-top">
+  <div><span class="work-kicker">RABBIT DESIGN STUDIO</span><h1 id="studio-view-title">Estúdio</h1></div>
+  <details class="rabbit-account"><summary>Minha conta</summary><div><span id="account-email">Verificando sua conta…</span><button class="work-btn quiet" id="logout" type="button">Sair</button></div></details>
+</div>
 <div id="studio-status" class="status" role="status">Verificando assinatura e disponibilidade...</div>
 <button class="btn ghost sm" id="revoke-expired" hidden>Remover minha conexão de publicação</button>
-<section class="dashboard-card"><h2>Novo projeto</h2><form id="project-form">
+<section class="dashboard-card rabbit-studio-task" data-studio-pane="edit">
+<div class="rabbit-task-layout"><div class="rabbit-task-main">
+<div class="work-kicker">NOVO PROJETO</div><h2 id="studio-step-title">Gravação</h2>
+<p class="rabbit-task-intro">Configure o corte em três etapas. Nada é publicado sem sua autorização.</p>
+<ol class="rabbit-steps" aria-label="Etapas"><li aria-current="step">1. Gravação</li><li>2. Edição</li><li>3. Revisão</li></ol>
+<form id="project-form">
+<div data-wizard-step="0">
 <div class="field"><label for="project-title">Nome do projeto</label><input id="project-title" maxlength="160" minlength="1" required placeholder="Ex.: Podcast de terror, episódio 1"></div>
-<div class="field"><label for="project-file">Vídeo original (MP4, máximo 200 MB por arquivo)</label><input id="project-file" type="file" accept=".mp4,video/mp4" required></div>
+<div class="field rabbit-drop" id="project-drop"><label for="project-file">Vídeo original (MP4)</label>
+<p>Arraste o MP4 até aqui ou escolha o arquivo no seu dispositivo.</p>
+<input id="project-file" aria-describedby="project-file-note" type="file" accept=".mp4,video/mp4" required>
+<button id="project-file-pick" class="btn primary" type="button" aria-describedby="project-file-note" hidden>Escolher arquivo</button>
+<p id="project-file-note" class="rabbit-task-note" role="status"></p></div>
+<p class="rabbit-task-note">Enviar um MP4 não publica nas redes.</p>
+</div><div data-wizard-step="1">
 <div class="field"><label for="project-layout">Enquadramento</label><select id="project-layout"><option value="solo">Tela cheia · Smart Face</option><option value="split">Tela dividida · mídia na parte de baixo</option><option value="broll">Inserir imagem ou vídeo de apoio durante a fala</option><option value="gameplay">Smart Gameplay · webcam e jogo no mesmo vídeo</option></select></div>
 <p class="mini-caption" id="layout-hint">O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.</p>
 <div class="field" id="lower-field" hidden><label for="lower-file">Vídeo ou imagem para a parte de baixo</label><input id="lower-file" type="file" accept="video/mp4,image/jpeg,image/png,image/webp" disabled><p class="mini-caption">MP4, JPG, PNG ou WebP, até 200 MB. A imagem permanece durante o corte e o vídeo curto se repete. O áudio vem do vídeo principal.</p></div>
 <div class="field" id="webcam-field" hidden><label for="webcam">Posição da webcam na gravação</label><select id="webcam"><option value="auto">Detectar automaticamente</option><option value="tl">Superior esquerda</option><option value="tr">Superior direita</option><option value="bl">Inferior esquerda</option><option value="br">Inferior direita</option></select></div>
-<label class="studio-check"><input type="checkbox" id="fixed-camera">Manter câmera central fixa na tela cheia</label>
-<div id="studio-preview" aria-label="Prévia dos arquivos selecionados" hidden></div>
+<label class="studio-check"><input type="checkbox" id="fixed-camera" aria-describedby="fixed-camera-note">Manter câmera central fixa na tela cheia</label>
+<p class="rabbit-task-note" id="fixed-camera-note" hidden>Disponível apenas no modo Tela cheia · Smart Face.</p>
+
 <label class="studio-check"><input type="checkbox" id="keep-whole">Meu vídeo já é um corte de 70 a 90 segundos. Manter a duração inteira.</label>
 <div class="studio-fields"><div class="field"><label for="clip-count">Máximo de cortes</label><input id="clip-count" type="number" value="1" min="1" max="10" required></div>
 <div class="field"><label for="duration">Duração desejada</label><select id="duration"><option value="70">1 min 10 s</option><option value="80" selected>1 min 20 s</option><option value="90">1 min 30 s</option></select></div>
 <div class="field"><label for="focus">Tipo de conteúdo</label><select id="focus"><option value="auto">Automático</option><option value="podcast">Podcast ou entrevista</option><option value="gameplay">Gameplay</option><option value="humor">Humor</option><option value="suspense">Terror e suspense</option><option value="educativo">Educativo</option></select></div>
 <div class="field"><label for="caption">Legendas e edição visual</label><select id="caption"><option value="adaptive">Adaptar ao meu perfil</option><option value="classic">Legendas clássicas</option><option value="dynamic">Dinâmicas com destaques de fala</option><option value="clean">Vídeo limpo · SRT à parte</option></select></div></div>
 <div class="field"><label for="instruction">O que procurar na gravação?</label><textarea id="instruction" maxlength="500" rows="2" placeholder="Ex.: Priorize a pergunta sobre a final e a reação de quem venceu."></textarea></div>
-<details class="studio-options"><summary>Trilha, voz e pesquisa de apoio</summary>
+<details class="studio-options"><summary>Opções avançadas · trilha, voz e pesquisa</summary>
 <div class="field"><label for="editor-profile">Perfil editorial</label><input id="editor-profile" maxlength="64" value="Principal" required><small>Avaliações e preferências de legenda são aprendidas por perfil e tipo de conteúdo.</small></div>
 <div class="field"><label for="music">Trilha sonora opcional (MP3, até 32 MB)</label><input type="file" id="music" accept=".mp3,audio/mpeg"><small>Use uma faixa que você tenha direito de publicar.</small></div>
 <fieldset id="soundtrack-controls" hidden disabled>
@@ -43,20 +77,45 @@
 <div class="field"><label for="export-profile">Tamanho da exportação</label><select id="export-profile"><option value="standard">1080p padrão</option><option value="compact">1080p compacto</option></select><small>O compacto usa menos dados por segundo; pode perder detalhes em cenas com muito movimento.</small></div>
 <label class="studio-check"><input type="checkbox" id="research">Pesquisar referências na Wikipédia e no Wikimedia Commons usando palavras do projeto</label></details>
 <label class="studio-check"><input id="review-first" type="checkbox">Revisar os trechos escolhidos antes de gerar os vídeos. Você terá 48 horas para aprovar ou cancelar e liberar os minutos reservados.</label>
-<label class="studio-check" id="auto-post-field" hidden><input id="auto-post" type="checkbox">Publicar automaticamente os cortes finalizados deste projeto em <span id="social-destination"></span></label>
-<button class="btn primary" type="submit" id="upload-btn">Enviar vídeo com segurança</button></form>
+<p id="studio-edit-note" class="rabbit-task-note" role="status"></p>
+</div>
+<div data-wizard-step="2">
+  <dl class="rabbit-review-summary" id="studio-step-summary"></dl>
+  <p class="rabbit-task-note">Envie apenas conteúdo que você tem autorização para usar. Consulte os <a href="/termos">termos e condições</a>.</p>
+  <label class="studio-check" id="source-rights-field"><input id="studio-source-rights" type="checkbox" required> Tenho autorização para usar esta gravação e as mídias anexadas.</label>
+  <label class="studio-check" id="auto-post-field" hidden><input id="auto-post" type="checkbox">Publicar automaticamente os cortes finalizados deste projeto em <span id="social-destination"></span></label>
+  <p class="rabbit-task-note">A duração e o consumo são confirmados pelo servidor antes da reserva. Nada é debitado ao navegar.</p>
+</div>
+<div class="rabbit-task-actions">
+  <button class="btn ghost" type="button" id="studio-step-back" hidden>Voltar</button>
+  <button class="btn primary" type="button" id="studio-step-next" hidden>Continuar</button>
+  <button class="btn primary" type="submit" id="upload-btn" disabled>Gerar cortes</button>
+</div>
+</form>
 <div class="feedback" id="upload-message" hidden role="status"></div>
-<p class="mini-caption">O envio não cobra minutos. A duração do vídeo será validada pelo worker antes de reservar créditos. Depois do envio, clique em Gerar cortes com IA. A quantidade entregue depende das falas completas que o editor encontrar.</p></section>
-<section class="dashboard-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>Projetos recentes</h2><button class="btn ghost sm" id="refresh-studio">Atualizar</button></div><div id="studio-projects" class="muted">Consultando seus projetos...</div></section>
-<section class="dashboard-card"><h2>Trabalhos de edição</h2><div id="studio-jobs" class="muted">Sem trabalhos</div></section>
-<section class="dashboard-card"><h2>Cortes produzidos</h2><div id="studio-outputs" class="muted">Sem arquivos</div></section>
-<section id="review-panel" class="dashboard-card" hidden><h2>Revisar e exportar</h2><div id="review-body"></div><p id="review-message" role="status"></p></section>
-<section class="dashboard-card" id="publicacao" aria-labelledby="publication-title">
-<h2 id="publication-title">Automação da publicação</h2>
+</div><details class="rabbit-studio-preview" id="studio-preview-details" open><summary>Prévia</summary>
+<figure class="rabbit-work-demo rabbit-studio-sample">
+    <video muted loop playsinline controls preload="none" poster="/static/media/redesign/corte-vertical.webp" data-demo-src="/static/media/redesign/corte-vertical.mp4" aria-label="Exemplo 9:16"></video>
+    <button type="button" class="btn ghost sm rabbit-demo-play" hidden>Reproduzir demonstração</button>
+    <figcaption>Exemplo 9:16</figcaption>
+  </figure>
+<div id="studio-preview" aria-label="Prévia dos arquivos selecionados" hidden></div>
+<p id="studio-preview-caption" class="rabbit-task-note" hidden>Prévia da gravação original. Os cortes aparecem em Projetos quando estiverem prontos.</p>
+</details></div></section>
+<section class="dashboard-card rabbit-project-pane" data-studio-pane="projects" aria-labelledby="studio-project-title">
+<header class="work-section-head"><div><span class="work-kicker">MEUS VÍDEOS</span><h2 id="studio-project-title">Projetos</h2></div><button class="btn ghost sm" id="refresh-studio" type="button">Atualizar</button></header>
+<div class="rabbit-project-controls"><label for="studio-project-filter">Mostrar</label><select id="studio-project-filter"><option value="all">Todos</option><option value="active">Em andamento</option><option value="ready">Concluídos</option><option value="issues">Com pendências</option></select><a href="/studio#project-form">Novo projeto</a></div>
+<div class="feedback" id="studio-project-message" role="status" hidden></div>
+<div id="studio-projects" class="muted" aria-live="polite">Consultando seus projetos…</div>
+<section id="review-panel" class="rabbit-review-inline" hidden><h2>Revisar e exportar</h2><div id="review-body"></div><p id="review-message" role="status"></p></section>
+</section>
+<section class="dashboard-card rabbit-publish-pane" data-studio-pane="publication" id="publicacao" aria-labelledby="publication-title">
+<h2 id="publication-title">Publicação</h2>
 <p>Envie sua gravação e gere os cortes. Para publicar automaticamente, sua conta precisa ter uma rede conectada e você precisa autorizar a publicação no projeto.</p>
 <p class="mini-caption">Enviar um vídeo ao Rabbit não publica nada. O teste privado do YouTube não faz postagens públicas.</p>
 <p><a class="btn primary" href="/studio#project-form">Ir para o upload</a></p>
-<div id="social-settings" hidden><h3 id="redes">Minhas redes</h3>
+<div id="social-unavailable" class="rabbit-task-note">Conecte-se ao Estúdio para consultar suas redes e sua fila.</div>
+<div id="social-settings" hidden><section class="rabbit-publish-box" aria-labelledby="redes"><h3 id="redes">Contas conectadas</h3>
 <p id="social-connection"></p><button class="btn ghost sm" type="button" id="disconnect-social" hidden>Desconectar e cancelar envios pendentes</button>
 <button type="button" class="btn ghost sm" id="social-qa-connect" hidden>Vincular canal de teste</button>
 <details class="studio-options" id="social-connection-custom"><summary>Conectar ou trocar redes</summary>
@@ -66,8 +125,9 @@
 <button type="button" class="btn ghost sm" id="social-discover">Buscar meus perfis</button>
 <div id="social-choose" hidden><label for="social-profile">Perfil conectado</label><select id="social-profile"></select><div id="social-networks"></div>
 <button type="button" class="btn primary sm" id="social-save">Salvar conexão</button></div></details>
-<p id="social-message" role="status"></p><h3>Fila de publicação</h3><button type="button" class="btn ghost sm" id="social-private-fixture" hidden>Carregar corte de teste</button><button id="social-refresh" class="btn ghost sm">Atualizar fila</button><div id="social-posts"></div></div></section>
-<section class="rabbit-chat" aria-label="Rabbit Assistant — direção de edição">
+<p class="rabbit-task-note">Desconectar cancela envios que ainda estão na fila. Conteúdo já enviado à rede precisa ser gerenciado nela.</p>
+<p id="social-message" role="status"></p></section><section class="rabbit-publish-box" aria-labelledby="social-queue-title"><h3 id="social-queue-title">Fila de publicação</h3><button type="button" class="btn ghost sm" id="social-private-fixture" hidden>Carregar corte de teste</button><button id="social-refresh" class="btn ghost sm">Atualizar fila</button><div id="social-posts"></div></section></div></section>
+<section class="rabbit-chat rabbit-assistant-pane" id="assistente" data-studio-pane="assistant" aria-label="Rabbit Assistant — direção de edição">
   <aside class="rabbit-chat-list" aria-label="Histórico de conversas">
     <div class="rabbit-chat-brand"><span aria-hidden="true">✦</span><strong>Rabbit Assistant</strong></div>
     <button class="btn ghost full" id="chat-new" type="button">＋ Nova conversa</button>
@@ -75,11 +135,15 @@
     <p class="mini-caption">Histórico privado da sua conta.</p>
   </aside>
   <div class="rabbit-chat-main">
-    <div class="rabbit-chat-top"><div><strong>Direção de edição</strong><p class="mini-caption">Peça cortes com contexto, legendas e orientações de edição.</p></div><span class="chat-beta">BETA</span></div>
+    <div class="rabbit-chat-top"><div><strong>Direção de edição</strong><p class="mini-caption">Posso ajudar a planejar a edição. Para processar o vídeo, abra o Estúdio.</p></div><span class="chat-beta">BETA</span></div>
     <div id="chat-messages" class="rabbit-chat-messages" aria-live="polite">
       <div class="rabbit-chat-welcome"><div class="rabbit-chat-symbol" aria-hidden="true">✦</div>
       <h2>O que vamos criar hoje?</h2><p>Descreva o vídeo, o estilo ou as edições desejadas.</p>
-      <p class="mini-caption">O assistente textual não assiste ao MP4 nem processa o vídeo. Para renderizar, use a área de projetos abaixo.</p></div>
+      <p class="mini-caption">O assistente textual não assiste ao MP4 nem processa o vídeo. Para renderizar, abra o Estúdio.</p></div>
+    </div>
+    <div class="rabbit-chat-suggestions" aria-label="Sugestões de mensagem">
+      <button type="button" class="work-btn quiet" data-chat-prompt="Destacar a pergunta de abertura">Destacar a pergunta de abertura</button>
+      <button type="button" class="work-btn quiet" data-chat-prompt="Criar cortes de 80 segundos">Criar cortes de 80 segundos</button>
     </div>
     <form id="chat-form" class="rabbit-chat-composer">
       <label class="sr-only" for="chat-input">Sua mensagem</label>
@@ -87,4 +151,4 @@
       <div class="rabbit-chat-composer-foot"><small id="chat-status">Verificando disponibilidade da IA...</small><button class="btn primary sm" id="chat-send" type="submit" disabled>Enviar ↑</button></div>
     </form>
   </div>
-</section></div></main></body></html>
+</section></main></div></body></html>

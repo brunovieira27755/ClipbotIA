@@ -36,7 +36,7 @@ const ClipSocial=(()=>{
     for(const item of result.posts){
       const row=document.createElement("div");row.className="list-item";
       let text=names[item.network]+" · "+states[item.status]+" · "+item.output_id.slice(0,8);
-      if(item.status==="queued")text+=" · "+new Date(item.next_check).toLocaleString("pt-BR");
+      if(item.status==="queued")text+=" · "+new Date(item.next_check).toLocaleString("pt-BR",{timeZoneName:"short"});
       row.append(text);
       if(item.status==="queued")row.append(ClipStudio.button("Cancelar",async()=>{
         try{await send("posts/"+item.id,{method:"DELETE"});await queue()}catch(e){message(e.message)}}));
@@ -134,14 +134,24 @@ const ClipSocial=(()=>{
     if(!saved)return;
     if(privatePilot){testPrivate(output,body);return;}
     const form=document.createElement("form"),label=document.createElement("label"),input=document.createElement("input");
-    const submit=document.createElement("button"),status=document.createElement("p");
+    const submit=document.createElement("button"),status=document.createElement("p"),visibility=document.createElement("p"),when=document.createElement("p");
+    const authorize=document.createElement("label"),consent=document.createElement("input"),snapshot=saved;
+    const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
     input.type="datetime-local";label.textContent="Agendar para (deixe vazio para publicar agora)";label.append(input);
     submit.type="submit";submit.className="btn ghost sm";submit.textContent="Autorizar publicação";
-    status.setAttribute("role","status");form.append(label,document.createTextNode("Destino: "+namesFor(saved)),submit,status);
-    const snapshot=saved.id;
-    form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;
-      try{await send("posts",data("POST",{output_id:output.id,connection_id:snapshot,at:input.value?new Date(input.value).toISOString():null}));
-        status.textContent="Envio na fila. Acompanhe em Minhas redes.";await queue()}
+    visibility.textContent="Visibilidade: regras da conta conectada. YouTube e Instagram podem publicar em público.";
+    consent.type="checkbox";consent.required=true;authorize.className="studio-check";
+    authorize.append(consent," Autorizo publicar este corte nas contas acima.");
+    const sync=()=>{consent.checked=false;
+      const date=input.value?new Date(input.value):null;
+      when.textContent=(date&&Number.isFinite(date.getTime())?date.toLocaleString("pt-BR",{timeZoneName:"short"}):"Publicar após entrar na fila")+" · Fuso: "+tz;
+    };
+    input.addEventListener("input",sync);sync();
+    status.setAttribute("role","status");
+    form.append(label,document.createTextNode("Destino: "+namesFor(snapshot)),visibility,when,authorize,submit,status);
+    form.onsubmit=async e=>{e.preventDefault();if(!consent.checked||saved?.id!==snapshot.id)return;submit.disabled=true;
+      try{await send("posts",data("POST",{output_id:output.id,connection_id:snapshot.id,at:input.value?new Date(input.value).toISOString():null}));
+        status.textContent="Envio na fila. Acompanhe em Publicação.";await queue()}
       catch(err){status.textContent=err.message;submit.disabled=false}
     };body.append(form);
   }

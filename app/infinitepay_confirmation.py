@@ -136,6 +136,32 @@ def current_offer(user, code, coupon=None):
     return {"code":code,"amount_cents":amount,"minutes":minutes,"name":name,**terms}, handle, key
 
 
+@router.get("/catalogo")
+def public_oneoff_catalog():
+    """Public display only; never issues an order or returns merchant credentials."""
+    from fastapi.responses import JSONResponse
+    if os.getenv("RABBIT_INFINITEPAY_ONEOFF_SALES") != "public" or any(
+        os.getenv(key) != "1" for key in (
+            "RABBIT_INFINITEPAY_STUDIO_ENABLED", "RABBIT_INFINITEPAY_ONEOFF_SUMMARIES",
+        )
+    ):
+        raise HTTPException(503, "Compras temporariamente indisponíveis")
+    terms, _, _ = checkout_setup()
+    if terms.get("version") != PJ_TERMS or terms.get("credit_days") != 0:
+        raise HTTPException(503, "Condições da oferta indisponíveis")
+    packages = []
+    for code in OFFERS:
+        amount, minutes, name = offer_values(code, terms["version"])
+        packages.append({"code": code, "name": name, "amount_cents": amount, "minutes": minutes})
+    return JSONResponse({
+        "packages": packages,
+        "terms_version": terms["version"],
+        "provider": "InfinitePay",
+        "billing": "one_off",
+        "credit_days": 0,
+    }, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/oferta/{code}")
 def read_offer(code: str, authorization: str | None = Header(default=None), coupon: str | None = None):
     from .main import verified_user

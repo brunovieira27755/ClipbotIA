@@ -77,148 +77,109 @@
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/landing.css?v=20261214pricing">
   <link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1">
-  <script src="/static/landing-rabbit.js?v=1" defer></script>
-  <script src="/static/app.js?v=20261215quickpay" defer></script>
+  <link rel="stylesheet" href="/static/redesign.css?v=1">
+  <script src="/static/redesign-media.js?v=1" defer></script>
+  <script src="/static/app.js?v=20261216-redesign" defer></script>
   <script src="/static/public-webmcp.js?v=1" defer></script>
 </head>
-<body data-page="home">
+<body class="rd-home" data-page="home">
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
   <header class="landing-header">
-    <div class="wrap landing-nav">
+    <div class="rd-shell landing-nav">
       <a class="brand" href="/" aria-label="Rabbit Design, página inicial"><span class="landing-mark rabbit-brand-image" id="rabbit-brand-target" aria-hidden="true"><img src="/static/media/rabbit-brand-20261211.png" alt="" width="36" height="36"></span><span>Rabbit <strong>Design</strong></span></a>
       <nav aria-label="Navegação principal">
-        <a class="nav-demo" href="#como-funciona">Como funciona</a>
+        <a href="#como-funciona">Como funciona</a>
         <a href="#planos">Planos</a>
-        <button class="btn ghost sm" id="header-login" type="button" aria-haspopup="dialog">Meu painel</button>
+        <a href="#duvidas">Dúvidas</a>
+        <button class="rd-secondary" id="header-login" type="button" aria-haspopup="dialog">Entrar</button>
       </nav>
     </div>
   </header>
 
   <main id="conteudo" tabindex="-1">
-    <section class="wrap landing-hero" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <div class="rabbit-section-tag"><span>01</span> ESTÚDIO DE CORTES COM IA</div>
-        <h1 id="hero-title">Transforme vídeos longos em cortes <em>para suas redes.</em></h1>
-        <p>Um podcast de 2 horas pode render até 10 cortes. Envie o episódio, revise os trechos e exporte vídeos verticais com legendas.</p>
-        <div class="landing-actions">
-          <button class="btn primary" type="button" id="hero-login" aria-haspopup="dialog">Criar conta <svg class="landing-cta-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 12.5 12 4m-5 0h5v5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-          <a href="#como-funciona"><span aria-hidden="true">▷</span> Ver como funciona</a>
-        </div>
-        <ul class="hero-formats" aria-label="Formatos de publicação"><li>Reels</li><li>TikTok</li><li>Shorts</li></ul>
+    <section class="rd-shell rd-hero" aria-labelledby="hero-title">
+      <div class="rd-hero-copy">
+        <p class="rd-kicker"><span aria-hidden="true">◈</span> Edição de vídeo com IA</p>
+        <h1 id="hero-title">Seu vídeo em<br class="rd-break"> <em>cortes verticais.</em></h1>
+        <p class="rd-lede">A Rabbit seleciona os trechos, ajusta o enquadramento e cria as legendas. Você revisa antes de publicar.</p>
+        <div class="rd-actions"><a class="rd-primary" href="#planos">Ver planos <span aria-hidden="true">↗</span></a><a class="rd-secondary" href="#comparacao">Ver um corte <span aria-hidden="true">▷</span></a></div>
       </div>
-
-      <figure class="studio-preview">
-        <figcaption class="preview-badge"><span>ESTÚDIO / PRÉVIA</span><span class="preview-label">Exemplo ilustrativo</span></figcaption>
-        <div class="studio-preview-body">
-          <div class="studio-example">
-            <div class="preview-toolbar"><span><span class="landing-mark rabbit-brand-image" aria-hidden="true"><img src="/static/media/rabbit-brand-20261211.png" alt="" width="36" height="36"></span> Rabbit Design</span><span>Episódio de podcast</span></div>
-            <div class="preview-frame"><span class="preview-frame-label">16:9 · ORIGINAL</span>
-              <img src="/static/media/podcast-dupla.webp" width="2048" height="1152" alt="Dois apresentadores conversando em um estúdio de podcast iluminado em roxo" fetchpriority="high">
-            </div>
-            <div class="preview-transport" aria-hidden="true">
-              <svg viewBox="0 0 16 16" focusable="false"><path d="M4 2.8 12.5 8 4 13.2Z" fill="currentColor"/></svg>
-              <span>00:00</span><span class="preview-progress"></span><span>16:24</span>
-              <svg viewBox="0 0 16 16" focusable="false"><path d="M3 6h2.5L9 3v10l-3.5-3H3zm8-.6a4 4 0 0 1 0 5.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </div>
-            <div class="preview-timeline" aria-hidden="true">
-              <div class="preview-ruler"><span>00:00</span><span>04:00</span><span>08:00</span><span>12:00</span><span>16:00</span></div>
-              <div class="preview-wave"><svg viewBox="0 0 480 44" preserveAspectRatio="none" focusable="false"><path d="M2 14v16 M6 20v4 M10 19v6 M14 20v4 M18 16v12 M22 17v10 M26 20v4 M30 13v18 M34 20v4 M38 13v18 M42 14v16 M46 11v22 M50 17v10 M54 12v20 M58 8v28 M62 19v6 M66 17v10 M70 17v10 M74 20v4 M78 16v12 M82 12v20 M86 17v10 M90 5v34 M94 11v22 M98 9v26 M102 8v28 M106 5v34 M110 13v18 M114 15v14 M118 14v16 M122 20v4 M126 16v12 M130 14v16 M134 20v4 M138 16v12 M142 18v8 M146 18v8 M150 16v12 M154 18v8 M158 19v6 M162 12v20 M166 20v4 M170 12v20 M174 13v18 M178 11v22 M182 10v24 M186 12v20 M190 20v4 M194 11v22 M198 14v16 M202 10v24 M206 14v16 M210 15v14 M214 17v10 M218 13v18 M222 15v14 M226 14v16 M230 15v14 M234 14v16 M238 16v12 M242 17v10 M246 20v4 M250 19v6 M254 12v20 M258 18v8 M262 14v16 M266 13v18 M270 19v6 M274 16v12 M278 20v4 M282 16v12 M286 13v18 M290 8v28 M294 20v4 M298 15v14 M302 8v28 M306 17v10 M310 11v22 M314 15v14 M318 11v22 M322 5v34 M326 13v18 M330 13v18 M334 9v26 M338 14v16 M342 14v16 M346 20v4 M350 19v6 M354 16v12 M358 18v8 M362 18v8 M366 14v16 M370 20v4 M374 18v8 M378 14v16 M382 14v16 M386 15v14 M390 15v14 M394 13v18 M398 15v14 M402 10v24 M406 12v20 M410 8v28 M414 13v18 M418 15v14 M422 18v8 M426 18v8 M430 12v20 M434 14v16 M438 18v8 M442 13v18 M446 7v30 M450 18v8 M454 20v4 M458 14v16 M462 14v16 M466 19v6 M470 17v10 M474 19v6 M478 16v12" fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span></span></div>
-            </div>
-          </div>
-          <div class="preview-suggestions">
-            <h2>Cortes sugeridos</h2>
-            <ul>
-              <li><img src="/static/media/podcast-homem-01.webp" alt=""><span>Consistência na criação de conteúdo <small>0:56</small></span></li>
-              <li><img src="/static/media/podcast-mulher.webp" alt=""><span>O que importa na estratégia de vídeo <small>0:49</small></span></li>
-              <li><img src="/static/media/podcast-homem-02.webp" alt=""><span>Dicas para quem está começando <small>0:58</small></span></li>
-            </ul>
-          </div>
+      <figure class="rd-player" id="hero-player" aria-labelledby="hero-player-label">
+        <figcaption class="rd-player-bar" id="hero-player-label"><span><i></i> Demonstração ilustrativa</span><span>16:9 · Podcast</span></figcaption>
+        <video id="rd-hero-video" preload="none" muted loop playsinline poster="/static/media/redesign/estudio-violeta.webp" data-src="/static/media/redesign/estudio-violeta.mp4" aria-label="Duas pessoas com fones conversam ao microfone."></video>
+        <div class="rd-transport" hidden>
+          <button type="button" id="rd-hero-play" aria-label="Reproduzir demonstração">▷</button>
+          <label class="rd-visually-hidden" for="rd-hero-progress">Posição da demonstração</label>
+          <input id="rd-hero-progress" type="range" min="0" max="6" value="0" step="0.01">
+          <span id="rd-hero-time">0:00 / 0:06</span>
+          <button id="rd-hero-full" type="button" aria-label="Ampliar demonstração">⛶</button>
         </div>
+        <noscript><p>Esta imagem é uma prévia ilustrativa do original.</p></noscript>
       </figure>
     </section>
 
-    <section class="wrap landing-demo" id="como-funciona" aria-labelledby="demo-title">
-      <div class="section-head">
-        <div class="rabbit-section-tag"><span>02</span> DA GRAVAÇÃO AO CORTE</div>
-        <h2 id="demo-title">Uma gravação. <em>Novas possibilidades.</em></h2>
-        <p>Veja como os melhores momentos de um episódio podem virar cortes verticais.</p>
-      </div>
-      <div class="demo-comparison">
-        <figure class="demo-panel">
-          <figcaption>Vídeo original</figcaption>
-          <img class="demo-source" src="/static/media/podcast-dupla.webp" width="2048" height="1152" alt="O enquadramento original mostra os dois participantes" loading="lazy">
-        </figure>
-        <span class="demo-arrow" aria-hidden="true"></span>
-        <div class="demo-panel">
-          <h3>Cortes para suas redes</h3>
-          <div class="demo-clips">
-            <figure><img src="/static/media/podcast-homem-01.webp" alt="" loading="lazy"><figcaption><span>Como manter a consistência</span></figcaption></figure>
-            <figure><img src="/static/media/podcast-mulher.webp" alt="" loading="lazy"><figcaption><span>O que realmente importa</span></figcaption></figure>
-            <figure><img src="/static/media/podcast-homem-02.webp" alt="" loading="lazy"><figcaption><span>Dicas para começar</span></figcaption></figure>
-          </div>
-        </div>
-      </div>
+    <section class="rd-shell rd-steps" id="como-funciona" aria-label="Como funciona">
+      <ol>
+        <li><span class="rd-step-icon" aria-hidden="true">↑</span><div><strong>Envie o episódio</strong><small>Podcast, entrevista ou live.</small></div></li>
+        <li><span class="rd-step-icon" aria-hidden="true">◇</span><div><strong>Revise os cortes</strong><small>Ajuste início, fim e enquadramento.</small></div></li>
+        <li><span class="rd-step-icon" aria-hidden="true">↓</span><div><strong>Baixe os cortes</strong><small>Exporte em MP4 para publicar.</small></div></li>
+      </ol>
     </section>
 
-    <section class="wrap landing-publication" id="publicacao" aria-labelledby="landing-publication-title">
-      <div>
-        <div class="rabbit-section-tag"><span>03</span> SEU FLUXO NO RABBIT</div>
-        <h2 id="landing-publication-title">Do Estúdio para suas redes</h2>
-        <p>Envie uma gravação, revise os cortes no Estúdio e baixe os MP4 para publicar nos seus canais.</p>
+    <section class="rd-shell rd-comparison" id="comparacao" aria-labelledby="demo-title">
+      <div class="rd-section-head"><p class="rd-kicker">Do original ao vertical</p><h2 id="demo-title">Do episódio ao corte</h2><p>Veja como o enquadramento acompanha quem está falando.</p></div>
+      <div id="rd-comparison" data-angle="original" aria-describedby="rd-comparison-desc">
+        <div class="rd-angle" role="group" aria-label="Vídeo mostrado no celular" hidden>
+          <button type="button" data-angle-select="original" aria-pressed="true">Original</button><button type="button" data-angle-select="cut" aria-pressed="false">Corte</button>
+        </div>
+        <div class="rd-comparison-grid">
+          <figure class="rd-player rd-original">
+            <figcaption class="rd-player-bar"><span>Vídeo original</span><span>16:9</span></figcaption>
+            <div class="rd-source-wrap"><video id="rd-source" preload="none" muted loop playsinline poster="/static/media/redesign/estudio-violeta.webp" data-src="/static/media/redesign/estudio-violeta.mp4" aria-label="O original mostra os dois participantes"></video><span class="rd-crop" aria-hidden="true"></span></div>
+          </figure>
+          <div class="rd-compare-symbol" aria-hidden="true"><span>→</span><small>Corte 9:16</small></div>
+          <figure class="rd-player rd-cut">
+            <figcaption class="rd-player-bar"><span>Corte vertical</span><span>9:16</span></figcaption>
+            <video id="rd-cut" preload="none" muted loop playsinline poster="/static/media/redesign/corte-vertical.webp" data-src="/static/media/redesign/corte-vertical.mp4" aria-label="O corte vertical alterna entre os participantes e destaca as palavras"></video>
+          </figure>
+        </div>
+        <div class="rd-transport rd-compare-controls" hidden>
+          <button type="button" id="rd-compare-play" aria-label="Reproduzir comparação">▷</button>
+          <button type="button" id="rd-compare-reset" aria-label="Voltar a comparação ao início">↺</button>
+          <label class="rd-visually-hidden" for="rd-compare-progress">Posição dos vídeos sincronizados</label>
+          <input id="rd-compare-progress" type="range" min="0" max="6" value="0" step="0.01">
+          <span id="rd-compare-time">0:00 / 0:06</span>
+        </div>
       </div>
-      <a class="btn primary" href="https://app.rabbitdesign.com.br/studio#project-form">Ir para o upload</a>
+      <p class="rd-note" id="rd-comparison-desc">Demonstração ilustrativa, não exportada pelo Rabbit. Duas pessoas com fones conversam ao microfone. O corte vertical alterna entre elas e destaca cada palavra.</p>
+      <details class="rd-transcript"><summary>Ver transcrição</summary><p>“Quando você perdeu o medo?”<br>“Depois do primeiro vídeo.”</p></details>
     </section>
 
-    <section class="section landing-plans" id="planos" aria-labelledby="plans-title">
-      <div class="wrap">
-        <div class="section-head">
-          <div class="rabbit-section-tag"><span>04</span> CRÉDITOS DE EDIÇÃO</div>
-          <h2 id="plans-title">Pacotes avulsos</h2>
-          <p>Pagamento único, sem renovação. Compre mais minutos sempre que precisar.</p>
-        </div>
-        <div class="cards launch-offers">
-          <article class="card" aria-labelledby="offer-essential">
-            <span class="plan-info-label">PARA COMEÇAR</span>
-            <h3 class="card-label" id="offer-essential">Essencial avulso</h3>
-            <p class="price">R$ 100 <small>pagamento único</small></p>
-            <p class="minutes"><strong>410 min</strong> · créditos equivalentes a 3 podcasts de 2h + 50 min</p>
-            <ul class="features-list">
-              <li>Até 10 cortes por podcast</li>
-              <li>Até 30 cortes nos 3 episódios completos</li>
-            </ul>
-            <a class="btn primary full launch-buy" data-oneoff-buy="essencial" href="/dashboard?pacote=essencial#oneoff-checkout" hidden>Comprar Essencial</a>
-          </article>
-          <article class="card featured" aria-labelledby="offer-creator">
-            <span class="plan-info-label">PARA MAIS EPISÓDIOS</span>
-            <h3 class="card-label" id="offer-creator">Creator avulso</h3>
-            <p class="price">R$ 150 <small>pagamento único</small></p>
-            <p class="minutes"><strong>815 min</strong> · créditos equivalentes a 6 podcasts de 2h + 95 min</p>
-            <ul class="features-list">
-              <li>Até 10 cortes por podcast</li>
-              <li>Até 60 cortes nos 6 episódios completos</li>
-            </ul>
-            <a class="btn primary full launch-buy" data-oneoff-buy="creator" href="/dashboard?pacote=creator#oneoff-checkout" hidden>Comprar Creator</a>
-          </article>
-        </div>
-        <div class="landing-launch-status">
-          <p id="oneoff-launch-status" role="status" hidden><strong>Compras indisponíveis no momento.</strong></p>
-          <div id="oneoff-launch-actions" hidden>
-            <p>Créditos sem vencimento. Cupom de bônus após o pagamento.</p>
-            <p><a href="/termos">Termos</a> · <a href="/ajuda#vendedor">Dados do vendedor</a></p>
-            <p id="quick-checkout-state" role="status" hidden></p>
-          </div>
-          <p>A equivalência usa a duração dos vídeos originais. A quantidade de cortes depende do conteúdo de cada episódio.</p>
-          <div class="landing-file-check" aria-labelledby="file-check-title">
-            <h3 id="file-check-title">Meu arquivo cabe?</h3>
-            <p id="upload-note">O Estúdio aceita vídeos MP4 de até 200 MB por arquivo.</p>
-            <p id="file-check-help">Confira apenas o tamanho, neste dispositivo. Nada é enviado.</p>
-            <button class="btn ghost sm" id="file-check-button" type="button" aria-describedby="file-check-help" hidden>Escolher um vídeo</button>
-            <input id="file-check-input" type="file" accept="video/mp4,.mp4" hidden>
-            <p id="file-check-result" role="status" aria-atomic="true"></p>
-          </div>
-          <p><a href="/ajuda">Atendimento</a></p>
-        </div>
-      </div>
+    <section class="rd-shell rd-publication" id="publicacao" aria-labelledby="landing-publication-title">
+      <div><p class="rd-kicker">Seu fluxo no Rabbit</p><h2 id="landing-publication-title">Do Estúdio para suas redes</h2><p>Baixe os MP4, revise a legenda e publique nos seus canais. A publicação automática segue em testes privados.</p></div>
+      <a class="rd-secondary" href="/studio#project-form">Ir para o upload <span aria-hidden="true">↗</span></a>
+    </section>
+
+    <section class="rd-shell rd-plans" id="planos" aria-labelledby="plans-title">
+      <div class="rd-section-head"><p class="rd-kicker">Créditos de edição</p><h2 id="plans-title">Quanto custa editar meus vídeos?</h2><p>Compre minutos de vídeo enviado, não de cortes exportados. Os pacotes avulsos não têm renovação nem vencimento.</p></div>
+      <p id="oneoff-launch-status" role="status">Consultando os pacotes disponíveis…</p>
+      <button class="rd-secondary" id="rd-catalog-retry" type="button" hidden>Tentar novamente</button>
+      <div id="rd-catalog" class="rd-offers"></div>
+      <p id="quick-checkout-state" role="status" hidden></p>
+      <p class="rd-note">Ao comprar, você aceita os <a href="/termos">termos</a>. O pagamento é feito na InfinitePay. O cupom opcional aparece depois da confirmação. <a href="/ajuda#vendedor">Dados do vendedor</a> · <a href="/ajuda#help-refund">Reembolso e arrependimento</a></p>
+    </section>
+
+    <section class="rd-shell rd-faq" id="duvidas" aria-labelledby="faq-title">
+      <div class="rd-section-head"><p class="rd-kicker">Antes de escolher</p><h2 id="faq-title">Dúvidas frequentes</h2></div>
+      <details><summary>Quais arquivos posso enviar?</summary><p id="upload-note">O Estúdio aceita vídeos MP4. Confira o limite da sua conta antes de enviar.</p>
+        <p id="file-check-help">Confira o tamanho neste dispositivo. Nada é enviado.</p>
+        <button class="rd-secondary" id="file-check-button" type="button" aria-describedby="file-check-help" hidden>Escolher um vídeo</button>
+        <input id="file-check-input" type="file" accept="video/mp4,.mp4" hidden><p id="file-check-result" role="status"></p>
+      </details>
+      <details><summary>O que consome meus minutos?</summary><p>Os créditos cobrem o tempo do vídeo original enviado para edição, não a soma da duração dos cortes gerados.</p></details>
+      <details><summary>Por quanto tempo ficam meus arquivos?</summary><p>Créditos sem vencimento não significam armazenamento permanente. Baixe os arquivos que deseja guardar e consulte as <a href="/termos">condições da compra</a>.</p></details>
+      <details><summary>Como baixo e publico?</summary><p>Revise os cortes no Estúdio, baixe em MP4 e publique na sua rede. Enviar um arquivo não publica o vídeo.</p></details>
+      <details><summary>Como cancelo ou peço reembolso?</summary><p>O avulso não renova. Para compras ou cobranças que você quer contestar, veja <a href="/ajuda#help-refund">reembolso e arrependimento</a> ou fale com o <a href="/contato">atendimento</a>.</p></details>
     </section>
   </main>
 

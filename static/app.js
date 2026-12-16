@@ -79,11 +79,11 @@ const Rabbit = (() => {
     try{if(code)sessionStorage.setItem(PACKAGE_KEY,JSON.stringify({code,at:Date.now()}));}catch(_){}
     return code;
   }
-  function savedPackage(){
+  function savedPackage(approval=false){
     try{
       const item=JSON.parse(sessionStorage.getItem(PACKAGE_KEY)||"null");
       const age=Date.now()-item?.at;
-      return Number.isFinite(age)&&age>=0&&age<=30*60*1000?allowedPackage(item.code):"";
+      return Number.isFinite(age)&&age>=0&&age<=30*60*1000&&(!approval||item.approved===true)?allowedPackage(item.code):"";
     }catch(_){return "";}
   }
   function normalizeCoupon(raw){
@@ -449,11 +449,13 @@ const Rabbit = (() => {
     renderPlans(PLANS);
     let plans=PLANS;
     let publicLimitsVerified=false;
+    if(el("rd-catalog"))void initRedesignCatalog();
     await Promise.all([
       (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
       (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)publicLimitsVerified=readUploadLimits(await r.json())===true}catch(_){}})(),
       initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";}).catch(()=>{}),
     ]);
+    if(!el("rd-catalog")){
     if(config?.oneoff_sales_enabled===true){
       for(const link of document.querySelectorAll?.("[data-oneoff-buy]")||[]){
         link.hidden=false;
@@ -463,12 +465,51 @@ const Rabbit = (() => {
     }else if(el("oneoff-launch-status")){
       el("oneoff-launch-status").hidden=false;
     }
+    }
     const uploadNote=el("upload-note");
-    if(uploadNote)uploadNote.textContent="O Estúdio aceita vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
+    if(uploadNote&&(!el("rd-catalog")||publicLimitsVerified))uploadNote.textContent="O Estúdio aceita vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
     if(publicLimitsVerified) initLocalFileCheck(uploadLimits);
     const focusedPlan=document.activeElement?.dataset?.planCode;
     renderPlans(plans);
     if(focusedPlan)document.querySelector('[data-plan-code="'+focusedPlan+'"]')?.focus();
+  }
+  const formatBRL=cents=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(cents/100);
+  const formatIncluded=minutes=>new Intl.NumberFormat("pt-BR").format(minutes);
+  async function readRedesignCatalog(){
+    const response=await fetch(ONEOFF_PATH+"/catalogo",{cache:"no-store",redirect:"error"});
+    if(!response.ok)throw Error();
+    const info=await response.json();
+    if(info.provider!=="InfinitePay"||info.billing!=="one_off"||info.terms_version!=="rabbit-avulso-pj-v1"
+        ||info.credit_days!==0||!Array.isArray(info.packages)||info.packages.length!==2
+        ||new Set(info.packages.map(p=>p.code)).size!==2||!info.packages.every(p=>allowedPackage(p.code)
+        &&typeof p.name==="string"&&p.name.length>0&&p.name.length<=35
+        &&Number.isSafeInteger(p.amount_cents)&&p.amount_cents>0&&Number.isSafeInteger(p.minutes)&&p.minutes>0))throw Error();
+    return info.packages;
+  }
+  async function initRedesignCatalog(){
+    const grid=el("rd-catalog"), status=el("oneoff-launch-status"), retry=el("rd-catalog-retry");
+    if(!grid||!status||!retry)return;
+    retry.onclick=()=>void initRedesignCatalog();
+    retry.hidden=true;status.hidden=false;status.textContent="Consultando os pacotes disponíveis…";
+    grid.replaceChildren();
+    try{
+      for(const p of await readRedesignCatalog()){
+        const node=(tag,cls,content)=>{const n=document.createElement(tag);n.className=cls;n.textContent=content;return n;};
+        const card=node("article","rd-offer","");
+        const name=node("h3","",p.name);
+        const cost=node("p","rd-price",formatBRL(p.amount_cents));
+        const minutes=node("p","rd-minutes",formatIncluded(p.minutes)+" minutos de vídeo de origem");
+        const features=node("p","", "Compra única · Sem vencimento · Exportação vertical em MP4.");
+        const select=node("button","rd-primary","Comprar "+p.name);
+        select.type="button";select.dataset.oneoffBuy=p.code;
+        select.onclick=()=>quickCheckout(p.code,select);
+        card.append(name,cost,minutes,features,select);grid.append(card);
+      }
+      status.hidden=true;
+    }catch(_){
+      status.textContent="Não foi possível confirmar os preços e as condições agora.";
+      retry.hidden=false;
+    }
   }
   function initLocalFileCheck({min_bytes,max_bytes}){
     const button=el("file-check-button"),input=el("file-check-input"),result=el("file-check-result");
@@ -489,6 +530,7 @@ const Rabbit = (() => {
       }
     });
   }
+  const minuteLabel=value=>typeof value==="number"&&Number.isFinite(value)?value.toLocaleString("pt-BR",{maximumFractionDigits:2})+" min":"—";
   const dateStr=x=>{if(!x)return"—";const d=new Date(x);return Number.isNaN(d.valueOf())?"—":d.toLocaleDateString("pt-BR")};
 
   const ONEOFF_PATH="/api/checkout/infinitepay/avulso";
@@ -518,7 +560,7 @@ const Rabbit = (() => {
     }catch(_){}
     if(!proof&&!ref)return null;
     root.hidden=false;
-    state.textContent=confirmed?"Pagamento confirmado. Os minutos desta compra foram adicionados.":proof?"A confirmação deste pagamento pode levar alguns instantes. Não pague novamente pelo mesmo pedido.":"Abra o resumo para conferir o último pedido.";
+    state.textContent=confirmed?"Pagamento confirmado. Os minutos desta compra foram adicionados.":proof?"Aguardando confirmação. Isso pode levar alguns instantes. Não pague novamente pelo mesmo pedido.":"Abra o resumo para conferir o último pedido.";
     if(ONEOFF_REF.test(ref||"")){
       copy.hidden=false;
       copy.onclick=async()=>{
@@ -542,14 +584,14 @@ const Rabbit = (() => {
   let quickCheckoutBusy=false;
   const quickAttempts=new Map();
   function savePurchaseIntent(code){
-    try{sessionStorage.setItem(PACKAGE_KEY,JSON.stringify({code,at:Date.now()}));}catch(_){}
+    try{sessionStorage.setItem(PACKAGE_KEY,JSON.stringify({code,at:Date.now(),approved:true}));}catch(_){}
   }
   async function quickCheckout(code, trigger){
     if(!allowedPackage(code)||quickCheckoutBusy)return false;
     if(!token?.access_token){savePurchaseIntent(code);location.assign(ONEOFF_LOGIN);return false;}
     const message=el("quick-checkout-state");
     const say=text=>{if(message){message.hidden=false;message.textContent=text;}};
-    if(trigger)trigger.setAttribute("aria-busy","true");
+    if(trigger){trigger.disabled=true;trigger.setAttribute("aria-busy","true");}
     quickCheckoutBusy=true;
     say("Abrindo a InfinitePay…");
     try{
@@ -578,24 +620,36 @@ const Rabbit = (() => {
       say(error.status===503?error.message:"Não foi possível abrir a InfinitePay agora. Tente novamente.");
       return false;
     }finally{
-      if(trigger)trigger.removeAttribute("aria-busy");
+      if(trigger){trigger.disabled=false;trigger.removeAttribute("aria-busy");}
       quickCheckoutBusy=false;
     }
   }
-  function showOneoffCheckout(codes){
-    const root=el("oneoff-checkout");
+  async function showOneoffCheckout(codes,preferred){
+    const root=el("oneoff-checkout"), message=el("oneoff-catalog-status"), retry=el("oneoff-catalog-retry");
     if(!root||!Array.isArray(codes)||!codes.length)return;
     root.hidden=false;
-    for(const button of root.querySelectorAll("[data-buy-package]")){
-      const code=allowedPackage(button.dataset.buyPackage);
-      button.hidden=!codes.includes(code);
-      button.onclick=()=>quickCheckout(code,button);
+    const buttons=[...root.querySelectorAll("[data-buy-package]")];
+    for(const btn of buttons)btn.hidden=true;
+    if(message){message.hidden=false;message.textContent="Consultando preços…";}
+    if(retry){retry.hidden=true;retry.onclick=()=>void showOneoffCheckout(codes,preferred);}
+    try{
+      for(const pkg of await readRedesignCatalog()){
+        if(!codes.includes(pkg.code))continue;
+        const button=buttons.find(b=>b.dataset.buyPackage===pkg.code);
+        if(button){button.textContent=formatIncluded(pkg.minutes)+" min · "+formatBRL(pkg.amount_cents);
+          button.hidden=false;button.onclick=()=>quickCheckout(pkg.code,button);
+          if(preferred===pkg.code&&location.hash==="#oneoff-checkout")button.focus?.();}
+      }
+      if(message)message.hidden=true;
+    }catch(_){
+      if(message)message.textContent="Não foi possível confirmar os preços agora.";
+      if(retry)retry.hidden=false;
     }
   }
   async function refreshPaidBalance(){
     try{
       const me=await request("/api/me",{cache:"no-store"});
-      if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":String(me.available_minutes||0);
+      if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":minuteLabel(me.available_minutes);
       if(el("studio-entry")?.hidden&&me.studio_access===true){
         el("studio-entry").hidden=false;
         if(el("account-plan"))el("account-plan").textContent=(PLANS.find(p=>p.code===me.plan)?.display_name||me.plan)+" avulso";
@@ -716,6 +770,15 @@ const Rabbit = (() => {
         awaiting_review:["Em revisão","neutral"],completed:["Concluído","good"],
         failed:["Falhou","warning"],partial:["Parcial","warning"],cancelled:["Cancelado","warning"]
       };
+      const continuation=el("continue-project"), start=el("studio-entry");
+      if(continuation&&start){
+        const active=projects.find(x=>["uploaded","queued","claimed","processing","awaiting_review"].includes(x?.status));
+        if(active?.id&&typeof RabbitWorkspace!=="undefined"){
+          continuation.href=RabbitWorkspace.selectProject(active.id);
+          continuation.className="work-btn solid";continuation.hidden=false;
+          start.className="work-btn secondary";
+        }
+      }
       const list=document.createElement("ul");
       list.className="work-project-list";
       for(const project of projects.slice(0,4)){
@@ -730,7 +793,14 @@ const Rabbit = (() => {
         details.append(title,time);
         const [label,tone]=Object.hasOwn(states,project?.status)?states[project.status]:["Salvo","neutral"];
         state.className="work-project-state";state.dataset.tone=tone;state.textContent=label;
-        row.append(icon,details,state);list.append(row);
+        row.append(icon,details,state);
+        if(project?.id&&typeof RabbitWorkspace!=="undefined"){
+          const action=document.createElement("a");
+          action.href=RabbitWorkspace.selectProject(project.id);action.className="work-btn quiet rabbit-project-action";
+          action.textContent=({completed:"Revisar e baixar",partial:"Revisar e baixar",failed:"Ver motivo"})[project.status]||"Acompanhar";
+          action.setAttribute("aria-label",action.textContent+" · "+title.textContent);row.append(action);
+        }
+        list.append(row);
       }
       root.replaceChildren(list);
     }catch{
@@ -738,7 +808,9 @@ const Rabbit = (() => {
     }
   }
   async function initDashboard(){
-    const preferred=capturePackage()||(location.hash==="#oneoff-checkout"?savedPackage():"");
+    const directSelection=capturePackage();
+    const preferred=directSelection||(location.hash==="#oneoff-checkout"?savedPackage():"");
+    const approved=Boolean(!directSelection&&preferred&&preferred===savedPackage(true));
     const referral=captureCoupon();
     let oneoffProof=readOneoffReturn();
     try{
@@ -757,7 +829,7 @@ const Rabbit = (() => {
     const refresh=el("refresh-dashboard");if(refresh)refresh.onclick=()=>location.reload();
     try{
       await initConfig();
-      if(preferred&&!oneoffProof){
+      if(approved&&!oneoffProof){
         try{sessionStorage.removeItem(PACKAGE_KEY);}catch(_){}
         const box=el("oneoff-checkout");if(box)box.hidden=false;
         if(await quickCheckout(preferred))return;
@@ -784,7 +856,7 @@ const Rabbit = (() => {
       const autoCoupon=Boolean(oneoffProof?.order_nsu);
       try{sessionStorage.removeItem(QUICK_RETURN_KEY);}catch(_){}
       void loadPostpayCoupon(couponRef,autoCoupon);
-      showOneoffCheckout(me.oneoff_offers);
+      void showOneoffCheckout(me.oneoff_offers,!approved&&!oneoffProof?preferred:"");
       const referralClosed=el("oneoff-referral-closed");
       if(referralClosed&&(preferred||savedCoupon())&&!me.oneoff_offers?.length)referralClosed.hidden=false;
       const studioAccess=me.studio_access??me.subscription_active;
@@ -795,9 +867,13 @@ const Rabbit = (() => {
         notice.textContent=paymentReturnMessage(returned,me.subscription_active===true);
       }
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
+      const renewal=el("account-renewal");
+      if(renewal&&me.subscription_active===true&&me.owner_preview!==true){
+        renewal.hidden=false;renewal.textContent="Para confirmar o valor da renovação ou gerenciar a assinatura, consulte o comprovante da contratação ou fale com o suporte.";
+      }
       if(el("account-plan")){const name=PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem plano";el("account-plan").textContent=me.owner_preview===true?"Cortesia":me.oneoff_active?name+" avulso":name;}
       if(el("admin-navigation"))el("admin-navigation").hidden=me.admin_access!==true;
-      if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":String(me.available_minutes||0);
+      if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":minuteLabel(me.available_minutes);
       if(el("account-expiry"))el("account-expiry").textContent=me.oneoff_active&&!me.period_end?"Sem vencimento":dateStr(me.period_end);
       if(el("account-status")){
         el("account-status").className="status "+(studioAccess?"success":"danger");
@@ -818,10 +894,14 @@ const Rabbit = (() => {
 
   async function initStudio(){
     token=getSaved();if(!token?.access_token){location.replace(location.hash==="#project-form"?UPLOAD_LOGIN:"/");return}
-    const status=el("studio-status"),list=el("studio-projects");
+    const status=el("studio-status");
+    let account=null;
+    if(el("logout"))el("logout").onclick=signOut;
     try{
       await initConfig();
       const me=await request("/api/me");
+      if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
+      if(el("admin-navigation"))el("admin-navigation").hidden=me.admin_access!==true;
       if(!(me.studio_access??me.subscription_active)){status.className="status danger";status.textContent="Seu acesso ao Estúdio não está ativo. Confira o saldo ou a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;if(typeof ClipSocial!=="undefined")ClipSocial.allowRevoke();return}
       const data=await request("/api/projects");
       readUploadLimits(data.upload_limits);
@@ -830,13 +910,25 @@ const Rabbit = (() => {
       status.className="status "+(data.worker_online?"success":"");
       status.textContent=data.worker_online?"Estúdio disponível para gerar cortes.":"Armazenamento privado disponível. A edição está temporariamente indisponível.";
       await refreshStudio();
-    }catch(err){status.className="status danger";status.textContent=err.message;el("upload-btn").disabled=true}
+      account=me;
+    }catch(err){status.className="status danger";status.textContent=err.message;el("upload-btn").disabled=true;return}
     if(typeof ClipStudio!=="undefined")ClipStudio.setup();
-    if(typeof ClipSocial!=="undefined")ClipSocial.setup();
+    if(typeof ClipSocial!=="undefined"){
+      ClipSocial.setup();
+      if(el("social-unavailable"))el("social-unavailable").hidden=true;
+    }
     const form=el("project-form");
     const layout=el("project-layout");
     const lowerInput=el("lower-file");
     let draft=null;
+    const wizard=typeof RabbitWorkspace!=="undefined"?RabbitWorkspace.setupWizard({checkSourceFile,account}):null;
+    studioWizard=wizard;
+    if(!wizard)el("upload-btn").disabled=false;
+    function runQueue(projectId,settings){
+      return request("/api/projects/"+projectId+"/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        requested_clips:settings?.requested_clips||Number(el("clip-count").value),clip_duration_target:settings?.clip_duration_target||80
+      })});
+    }
     async function uploadPart(url,file,label){
       const response=await fetch(url,{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+token.access_token,"Content-Type":file.type,"x-upsert":"false"},body:file});
       if(response.ok)return;
@@ -867,6 +959,11 @@ const Rabbit = (() => {
       lowerInput.disabled=!split;
       const mediaLabel=document.querySelector('label[for="lower-file"]');
       if(mediaLabel)mediaLabel.textContent=broll?"Vídeo ou imagem de apoio":"Vídeo ou imagem para a parte de baixo";
+      if(el("fixed-camera-note")){
+        const fixed=el("fixed-camera");
+        fixed.disabled=layout.value!=="solo";
+        el("fixed-camera-note").hidden=!fixed.disabled;
+      }
       el("layout-hint").textContent=broll?"A mídia aparece em tela cheia por até quatro segundos durante o corte, mantendo o áudio original.":split
         ?"O vídeo principal ocupa os 45% superiores. A mídia escolhida preenche a parte de baixo."
         :layout.value==="gameplay"?"A webcam ocupa a parte superior e o jogo fica embaixo. Se a detecção automática for incerta, o editor preserva a tela inteira.": "O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.";
@@ -874,7 +971,9 @@ const Rabbit = (() => {
     if(layout){layout.onchange=syncLayout;syncLayout();}
     form.onsubmit=async(e)=>{
       e.preventDefault();
-      const button=el("upload-btn");button.disabled=true;
+      const button=el("upload-btn");
+      if(button.disabled)return;
+      button.disabled=true;wizard?.setBusy(true);
       const file=el("project-file").files[0];
       try{
         checkSourceFile(file);
@@ -914,63 +1013,154 @@ const Rabbit = (() => {
           draft.musicUploaded=true;
         }
         await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size,lower_size_bytes:lower?.size})});
-        feedback("upload-message","Projeto salvo. Use Gerar cortes com IA na lista de projetos.","good");
         draft=null;
-        form.reset();if(layout)syncLayout();await refreshStudio();
-      }catch(err){feedback("upload-message",err.message,"error")}finally{button.disabled=false}
+        if(wizard){
+          try{
+            await runQueue(project.id,settings);
+            feedback("studio-project-message","Projeto salvo e enviado para a fila.","good");
+          }catch(err){
+            feedback("studio-project-message","O vídeo foi salvo. Não foi possível confirmar a fila: "+err.message+" Atualize Projetos antes de tentar novamente.","error");
+          }
+          wizard.projects(project.id);
+        }else feedback("upload-message","Projeto salvo. Use Gerar cortes com IA na lista de projetos.","good");
+        form.reset();if(layout)syncLayout();
+        try{await refreshStudio();}catch(_){if(wizard)feedback("studio-project-message","O vídeo foi salvo. Atualize Projetos para consultar o estado do trabalho.");}
+      }catch(err){feedback("upload-message",err.message,"error")}finally{
+        if(wizard)wizard.setBusy(false);else button.disabled=false;
+      }
     };
-    if(el("refresh-studio"))el("refresh-studio").onclick=()=>refreshStudio().catch(err=>feedback("upload-message",err.message,"error"));
+    if(el("refresh-studio"))el("refresh-studio").onclick=()=>refreshStudio().catch(err=>feedback("studio-project-message",err.message,"error"));
     if(typeof window!=="undefined" && typeof window.setInterval==="function"){
       const timer=window.setInterval(()=>{if(!document.hidden && studioBusy)refreshStudio().catch(()=>{});},12000);
       window.addEventListener("pagehide",()=>clearInterval(timer),{once:true});
     }
     if(el("logout"))el("logout").onclick=signOut;
   }
-  let studioBusy=false, studioRefresh=0;
+  let studioBusy=false, studioRefresh=0, studioWizard=null, studioPaint=null, studioHashBound=false;
   async function refreshStudio(){
     const turn=++studioRefresh;
     const p=await request("/api/projects");
     const jobs=await request("/api/jobs");
     const outputs=await request("/api/outputs");
     if(turn!==studioRefresh)return;
-    const names=new Map(p.projects.map(project=>[project.id,project.title]));
-    studioBusy=jobs.jobs.some(j=>["queued","processing","claimed"].includes(j.status));
-    const root=el("studio-projects");root.replaceChildren();
-    if(!p.projects.length)root.textContent="Nenhum projeto criado.";
-    for(const project of p.projects){
-      const line=document.createElement("div");line.className="list-item";
-      const label=document.createElement("strong");const cfg=project.studio_settings;
-      label.textContent=project.title+" · "+(cfg?ClipStudio.layouts[cfg.layout]:project.lower_media_ext?"Tela dividida":"Smart Face")+" · "+(typeof ClipStudio==="undefined"?project.status:ClipStudio.states[project.status]||project.status);
-      if(cfg)label.append(" · até "+cfg.requested_clips+" corte(s)");
-      line.append(label);
-      if(project.status==="uploaded"&&p.worker_online){
-        const button=document.createElement("button");button.className="btn ghost sm";button.textContent="Gerar cortes com IA";
-        button.onclick=async()=>{
-          button.disabled=true;
-          try{
-            const result=await request("/api/projects/"+project.id+"/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requested_clips:cfg?.requested_clips||Number(el("clip-count").value),clip_duration_target:cfg?.clip_duration_target||80})});
-            feedback("upload-message","Trabalho criado: "+result.job_id,"good");await refreshStudio();
-          }catch(err){feedback("upload-message",err.message,"error")}finally{button.disabled=false}
-        };line.append(button);
+    studioBusy=jobs.jobs.some(j=>["queued","processing","claimed","awaiting_review"].includes(j.status));
+    const root=el("studio-projects");
+    const select=el("studio-project-filter");
+    const tasksById=new Map(), outputsById=new Map(), projectsById=new Map();
+    const pageHasUI=typeof RabbitWorkspace!=="undefined";
+    for(const project of p.projects)projectsById.set(project.id,project);
+    for(const row of jobs.jobs){
+      if(!tasksById.has(row.project_id))tasksById.set(row.project_id,[]);
+      tasksById.get(row.project_id).push(row);
+    }
+    for(const row of outputs.outputs){
+      if(!outputsById.has(row.project_id))outputsById.set(row.project_id,[]);
+      outputsById.get(row.project_id).push(row);
+    }
+    // A previously exported output may outlive its row in the recent-project list.
+    for(const row of [...jobs.jobs,...outputs.outputs])if(!projectsById.has(row.project_id)){
+      projectsById.set(row.project_id,{id:row.project_id,title:"Projeto anterior",status:outputsById.has(row.project_id)?"completed":row.status,created_at:row.created_at});
+    }
+    const make=(tag,value="",cls="")=>{
+      const child=document.createElement(tag);child.textContent=value;if(cls)child.className=cls;return child;
+    };
+    const states=typeof ClipStudio==="undefined"?{}:ClipStudio.states;
+    const stateText=value=>states[value]||"Salvo";
+    const durationText=value=>Number.isFinite(value)?Math.round(value)+" s":"Duração não disponível";
+    const action=(title,project)=>{
+      const link=make("a",title,"btn ghost sm");
+      link.href=RabbitWorkspace.selectProject(project.id);return link;
+    };
+    function queueProject(project,cfg){
+      const button=ClipStudio.button("Gerar cortes",async()=>{
+        button.disabled=true;
+        try{
+          await request("/api/projects/"+project.id+"/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+            requested_clips:cfg?.requested_clips||Number(el("clip-count").value),clip_duration_target:cfg?.clip_duration_target||80})});
+          feedback("studio-project-message","Trabalho enviado à fila.","good");await refreshStudio();
+        }catch(err){feedback("studio-project-message",err.message,"error");}finally{button.disabled=false;}
+      });
+      return button;
+    }
+    function paint(){
+      const selected=pageHasUI?RabbitWorkspace.selectedProject():"";
+      const visible=selected&&projectsById.has(selected)?[projectsById.get(selected)]:Array.from(projectsById.values()).filter(project=>
+        !pageHasUI||RabbitWorkspace.projectFilter(select?.value||"all",project.status));
+      const review=el("review-panel");
+      if(review&&!review.hidden&&review.dataset.project!==selected){review.hidden=true;review.removeAttribute("data-project");}
+      root.replaceChildren();
+      if(!visible.length){
+        const message=make("p",projectsById.size?"Nenhum projeto nesse filtro.":"Nenhum projeto ainda. Abra o Estúdio para enviar seu primeiro vídeo.","work-empty");
+        root.append(message);return;
       }
-      if(cfg)line.append(ClipStudio.button("Reutilizar ajustes",()=>ClipStudio.useSettings(cfg)));
-      root.append(line)
+      if(selected&&projectsById.has(selected)){
+        const previous=make("a","← Todos os projetos","work-inline");previous.href=RabbitWorkspace.selectProject("");root.append(previous);
+      }
+      const openReview=(type,item,project)=>{
+        review.dataset.project=project.id;
+        if(type==="plan")return ClipStudio.openPlan(item,request,refreshStudio);
+        return ClipStudio.openOutput(item,request);
+      };
+      for(const project of visible){
+        const jobsForProject=tasksById.get(project.id)||[], clips=outputsById.get(project.id)||[];
+        const cfg=project.studio_settings;
+        const isSelected=selected===project.id;
+        const card=make("article","","rabbit-project-card");
+        const heading=make("h3",project.title||"Vídeo sem título");
+        const headingRow=make("div","","rabbit-project-card-heading");
+        const meta=make("p",dateStr(project.created_at)+(cfg&&ClipStudio.layouts[cfg.layout]?" · "+ClipStudio.layouts[cfg.layout]:""),"rabbit-task-note");
+        const listLabel=make("div");listLabel.append(heading,meta);
+        headingRow.append(make("span","▷","work-project-icon"),listLabel,make("span",stateText(project.status),"work-project-state"));
+        card.append(headingRow);
+        const buttons=make("div","","rabbit-task-actions");
+        if(project.status==="uploaded"&&p.worker_online)buttons.append(queueProject(project,cfg));
+        if(cfg&&isSelected)buttons.append(ClipStudio.button("Reutilizar ajustes",()=>{studioWizard?.edit();ClipStudio.useSettings(cfg);}));
+        if(!isSelected&&pageHasUI)buttons.append(action(
+          clips.length?"Revisar e baixar":project.status==="failed"?"Ver motivo":"Acompanhar",project));
+        if(buttons.childElementCount)card.append(buttons);
+        if(isSelected){
+          if(jobsForProject.length){
+            const jobsSection=make("section");
+            jobsSection.append(make("h4","Trabalhos de edição"));
+            for(const item of jobsForProject){
+              const row=make("div","","list-item");
+              row.append(make("strong",stateText(item.status)));
+              if(["queued","claimed","processing"].includes(item.status)&&typeof item.progress==="number"&&Number.isFinite(item.progress)){
+                const pct=Math.max(0,Math.min(100,item.progress));
+                const progress=make("progress");progress.value=pct;progress.max=100;progress.setAttribute("aria-label","Progresso da edição");
+                row.append(progress,make("span",pct+"%"));
+              }
+              if(item.error_message)row.append(make("p",item.error_message));
+              if(item.status==="awaiting_review")row.append(ClipStudio.button("Revisar trechos",()=>openReview("plan",item,project)));
+              jobsSection.append(row);
+            }
+            card.append(jobsSection);
+          }
+          if(clips.length){
+            const outputSection=make("section");outputSection.append(make("h4","Cortes produzidos"));
+            clips.forEach((output,index)=>{
+              const row=make("div","","list-item rabbit-output-row");
+              row.append(make("strong","Corte "+(index+1)+" · "+durationText(output.duration_seconds)),
+                ClipStudio.button("Revisar e baixar",()=>openReview("output",output,project)));outputSection.append(row);
+            });
+            card.append(outputSection);
+          }else if(!jobsForProject.length){
+            card.append(make("p",project.status==="draft"?"O envio ainda não foi concluído. Se não estiver na aba original, abra um novo projeto.":"Os cortes aparecerão aqui após a edição.","work-empty"));
+          }
+        }
+        root.append(card);
+      }
     }
-    const j=el("studio-jobs");j.replaceChildren();
-    if(!jobs.jobs.length)j.textContent="Nenhum trabalho solicitado.";
-    for(const item of jobs.jobs){
-      const line=document.createElement("div");line.className="list-item";
-      line.textContent=(names.get(item.project_id)||"Projeto")+" · "+(ClipStudio.states[item.status]||item.status)+" · "+item.progress+"%"+(item.error_message?" · "+item.error_message:"");
-      if(item.status==="awaiting_review")line.append(ClipStudio.button("Revisar trechos",()=>ClipStudio.openPlan(item,request,refreshStudio)));
-      j.append(line);
+    if(!studioHashBound&&typeof window!=="undefined"&&typeof window.addEventListener==="function"){
+      studioHashBound=true;
+      window.addEventListener("hashchange",()=>studioPaint?.());
     }
-    const o=el("studio-outputs");o.replaceChildren();
-    if(!outputs.outputs.length)o.textContent="Nenhum corte disponível.";
-    for(const item of outputs.outputs){
-      const line=document.createElement("div");line.className="list-item";
-      const label=document.createElement("strong");label.textContent=(names.get(item.project_id)||"Corte")+" · "+Math.round(item.duration_seconds)+" s";
-      line.append(label, ClipStudio.button("Revisar e baixar",()=>ClipStudio.openOutput(item,request)));o.append(line);
-    }
+    studioPaint=paint;
+    if(select)select.onchange=()=>{
+      if(pageHasUI&&RabbitWorkspace.selectedProject())history.replaceState(null,"","/studio#studio-projects");
+      paint();
+    };
+    paint();
   }
   async function initAdmin(){
     const status=el("admin-status"), overview=el("admin-overview"), login=el("admin-login");

@@ -16,7 +16,9 @@ async function run(fn,params={}){
  for(const item of purchaseLinks){item.setAttribute=()=>{};item.removeAttribute=()=>{};}
  const buys=["essencial","creator"].map(code=>Object.assign(make(),{dataset:{buyPackage:code}}));
  dom["oneoff-checkout"]=Object.assign(make(),{querySelectorAll:()=>buys});
- const get=id=>dom[id]??=Object.assign(make(),{hidden:id!=="dashboard-plan-link"});
+ const get=id=>{
+  if(pathname!=="/"&&id==="rd-catalog")return null;
+  return dom[id]??=Object.assign(make(),{hidden:id!=="dashboard-plan-link"});};
  const ok=(data,status=200)=>({ok:status<300,status,json:async()=>data});
  const query={search,hash,pathname,origin:"https://rabbit.example",replace:x=>nav.push(x),assign:x=>nav.push(x)};
  const context={URL,URLSearchParams,Option:function(label,value){this.value=value;},crypto:require("node:crypto").webcrypto,location:query,
@@ -27,6 +29,9 @@ async function run(fn,params={}){
   fetch:async(p,opts)=>{
    calls.push([p,opts?.method||"GET"]);
    if(p==="/api/config")return ok({...cfg,billing_mode:mode,oneoff_sales_enabled:oneoffEnabled});
+   if(p.endsWith("/catalogo"))return (oneoffEnabled||topup)?ok({provider:"InfinitePay",billing:"one_off",terms_version:"rabbit-avulso-pj-v1",credit_days:0,packages:[
+     {code:"essencial",name:"Essencial",amount_cents:10000,minutes:410},{code:"creator",name:"Creator",amount_cents:15000,minutes:815}
+   ]}):ok({},503);
    if(p==="/api/plans"||p==="/api/projects/upload-limits")return ok({});
    if(p.startsWith(cfg.supabase_url+"/auth/v1/token?"))return ok({access_token:"new",refresh_token:"new-refresh"});
    if(p==="/api/payment-claims")return ok({claims:[]});
@@ -187,7 +192,7 @@ test("Google returns to the upload form only with this tab's current PKCE intent
 test("both publication sections point to the same upload form, not a posting action",()=>{
  const home=readFileSync("static/index.html","utf8");
  const studio=readFileSync("static/studio.html","utf8");
- assert.match(home,/id="publicacao"[\s\S]*?href="https:\/\/app\.rabbitdesign\.com\.br\/studio#project-form">Ir para o upload/);
+ assert.match(home,/id="publicacao"[\s\S]*?href="\/studio#project-form">Ir para o upload/);
  assert.match(studio,/id="publicacao"[\s\S]*?href="\/studio#project-form">Ir para o upload/);
  assert.match(studio,/<form id="project-form">/);
  assert.match(studio,/id="auto-post-field" hidden/);
@@ -212,7 +217,6 @@ test("each price card sends its own package through login; only known packages a
  assert.doesNotMatch(html,/Pro ilimitado/i);
  assert.doesNotMatch(dashboard,/Pro: minutos ilimitados/i);
  for(const sku of ["essencial","creator"]){
-  assert.ok(html.includes('/dashboard?pacote='+sku+'#oneoff-checkout'));
   const s=store();
   const start=await run("initDashboard",{saved:s,search:"?pacote="+sku+"&cupom=CABRAL30",hash:"#oneoff-checkout"});
   assert.deepEqual(start.nav,["/?auth=login&entry=oneoff"]);
@@ -230,17 +234,15 @@ test("each price card sends its own package through login; only known packages a
  }
 });
 
-test("landing has current copy and only presents buying links when enabled",async()=>{
+test("landing uses the verified catalogue; no fallback prices or buy action appear on outage",async()=>{
  const html=readFileSync("static/index.html","utf8");
- assert.doesNotMatch(html,/pré-lançamento|em desenvolvimento|quando as vendas abrirem|Pro ilimitado/i);
- assert.match(html,/Exemplo ilustrativo/);
- assert.match(html,/R\$ 100/);
- assert.match(html,/R\$ 150/);
- assert.equal((html.match(/data-oneoff-buy[^>]* hidden/g)||[]).length,2);
+ assert.doesNotMatch(html,/Pro ilimitado|R\$ 100|R\$ 150/i);
+ assert.match(html,/Demonstração ilustrativa/);
  for(const oneoffEnabled of [false,true]){
   const page=await run("initLanding",{pathname:"/",oneoffEnabled});
-  assert.ok(page.purchaseLinks.every(link=>link.hidden===!oneoffEnabled));
-  assert.equal(page.dom["oneoff-launch-status"]?.hidden??true,oneoffEnabled);
+  assert.equal(page.dom["rd-catalog"].children.length,oneoffEnabled?2:0);
+  assert.equal(page.dom["oneoff-launch-status"].hidden,oneoffEnabled);
+  assert.equal(page.dom["rd-catalog-retry"].hidden,oneoffEnabled);
  }
 });
 
@@ -250,23 +252,24 @@ const pending={status:"pending",checkout_url:link,order_ref:ref};
 const proof="?infinitepay_return=1&order_nsu="+ref+"&transaction_nsu=tx-1&slug=slug-1";
 const click={preventDefault(){}};
 
-test("landing skips coupon and sends selected package directly, one new order for each purchase",async()=>{
+test("offer shows the current price and one click opens a fresh order",async()=>{
  const page=await run("initLanding",{pathname:"/",oneoffEnabled:true,saved:store({rabbit_session:auth}),topup:{checkout:pending}});
- await page.purchaseLinks[1].onclick(click);
- await new Promise(setImmediate);
+ const select=page.dom["rd-catalog"].children[1].children.at(-1);
+ assert.match(page.dom["rd-catalog"].children[1].children[1].textContent,/150/);
+ assert.equal(page.purchases.length,0);
+ await select.onclick(click);
  assert.deepEqual(page.nav,[link]);
  assert.equal(page.purchases[0].offer,"creator");
  assert.deepEqual(Object.keys(page.purchases[0]).sort(),["accepted","attempt","offer","terms_version"]);
- await page.purchaseLinks[1].onclick(click);
- await new Promise(setImmediate);
+ await select.onclick(click);
  assert.notEqual(page.purchases[0].attempt,page.purchases[1].attempt);
  assert.ok(!page.calls.some(([path])=>path.includes("/oferta")||path.endsWith("/cupom")));
 });
 
-test("login resumes the selected package automatically, with no coupon screen",async()=>{
+test("the buy button resumes after login with no intermediate screen",async()=>{
  const s=store();
  const landing=await run("initLanding",{pathname:"/",oneoffEnabled:true,saved:s});
- await landing.purchaseLinks[0].onclick(click);
+ await landing.dom["rd-catalog"].children[0].children.at(-1).onclick(click);
  assert.deepEqual(landing.nav,["/?auth=login&entry=oneoff"]);
  assert.equal(landing.purchases.length,0);
  const login=await run("initLanding",{pathname:"/",search:"?auth=login&entry=oneoff",saved:s});
