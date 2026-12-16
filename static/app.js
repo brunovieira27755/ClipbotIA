@@ -12,10 +12,10 @@ const Rabbit = (() => {
   function readUploadLimits(value){
     const minimum=value?.min_bytes,maximum=value?.max_bytes;
     if(!Number.isSafeInteger(minimum)||!Number.isSafeInteger(maximum)||minimum<1||maximum<minimum)return;
-    uploadLimits={min_bytes:minimum,max_bytes:maximum};
+    uploadLimits={min_bytes:minimum,max_bytes:maximum,resumable_large:value.resumable_large===true,large_after:value.large_after};
     return true;
   }
-  const maxUploadLabel=()=>(uploadLimits.max_bytes/1000000).toLocaleString("pt-BR")+" MB";
+  const maxUploadLabel=()=>uploadLimits.max_bytes===2000000000?"2 GB":(uploadLimits.max_bytes/1000000).toLocaleString("pt-BR")+" MB";
   function checkSourceFile(file){
     if(!file||file.type!=="video/mp4"||!file.name.toLowerCase().endsWith(".mp4"))throw Error("Selecione um arquivo MP4.");
     if(file.size<uploadLimits.min_bytes)throw Error("O arquivo MP4 está vazio ou é pequeno demais.");
@@ -297,6 +297,7 @@ const Rabbit = (() => {
       const button=el("tab-"+name);
       button.classList.toggle("active",next===name);
       button.setAttribute("aria-pressed",String(next===name));
+      if(isOneoffLogin())button.textContent=name==="login"?"Já tenho conta":"Criar conta";
     }
     el("auth-title").textContent=recovery?"Recupere sua senha":signup?"Crie sua conta":"Entre na sua conta";
     el("auth-description").textContent=recovery?"Informe seu e-mail para receber o link de recuperação.":signup?"Crie seu acesso ao Rabbit Design.":"Acesse seu painel Rabbit Design.";
@@ -512,6 +513,14 @@ const Rabbit = (() => {
     grid.replaceChildren();
     try{
       const packages=await readRedesignCatalog();
+      if(isOneoffLogin()&&el("login-card")?.open){
+        const selected=packages.find(p=>p.code===savedPackage());
+        const hint=el("plan-hint");
+        if(selected&&hint){
+          hint.textContent=selected.name+" · "+formatBRL(selected.amount_cents)+" · "+formatIncluded(selected.minutes)+" minutos. Após entrar, você segue para o pagamento.";
+          hint.hidden=false;
+        }
+      }
       const heroPrice=el("rd-hero-price");
       if(heroPrice){heroPrice.textContent="Pacotes a partir de "+formatBRL(Math.min(...packages.map(p=>p.amount_cents)));heroPrice.hidden=false;}
       for(const p of packages){
@@ -561,6 +570,55 @@ const Rabbit = (() => {
     history.replaceState({}, "", "/dashboard");
     return fields;
   }
+  async function loadOneoffHistory(account){
+    const root=el("oneoff-history"), list=el("oneoff-history-list");
+    const update=el("oneoff-history-refresh"), note=el("oneoff-history-status");
+    if(!root||!list||!update||!note)return;
+    const epoch=authEpoch;
+    if(update.disabled)return;
+    update.disabled=true;
+    update.onclick=async()=>{await loadOneoffHistory(account);if(epoch===authEpoch)await refreshPaidBalance();};
+    try{
+      const data=await request(ONEOFF_PATH+"/pedidos",{cache:"no-store",redirect:"error"},false);
+      if(epoch!==authEpoch)return;
+      if(!Array.isArray(data.orders))throw Error();
+      const nodes=[];
+      const states={confirmed:"Pagamento confirmado",pending:"Aguardando confirmação",
+        expired_link:"Link expirado. Pagamento não confirmado no Rabbit.",checking:"Em conferência"};
+      for(const order of data.orders.slice(0,20)){
+        const ref=order?.order_ref;
+        if(!ONEOFF_REF.test(ref||"")||!allowedPackage(order?.offer)||
+          !Object.hasOwn(states,order?.state)||!Number.isSafeInteger(order?.amount_cents)||
+          !Number.isSafeInteger(order?.minutes))continue;
+        const row=document.createElement("li"), detail=document.createElement("div");
+        const heading=document.createElement("strong"), status=document.createElement("p");
+        const action=document.createElement("button");
+        row.className="work-project-row";
+        heading.textContent=(order.offer==="creator"?"Creator":"Essencial")+" · "+formatBRL(order.amount_cents);
+        status.textContent=states[order.state]+" · "+dateStr(order.created_at);
+        action.className="work-btn secondary";
+        action.type="button";
+        action.textContent="Ver pedido";
+        action.onclick=()=>{
+          const target=el("oneoff-return-state");
+          if(!target||epoch!==authEpoch)return;
+          if(el("postpay-coupon")?.open)return;
+          if(el("postpay-coupon-open"))el("postpay-coupon-open").hidden=true;
+          showOneoffReturn(account,{order_nsu:ref},order.state==="confirmed");
+          target.textContent=states[order.state];
+          target.tabIndex=-1;target.focus();
+          if(order.state==="confirmed"){void refreshPaidBalance();void loadPostpayCoupon(ref,false);}
+        };
+        detail.append(heading,status);row.append(detail,action);nodes.push(row);
+      }
+      list.replaceChildren(...nodes);
+      note.textContent=nodes.length?"Se já pagou, consulte o pedido antes de tentar de novo.":"Você ainda não tem pedidos avulsos.";
+      root.hidden=false;
+    }catch(err){
+      if(epoch!==authEpoch||err.status===404)return;
+      root.hidden=false;note.textContent="Não foi possível consultar os pedidos agora.";
+    }finally{update.disabled=false;}
+  }
   function showOneoffReturn(user, proof, confirmed){
     const root=el("oneoff-return"), state=el("oneoff-return-state"), copy=el("oneoff-summary");
     if(!root||!state||!copy)return;
@@ -572,6 +630,8 @@ const Rabbit = (() => {
     }catch(_){}
     if(!proof&&!ref)return null;
     root.hidden=false;
+    root.dataset.orderRef=ref||"";
+    if(el("oneoff-return-reference"))el("oneoff-return-reference").textContent=ONEOFF_REF.test(ref||"")?"Referência para atendimento: "+ref:"";
     state.textContent=confirmed?"Pagamento confirmado. Os minutos desta compra foram adicionados.":proof?"Aguardando confirmação. Isso pode levar alguns instantes. Não pague novamente pelo mesmo pedido.":"Abra o resumo para conferir o último pedido.";
     if(ONEOFF_REF.test(ref||"")){
       copy.hidden=false;
@@ -684,6 +744,7 @@ const Rabbit = (() => {
     if(!dialog||!opener||!ONEOFF_REF.test(ref||""))return;
     const path=ONEOFF_PATH+"/pedidos/"+ref+"/cupom";
     const epoch=authEpoch;
+    const sameSelection=()=>{const panel=el("oneoff-return");return !panel?.dataset?.orderRef||panel.dataset.orderRef===ref;};
     const localKey="rabbit_coupon_for_"+ref;
     const showBonus=minutes=>{
       if(minutes>0)state.textContent="Pagamento confirmado. Cupom aplicado: +"+minutes+" minutos.";
@@ -692,16 +753,16 @@ const Rabbit = (() => {
     // A webhook can land just after the redirect. Poll only this signed-in order.
     for(const delay of (autoOpen?[0,1200,2400,4800,9600]:[0])){
       if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
-      if(epoch!==authEpoch)return;
+      if(epoch!==authEpoch||!sameSelection())return;
       try{order=await request(path,{cache:"no-store",redirect:"error"});}
       catch(_){return;}
       if(order.status==="paid")break;
     }
-    if(order?.status!=="paid"||epoch!==authEpoch)return;
+    if(order?.status!=="paid"||epoch!==authEpoch||!sameSelection())return;
     state.textContent="Pagamento confirmado. Os minutos desta compra foram adicionados.";
     showBonus(order.bonus_minutes);
     if(autoOpen)await refreshPaidBalance();
-    if(!order.eligible)return;
+    if(!order.eligible||!sameSelection())return;
     opener.hidden=false;
     let busy=false;
     opener.onclick=()=>{
@@ -874,6 +935,7 @@ const Rabbit = (() => {
       const autoCoupon=Boolean(oneoffProof?.order_nsu);
       try{sessionStorage.removeItem(QUICK_RETURN_KEY);}catch(_){}
       void loadPostpayCoupon(couponRef,autoCoupon);
+      if(config?.oneoff_order_history===true)void loadOneoffHistory(me.id);
       void showOneoffCheckout(me.oneoff_offers,!approved&&!oneoffProof?preferred:"");
       const referralClosed=el("oneoff-referral-closed");
       if(referralClosed&&(preferred||savedCoupon())&&!me.oneoff_offers?.length)referralClosed.hidden=false;
@@ -925,6 +987,8 @@ const Rabbit = (() => {
       readUploadLimits(data.upload_limits);
       const fileLabel=document.querySelector('label[for="project-file"]');
       if(fileLabel)fileLabel.textContent="Vídeo original (MP4, até "+maxUploadLabel()+" por arquivo)";
+      const pilotHint=el("large-upload-hint");
+      if(pilotHint)pilotHint.hidden=!uploadLimits.resumable_large;
       status.className="status "+(data.worker_online?"success":"");
       status.textContent=data.worker_online?"Estúdio disponível para gerar cortes.":"Armazenamento privado disponível. A edição está temporariamente indisponível.";
       await refreshStudio();
@@ -968,6 +1032,40 @@ const Rabbit = (() => {
         progress.index++;
       }
     }
+    async function railwaySend(project,file){
+      const base="/api/projects/"+project.id+"/multipart";
+      const endpoint=new URL(project.resumable.endpoint);
+      if(endpoint.protocol!=="https:"||!endpoint.hostname.endsWith(".storageapi.dev")||endpoint.username||endpoint.password
+         ||endpoint.port||endpoint.pathname!=="/"||endpoint.search||endpoint.hash)
+        throw Error("Bucket privado inválido.");
+      const opts=(body)=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      // A completed object can remain when the final response was interrupted.
+      const finishing=()=>request(base+"/finish",opts({}),false);
+      let first;
+      try{first=await request(base,opts({fingerprint:project.resumable.fingerprint}),false);}
+      catch(error){
+        try{const item=await finishing();if(item.assembled===true)return;}catch(_){}
+        throw error;
+      }
+      const partBytes=32000000,total=Math.ceil(file.size/partBytes);
+      if(first.part_bytes!==partBytes||!Array.isArray(first.received)||first.received.some(n=>!Number.isInteger(n)||n<1||n>total))
+        throw Error("O servidor não confirmou as partes já recebidas.");
+      const seen=new Set(first.received);
+      for(let n=1;n<=total;n++){
+        if(seen.has(n))continue;
+        const from=(n-1)*partBytes,to=Math.min(from+partBytes,file.size);
+        feedback("upload-message",`Enviando vídeo · parte ${n} de ${total}`);
+        const signed=await request(base+"/sign",opts({part:n}),false);
+        const target=new URL(signed.url);
+        if(target.origin!==endpoint.origin||target.pathname!=="/"+project.resumable.key||
+           signed.part!==n||signed.bytes!==to-from||target.username||target.password||target.hash)
+          throw Error("A parte não está vinculada ao projeto.");
+        const sent=await fetch(target,{method:"PUT",credentials:"omit",redirect:"error",body:file.slice(from,to)});
+        if(!sent.ok)throw Error("Parte não confirmada. Tente novamente com o mesmo arquivo.");
+      }
+      const result=await finishing();
+      if(result.assembled!==true)throw Error("A montagem do vídeo ainda não foi confirmada.");
+    }
     function syncLayout(){
       const split=["split","broll"].includes(layout.value);
       const broll=layout.value==="broll";
@@ -998,25 +1096,42 @@ const Rabbit = (() => {
         const needsMedia=["split","broll"].includes(layout?.value);
         const lower=needsMedia?lowerInput.files[0]:null;
         const lowerTypes={"video/mp4":"mp4","image/jpeg":"jpg","image/png":"png","image/webp":"webp"};
-        if(needsMedia && (!lower || !lowerTypes[lower.type] || lower.size<1 || lower.size>uploadLimits.max_bytes)){
-          throw Error("Selecione uma imagem JPG, PNG ou WebP ou um vídeo MP4 de até "+maxUploadLabel()+".");
+        if(needsMedia && (!lower || !lowerTypes[lower.type] || lower.size<1 || lower.size>PREVIEW_UPLOAD_LIMITS.max_bytes)){
+          throw Error("Selecione uma imagem JPG, PNG ou WebP ou um vídeo MP4 de até 200 MB.");
         }
         feedback("upload-message","Criando projeto protegido...");
         const title=el("project-title").value.trim();
         const settings=typeof ClipStudio==="undefined"?null:ClipStudio.readSettings();
         const music=el("music")?.files[0];
         if(music && (!/\.mp3$/i.test(music.name)||music.size<1||music.size>32000000))throw Error("Escolha uma trilha MP3 de até 32 MB.");
+        const large=uploadLimits.resumable_large&&file.size>uploadLimits.large_after;
+        if(large&&(lower||music))throw Error("No piloto acima de 200 MB, envie só o vídeo original, sem mídia ou trilha extra.");
         const settingsKey=JSON.stringify(settings);
         if(!draft || draft.source!==file || draft.lower!==lower || draft.title!==title || draft.music!==music || draft.settingsKey!==settingsKey){
-          const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,studio_settings:settings,music_bytes:music?.size,source_size_bytes:file.size,lower_media_ext:lower?lowerTypes[lower.type]:null,lower_size_bytes:lower?.size})});
+          const source_fingerprint=large?await RabbitTus.fingerprint(file,(n,total)=>feedback("upload-message","Identificando o arquivo para retomar: "+Math.floor(100*n/total)+"%")):undefined;
+          const project=await request("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,studio_settings:settings,music_bytes:music?.size,source_size_bytes:file.size,lower_media_ext:lower?lowerTypes[lower.type]:null,lower_size_bytes:lower?.size,source_fingerprint})});
           draft={project,source:file,lower,title,music,settingsKey,sourceUploaded:false,lowerUploaded:false,sourceProgress:{index:0,offset:0},lowerProgress:{index:0,offset:0}};
         }
         const project=draft.project;
         readUploadLimits(project);
         checkSourceFile(file);
-        if(!draft.sourceUploaded){
+        const finalize=()=>request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size,lower_size_bytes:lower?.size})});
+        if(!draft.sourceUploaded&&project.status!=="uploaded"){
           feedback("upload-message","Enviando arquivo para a pasta privada...");
-          await uploadFile(project.storage_url,project.source_parts,file,"O vídeo original",draft.sourceProgress);
+          if(project.resumable?.mode==="railway-s3"){
+            await railwaySend(project,file);
+          }else if(project.resumable){
+            try{
+              await RabbitTus.send({draft:project,file,provider:config.supabase_url,
+                auth:()=>({Authorization:"Bearer "+token.access_token,apikey:config.supabase_publishable_key}),
+                progress:(n,total)=>feedback("upload-message","Enviando vídeo · "+Math.floor(100*n/total)+"%")});
+            }catch(err){
+              if(!(err instanceof RabbitTus.Expired))throw err;
+              try{await finalize();}catch(_){throw err;}
+            }
+          }else{
+            await uploadFile(project.storage_url,project.source_parts,file,"O vídeo original",draft.sourceProgress);
+          }
           draft.sourceUploaded=true;
         }
         if(lower && !draft.lowerUploaded){
@@ -1030,9 +1145,13 @@ const Rabbit = (() => {
           await uploadPart(project.music_url,music.slice(0,music.size,"audio/mpeg"),"A trilha");
           draft.musicUploaded=true;
         }
-        await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size,lower_size_bytes:lower?.size})});
+        await finalize();
+        if(project.resumable)RabbitTus.discard(project);
         draft=null;
-        if(wizard){
+        if(wizard&&project.resumable){
+          feedback("studio-project-message","Vídeo recebido. Clique em Gerar cortes com IA no projeto para iniciar a edição.","good");
+          wizard.projects(project.id);
+        }else if(wizard){
           try{
             await runQueue(project.id,settings);
             feedback("studio-project-message","Projeto salvo e enviado para a fila.","good");

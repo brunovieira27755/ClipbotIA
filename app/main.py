@@ -56,11 +56,18 @@ async def security_headers(request,call_next):
     if request.url.path == "/studio":
         storage = urlsplit(SUPABASE_URL)
         media_directive = f"; media-src 'self' blob: {storage.scheme}://{storage.netloc}"
+    resumable_directive=""
+    if request.url.path=="/studio" and os.getenv("RABBIT_TUS_LARGE_UPLOAD")=="1":
+        from .projects import pilot_origin
+        try:
+            resumable_directive=" "+pilot_origin()
+        except HTTPException:
+            pass
     response.headers["Content-Security-Policy"]=(
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
         "script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: https:; font-src 'self' data:; "
-        "connect-src 'self' "+SUPABASE_URL+"; form-action 'self'"+media_directive
+        "connect-src 'self' "+SUPABASE_URL+resumable_directive+"; form-action 'self'"+media_directive
     )
     if request.url.path.startswith("/api/") or request.url.path in (
         "/auth/callback","/auth/reset","/dashboard","/studio","/admin"
@@ -146,10 +153,10 @@ def editor_readiness():
 @app.get("/api/config")
 def config():
     from .asaas_live import public_checkout_ready
-    from .infinitepay_confirmation import public_sales_ready
+    from .infinitepay_confirmation import public_sales_ready, order_history_enabled
     billing_mode="asaas_public_subscription"
     sales_enabled=public_checkout_ready()
-    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":sales_enabled,"billing_mode":billing_mode,"oneoff_sales_enabled":public_sales_ready(),"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
+    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":sales_enabled,"billing_mode":billing_mode,"oneoff_sales_enabled":public_sales_ready(),"oneoff_order_history":order_history_enabled(),"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
 
 @app.get("/api/plans")
 def plans():
@@ -448,6 +455,8 @@ from .asaas_live import router as asaas_live_router
 from .projects import router as projects_router
 from .assistant import router as assistant_router
 app.include_router(projects_router)
+from .railway_multipart import router as railway_multipart_router
+app.include_router(railway_multipart_router)
 from app.social import router as social_router
 app.include_router(social_router)
 app.include_router(assistant_router)
