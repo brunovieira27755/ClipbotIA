@@ -47,7 +47,7 @@ def customer(auth, *, allow_oneoff=False):
     from app.main import verified_user,me
     user,_=verified_user(auth)
     account=me(auth)
-    if not account["subscription_active"] and not (allow_oneoff and account.get("oneoff_active")):
+    if not account["subscription_active"] and not (allow_oneoff and (account.get("oneoff_active") or account.get("welcome_minutes_remaining") is not None)):
         raise HTTPException(403,"Acesso ativo necessário" if allow_oneoff else "Assinatura ativa necessária")
     return user,account
 
@@ -116,7 +116,7 @@ def list_projects(authorization:str|None=Header(default=None)):
 @router.post("/api/projects",status_code=201)
 def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     user,account=editor_customer(authorization)
-    if account.get("oneoff_active") and account.get("available_minutes",0)<=0:
+    if (account.get("oneoff_active") or account.get("welcome_minutes_remaining") is not None) and account.get("available_minutes",0)<=0:
         raise HTTPException(403,"Sem minutos disponíveis para iniciar outro projeto.")
     if data.source_size_bytes is not None:
         validate_source_size(data.source_size_bytes)
@@ -126,7 +126,7 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     if data.studio_settings and (data.studio_settings.layout in ("split","broll")) != bool(data.lower_media_ext):
         raise HTTPException(422,"O enquadramento e a mídia inferior precisam corresponder")
     if data.studio_settings and data.studio_settings.publication_connection:
-        if account.get("oneoff_active") and not account["subscription_active"]:
+        if not account.get("subscription_active"):
             raise HTTPException(403,"Este pacote ainda não inclui publicação automática.")
         saved=service("/rest/v1/studio_social_connections",{"select":"id","user_id":"eq."+user["id"],
                       "id":"eq."+str(data.studio_settings.publication_connection)})
@@ -212,7 +212,7 @@ class QueueJob(BaseModel):
 @router.post("/api/projects/{project_id}/queue")
 def enqueue(project_id:uuid.UUID,data:QueueJob,authorization:str|None=Header(default=None)):
     user,account=editor_customer(authorization)
-    if account.get("oneoff_active") and account.get("available_minutes",0)<=0:
+    if (account.get("oneoff_active") or account.get("welcome_minutes_remaining") is not None) and account.get("available_minutes",0)<=0:
         raise HTTPException(403,"Sem minutos disponíveis para iniciar outro projeto.")
     if not worker_available():
         raise HTTPException(503,"Worker de edição está indisponível; seu vídeo foi preservado")

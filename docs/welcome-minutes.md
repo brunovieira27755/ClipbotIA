@@ -1,0 +1,6 @@
+# 10 minutos de boas-vindas
+O primeiro login autenticado e confirmado após o lançamento recebe 10 minutos de vídeo de origem sem cartão, uma vez por conta. Contas que já entraram antes ficam de fora. A concessão tem chave única por usuário, não cria pedido, não modifica descontos ou planos e não entra em métricas de venda. O Estúdio valida duração e reserva o saldo no servidor; cancelamento ou falha estornam a reserva uma vez. Compras avulsas continuam separadas e o saldo de boas-vindas é usado primeiro em edições avulsas.
+
+1. Valide a migração `sql/rabbit_welcome_minutes.sql` com a pilha de créditos avulsos e `tests/rabbit_repeat_topups.mjs`. Ela mantém as regras já existentes de acesso, upload e conclusão, adicionando somente as permissões restritas do bônus.
+2. Aplique a migração antes de publicar a API. O instante da migração define o início da elegibilidade. Habilite com `RABBIT_WELCOME_MINUTES_ENABLED=1` no serviço web, mantendo o Estúdio avulso habilitado no web e no worker. Teste a oferta sem cartão e sem pedidos reais.
+3. Para suspender novos bônus, defina `RABBIT_WELCOME_MINUTES_ENABLED=paused`. O anúncio some, mas créditos já concedidos, revisões e downloads continuam autorizados; não remova as tabelas ou os mecanismos de conciliação.
