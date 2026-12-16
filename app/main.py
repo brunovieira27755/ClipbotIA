@@ -126,6 +126,8 @@ def home(request: HTTPRequest):
 
 
 app.include_router(public_discovery_router)
+from .conversion import router as conversion_router
+app.include_router(conversion_router)
 
 @app.get("/api/health")
 def health():

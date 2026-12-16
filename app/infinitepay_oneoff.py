@@ -197,4 +197,6 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
         status = err.code if isinstance(err, HTTPError) and type(err.code) is int else 0
         logging.getLogger(__name__).warning("infinitepay_avulso_issue phase=%s http=%d", phase, status)
         return {"status":"verification_required"}
+    from .conversion import checkout_milestone
+    checkout_milestone("checkout_link_issued", offer)
     return {"status":"pending","checkout_url":link,"valid_until":quote.valid_until.isoformat(),"order_ref":quote.order_ref}

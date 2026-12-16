@@ -77,9 +77,9 @@
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/landing.css?v=20261214pricing">
   <link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1">
-  <link rel="stylesheet" href="/static/redesign.css?v=1">
+  <link rel="stylesheet" href="/static/redesign.css?v=20261216-vendas">
   <script src="/static/redesign-media.js?v=1" defer></script>
-  <script src="/static/app.js?v=20261216-redesign" defer></script>
+  <script src="/static/app.js?v=20261216-vendas" defer></script>
   <script src="/static/public-webmcp.js?v=1" defer></script>
 </head>
 <body class="rd-home" data-page="home">
@@ -100,9 +100,10 @@
     <section class="rd-shell rd-hero" aria-labelledby="hero-title">
       <div class="rd-hero-copy">
         <p class="rd-kicker"><span aria-hidden="true">◈</span> Edição de vídeo com IA</p>
-        <h1 id="hero-title">Seu vídeo em<br class="rd-break"> <em>cortes verticais.</em></h1>
-        <p class="rd-lede">A Rabbit seleciona os trechos, ajusta o enquadramento e cria as legendas. Você revisa antes de publicar.</p>
-        <div class="rd-actions"><a class="rd-primary" href="#planos">Ver planos <span aria-hidden="true">↗</span></a><a class="rd-secondary" href="#comparacao">Ver um corte <span aria-hidden="true">▷</span></a></div>
+        <h1 id="hero-title">Transforme podcasts em <em>cortes prontos para postar.</em></h1>
+        <p class="rd-lede">Encontre até 10 trechos por gravação. A Rabbit enquadra na vertical e legenda em português. Você revisa e baixa os MP4 para Reels, TikTok e Shorts.</p>
+        <div class="rd-actions"><a class="rd-primary" href="#planos">Ver pacotes avulsos <span aria-hidden="true">↗</span></a><a class="rd-secondary" href="#comparacao">Ver um corte <span aria-hidden="true">▷</span></a></div>
+        <p class="rd-hero-detail"><span id="rd-hero-price" hidden></span>Compra única · Sem mensalidade · Minutos não expiram.</p>
       </div>
       <figure class="rd-player" id="hero-player" aria-labelledby="hero-player-label">
         <figcaption class="rd-player-bar" id="hero-player-label"><span><i></i> Demonstração ilustrativa</span><span>16:9 · Podcast</span></figcaption>
@@ -162,20 +163,24 @@
 
     <section class="rd-shell rd-plans" id="planos" aria-labelledby="plans-title">
       <div class="rd-section-head"><p class="rd-kicker">Créditos de edição</p><h2 id="plans-title">Quanto custa editar meus vídeos?</h2><p>Compre minutos de vídeo enviado, não de cortes exportados. Os pacotes avulsos não têm renovação nem vencimento.</p></div>
+      <div class="rd-file-card">
+        <div><strong>Seu vídeo cabe no Estúdio?</strong><p id="upload-note">Envie MP4 dentro do limite de tamanho do Estúdio.</p></div>
+        <button class="rd-secondary" id="file-check-button" type="button" aria-describedby="file-check-help" hidden>Verificar meu arquivo</button>
+        <input id="file-check-input" type="file" accept="video/mp4,.mp4" hidden>
+        <p id="file-check-help">A verificação é no seu aparelho. Nada é enviado.</p>
+        <p id="file-check-result" role="status"></p>
+      </div>
       <p id="oneoff-launch-status" role="status">Consultando os pacotes disponíveis…</p>
       <button class="rd-secondary" id="rd-catalog-retry" type="button" hidden>Tentar novamente</button>
       <div id="rd-catalog" class="rd-offers"></div>
       <p id="quick-checkout-state" role="status" hidden></p>
+      <p class="rd-note rd-signin-note">Ao escolher um pacote, entre ou crie sua conta. Depois, você segue direto para pagar e recebe os minutos nessa conta.</p>
       <p class="rd-note">Ao comprar, você aceita os <a href="/termos">termos</a>. O pagamento é feito na InfinitePay. O cupom opcional aparece depois da confirmação. <a href="/ajuda#vendedor">Dados do vendedor</a> · <a href="/ajuda#help-refund">Reembolso e arrependimento</a></p>
     </section>
 
     <section class="rd-shell rd-faq" id="duvidas" aria-labelledby="faq-title">
       <div class="rd-section-head"><p class="rd-kicker">Antes de escolher</p><h2 id="faq-title">Dúvidas frequentes</h2></div>
-      <details><summary>Quais arquivos posso enviar?</summary><p id="upload-note">O Estúdio aceita vídeos MP4. Confira o limite da sua conta antes de enviar.</p>
-        <p id="file-check-help">Confira o tamanho neste dispositivo. Nada é enviado.</p>
-        <button class="rd-secondary" id="file-check-button" type="button" aria-describedby="file-check-help" hidden>Escolher um vídeo</button>
-        <input id="file-check-input" type="file" accept="video/mp4,.mp4" hidden><p id="file-check-result" role="status"></p>
-      </details>
+      <details><summary>Meu podcast de duas horas cabe?</summary><p>Depende do tamanho do MP4, não só da duração. Use <a href="#planos">Verificar meu arquivo</a> antes de comprar. Se ultrapassar o limite, exporte uma cópia menor ou divida a gravação.</p></details>
       <details><summary>O que consome meus minutos?</summary><p>Os créditos cobrem o tempo do vídeo original enviado para edição, não a soma da duração dos cortes gerados.</p></details>
       <details><summary>Por quanto tempo ficam meus arquivos?</summary><p>Créditos sem vencimento não significam armazenamento permanente. Baixe os arquivos que deseja guardar e consulte as <a href="/termos">condições da compra</a>.</p></details>
       <details><summary>Como baixo e publico?</summary><p>Revise os cortes no Estúdio, baixe em MP4 e publique na sua rede. Enviar um arquivo não publica o vídeo.</p></details>
