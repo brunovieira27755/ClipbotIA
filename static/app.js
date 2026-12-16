@@ -297,6 +297,7 @@ const Rabbit = (() => {
       const button=el("tab-"+name);
       button.classList.toggle("active",next===name);
       button.setAttribute("aria-pressed",String(next===name));
+      if(isOneoffLogin())button.textContent=name==="login"?"Já tenho conta":"Criar conta";
     }
     el("auth-title").textContent=recovery?"Recupere sua senha":signup?"Crie sua conta":"Entre na sua conta";
     el("auth-description").textContent=recovery?"Informe seu e-mail para receber o link de recuperação.":signup?"Crie seu acesso ao Rabbit Design.":"Acesse seu painel Rabbit Design.";
@@ -512,6 +513,14 @@ const Rabbit = (() => {
     grid.replaceChildren();
     try{
       const packages=await readRedesignCatalog();
+      if(isOneoffLogin()&&el("login-card")?.open){
+        const selected=packages.find(p=>p.code===savedPackage());
+        const hint=el("plan-hint");
+        if(selected&&hint){
+          hint.textContent=selected.name+" · "+formatBRL(selected.amount_cents)+" · "+formatIncluded(selected.minutes)+" minutos. Após entrar, você segue para o pagamento.";
+          hint.hidden=false;
+        }
+      }
       const heroPrice=el("rd-hero-price");
       if(heroPrice){heroPrice.textContent="Pacotes a partir de "+formatBRL(Math.min(...packages.map(p=>p.amount_cents)));heroPrice.hidden=false;}
       for(const p of packages){
@@ -561,6 +570,55 @@ const Rabbit = (() => {
     history.replaceState({}, "", "/dashboard");
     return fields;
   }
+  async function loadOneoffHistory(account){
+    const root=el("oneoff-history"), list=el("oneoff-history-list");
+    const update=el("oneoff-history-refresh"), note=el("oneoff-history-status");
+    if(!root||!list||!update||!note)return;
+    const epoch=authEpoch;
+    if(update.disabled)return;
+    update.disabled=true;
+    update.onclick=async()=>{await loadOneoffHistory(account);if(epoch===authEpoch)await refreshPaidBalance();};
+    try{
+      const data=await request(ONEOFF_PATH+"/pedidos",{cache:"no-store",redirect:"error"},false);
+      if(epoch!==authEpoch)return;
+      if(!Array.isArray(data.orders))throw Error();
+      const nodes=[];
+      const states={confirmed:"Pagamento confirmado",pending:"Aguardando confirmação",
+        expired_link:"Link expirado. Pagamento não confirmado no Rabbit.",checking:"Em conferência"};
+      for(const order of data.orders.slice(0,20)){
+        const ref=order?.order_ref;
+        if(!ONEOFF_REF.test(ref||"")||!allowedPackage(order?.offer)||
+          !Object.hasOwn(states,order?.state)||!Number.isSafeInteger(order?.amount_cents)||
+          !Number.isSafeInteger(order?.minutes))continue;
+        const row=document.createElement("li"), detail=document.createElement("div");
+        const heading=document.createElement("strong"), status=document.createElement("p");
+        const action=document.createElement("button");
+        row.className="work-project-row";
+        heading.textContent=(order.offer==="creator"?"Creator":"Essencial")+" · "+formatBRL(order.amount_cents);
+        status.textContent=states[order.state]+" · "+dateStr(order.created_at);
+        action.className="work-btn secondary";
+        action.type="button";
+        action.textContent="Ver pedido";
+        action.onclick=()=>{
+          const target=el("oneoff-return-state");
+          if(!target||epoch!==authEpoch)return;
+          if(el("postpay-coupon")?.open)return;
+          if(el("postpay-coupon-open"))el("postpay-coupon-open").hidden=true;
+          showOneoffReturn(account,{order_nsu:ref},order.state==="confirmed");
+          target.textContent=states[order.state];
+          target.tabIndex=-1;target.focus();
+          if(order.state==="confirmed"){void refreshPaidBalance();void loadPostpayCoupon(ref,false);}
+        };
+        detail.append(heading,status);row.append(detail,action);nodes.push(row);
+      }
+      list.replaceChildren(...nodes);
+      note.textContent=nodes.length?"Se já pagou, consulte o pedido antes de tentar de novo.":"Você ainda não tem pedidos avulsos.";
+      root.hidden=false;
+    }catch(err){
+      if(epoch!==authEpoch||err.status===404)return;
+      root.hidden=false;note.textContent="Não foi possível consultar os pedidos agora.";
+    }finally{update.disabled=false;}
+  }
   function showOneoffReturn(user, proof, confirmed){
     const root=el("oneoff-return"), state=el("oneoff-return-state"), copy=el("oneoff-summary");
     if(!root||!state||!copy)return;
@@ -572,6 +630,8 @@ const Rabbit = (() => {
     }catch(_){}
     if(!proof&&!ref)return null;
     root.hidden=false;
+    root.dataset.orderRef=ref||"";
+    if(el("oneoff-return-reference"))el("oneoff-return-reference").textContent=ONEOFF_REF.test(ref||"")?"Referência para atendimento: "+ref:"";
     state.textContent=confirmed?"Pagamento confirmado. Os minutos desta compra foram adicionados.":proof?"Aguardando confirmação. Isso pode levar alguns instantes. Não pague novamente pelo mesmo pedido.":"Abra o resumo para conferir o último pedido.";
     if(ONEOFF_REF.test(ref||"")){
       copy.hidden=false;
@@ -684,6 +744,7 @@ const Rabbit = (() => {
     if(!dialog||!opener||!ONEOFF_REF.test(ref||""))return;
     const path=ONEOFF_PATH+"/pedidos/"+ref+"/cupom";
     const epoch=authEpoch;
+    const sameSelection=()=>{const panel=el("oneoff-return");return !panel?.dataset?.orderRef||panel.dataset.orderRef===ref;};
     const localKey="rabbit_coupon_for_"+ref;
     const showBonus=minutes=>{
       if(minutes>0)state.textContent="Pagamento confirmado. Cupom aplicado: +"+minutes+" minutos.";
@@ -692,16 +753,16 @@ const Rabbit = (() => {
     // A webhook can land just after the redirect. Poll only this signed-in order.
     for(const delay of (autoOpen?[0,1200,2400,4800,9600]:[0])){
       if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
-      if(epoch!==authEpoch)return;
+      if(epoch!==authEpoch||!sameSelection())return;
       try{order=await request(path,{cache:"no-store",redirect:"error"});}
       catch(_){return;}
       if(order.status==="paid")break;
     }
-    if(order?.status!=="paid"||epoch!==authEpoch)return;
+    if(order?.status!=="paid"||epoch!==authEpoch||!sameSelection())return;
     state.textContent="Pagamento confirmado. Os minutos desta compra foram adicionados.";
     showBonus(order.bonus_minutes);
     if(autoOpen)await refreshPaidBalance();
-    if(!order.eligible)return;
+    if(!order.eligible||!sameSelection())return;
     opener.hidden=false;
     let busy=false;
     opener.onclick=()=>{
@@ -874,6 +935,7 @@ const Rabbit = (() => {
       const autoCoupon=Boolean(oneoffProof?.order_nsu);
       try{sessionStorage.removeItem(QUICK_RETURN_KEY);}catch(_){}
       void loadPostpayCoupon(couponRef,autoCoupon);
+      if(config?.oneoff_order_history===true)void loadOneoffHistory(me.id);
       void showOneoffCheckout(me.oneoff_offers,!approved&&!oneoffProof?preferred:"");
       const referralClosed=el("oneoff-referral-closed");
       if(referralClosed&&(preferred||savedCoupon())&&!me.oneoff_offers?.length)referralClosed.hidden=false;

@@ -146,10 +146,10 @@ def editor_readiness():
 @app.get("/api/config")
 def config():
     from .asaas_live import public_checkout_ready
-    from .infinitepay_confirmation import public_sales_ready
+    from .infinitepay_confirmation import public_sales_ready, order_history_enabled
     billing_mode="asaas_public_subscription"
     sales_enabled=public_checkout_ready()
-    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":sales_enabled,"billing_mode":billing_mode,"oneoff_sales_enabled":public_sales_ready(),"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
+    return {"supabase_url":SUPABASE_URL,"supabase_publishable_key":SUPABASE_KEY,"sales_enabled":sales_enabled,"billing_mode":billing_mode,"oneoff_sales_enabled":public_sales_ready(),"oneoff_order_history":order_history_enabled(),"asaas_sandbox_enabled":os.getenv("RABBIT_ASAAS_SANDBOX")=="1","assistant_available":os.getenv("RABBIT_ASSISTANT_ENABLED")=="1" and bool(os.getenv("OPENAI_API_KEY"))}
 
 @app.get("/api/plans")
 def plans():

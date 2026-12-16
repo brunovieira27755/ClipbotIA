@@ -457,6 +457,64 @@ async def verify_from_return(request: HTTPRequest, authorization: str | None = H
     return await run_in_threadpool(process_notice, body, user_id=user["id"])
 
 
+def order_history_enabled():
+    # Match the existing purchaser-summary rollout; retain a separate kill switch.
+    return (os.getenv("RABBIT_INFINITEPAY_ONEOFF_ORDER_HISTORY", "1") == "1"
+            and os.getenv("RABBIT_INFINITEPAY_ONEOFF_SUMMARIES") == "1")
+
+
+@router.get("/pedidos")
+def my_orders(authorization: str | None = Header(default=None)):
+    """Recent own orders only; does not check, issue or settle a payment."""
+    from .main import verified_user
+    from fastapi.responses import JSONResponse
+
+    if not order_history_enabled():
+        raise HTTPException(404, "Histórico indisponível")
+    user, _ = verified_user(authorization)
+    owner = str(uuid.UUID(str(user["id"])))
+    rows = service("/rest/v1/infinitepay_oneoff_orders", {
+        "select": "user_id,order_ref,offer,amount_cents,minutes,state,created_at,valid_until,confirmed_at",
+        "user_id": "eq." + owner, "order": "created_at.desc,id.desc", "limit": "20",
+    })
+    if not isinstance(rows, list):
+        raise HTTPException(503, "Não foi possível consultar os pedidos")
+    result = []
+    now = datetime.now(timezone.utc)
+    for row in rows[:20]:
+        if not isinstance(row, dict) or row.get("user_id") != owner or row.get("offer") not in OFFERS:
+            continue
+        ref = row.get("order_ref")
+        amount, minutes = row.get("amount_cents"), row.get("minutes")
+        if (not isinstance(ref, str) or not REFERENCE.fullmatch(ref)
+                or type(amount) is not int or type(minutes) is not int or min(amount, minutes) <= 0):
+            continue
+        try:
+            created = datetime.fromisoformat(row["created_at"])
+            expiry = datetime.fromisoformat(row["valid_until"])
+            if created.tzinfo is None or expiry.tzinfo is None:
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        state = row.get("state")
+        settled_at = row.get("confirmed_at")
+        if state == "settled" and isinstance(settled_at, str):
+            try:
+                confirmed_at = datetime.fromisoformat(settled_at)
+                state = "confirmed" if confirmed_at.tzinfo is not None else "checking"
+            except ValueError:
+                state = "checking"
+        elif state == "pending":
+            state = "expired_link" if expiry <= now else "pending"
+        elif state in ("expired_unissued", "reserved", "issuing", "settled"):
+            state = "checking"
+        else:
+            continue
+        result.append({"order_ref": ref, "offer": row["offer"], "amount_cents": amount,
+                       "minutes": minutes, "state": state, "created_at": created.isoformat()})
+    return JSONResponse({"orders": result}, headers={"Cache-Control":"private, no-store"})
+
+
 @router.get("/pedidos/{order_ref}/resumo.txt")
 def order_summary(order_ref: str, authorization: str | None = Header(default=None)):
     from .main import verified_user

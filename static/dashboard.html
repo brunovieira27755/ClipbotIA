@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/dashboard.css?v=20261215quickpay">
   <link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1">
-  <script src="/static/app.js?v=20261216-vendas" defer></script>
+  <script src="/static/app.js?v=20261216-pedidos" defer></script>
 <link rel="stylesheet" href="/static/rabbit-workspace-v2.css?v=1"><script src="/static/rabbit-workspace-v2.js?v=1" defer></script>
   <link rel="stylesheet" href="/static/redesign.css?v=1">
 </head>
@@ -69,9 +69,18 @@
       <div class="work-metric"><span class="work-metric-icon" aria-hidden="true">▦</span><div><div class="work-meta">Válido até</div><strong id="account-expiry">—</strong></div></div>
     </section>
 
+    <section id="oneoff-history" class="work-card" aria-labelledby="oneoff-history-title" hidden>
+      <h2 id="oneoff-history-title">Meus pedidos avulsos</h2>
+      <p id="oneoff-history-status" role="status"></p>
+      <ul class="work-project-list" id="oneoff-history-list"></ul>
+      <button type="button" class="work-btn secondary" id="oneoff-history-refresh">Atualizar pedidos</button>
+      <a class="work-btn quiet" href="/contato">Atendimento</a>
+    </section>
+
     <section id="oneoff-return" class="work-card" aria-labelledby="oneoff-return-title" hidden>
       <h2 id="oneoff-return-title">Pedido avulso</h2>
       <p id="oneoff-return-state" role="status"></p>
+      <p id="oneoff-return-reference"></p>
       <button type="button" class="work-btn solid" id="postpay-coupon-open" hidden>Adicionar cupom</button>
       <button type="button" class="work-btn secondary" id="oneoff-summary" hidden>Baixar resumo do pedido</button>
       <p><a href="/contato">Precisa de ajuda com este pagamento?</a></p>
