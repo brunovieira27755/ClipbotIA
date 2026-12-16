@@ -36,6 +36,7 @@ const ClipStudio = (() => {
       const input=el(id), type=typeof fallback[key];
       values[key]=type==="boolean"?input.checked:type==="number"?Number(input.value):input.value.trim();
     }
+    if(values.layout!=="solo")values.fixed_camera=false;
     const soundtrack=readSoundtrack();
     if(soundtrack)values.soundtrack=soundtrack;
     if(typeof ClipSocial!=="undefined")values.publication_connection=ClipSocial.picked();

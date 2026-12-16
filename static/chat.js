@@ -17,6 +17,7 @@
     nodes.send.disabled = value || !state.enabled || !nodes.input.value.trim();
     nodes.input.disabled = value || !state.enabled;
     nodes.newChat.disabled = value;
+    for(const button of document.querySelectorAll("[data-chat-prompt]"))button.disabled=value||!state.enabled;
   }
   function resetMessages() {
     nodes.messages.replaceChildren();
@@ -28,7 +29,7 @@
     desc.textContent = "Peça um roteiro de cortes, ajuste de legendas, enquadramento ou plano de edição.";
     const note = document.createElement("p");
     note.className = "mini-caption";
-    note.textContent = "O assistente não processa vídeos por conta própria. Para enviar MP4, use a seção de projetos.";
+    note.textContent = "Posso ajudar a planejar a edição. Para processar o vídeo, abra o Estúdio.";
     welcome.append(title, desc, note);
     nodes.messages.append(welcome);
   }

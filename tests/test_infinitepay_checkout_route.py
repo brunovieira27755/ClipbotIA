@@ -138,3 +138,17 @@ class CheckoutRouteTest(TestCase):
         self.assertIsNone(self.db.call_args.kwargs["payload"]["p_code"])
         self.auth.side_effect=HTTPException(401,"Authentication required")
         self.assertEqual(self.client.get(path).status_code,401)
+
+    def test_public_catalog_is_same_base_offer_as_checkout_and_exposes_no_secrets(self):
+        self.assertEqual(self.client.get(PATH+"/catalogo").status_code,503)
+        with patch.dict("os.environ",{"RABBIT_INFINITEPAY_ONEOFF_SALES":"public"}):
+            with patch.object(ip,"checkout_setup",return_value=({"version":ip.PJ_TERMS,"credit_days":0},"handle-Test","private-secret")):
+                response=self.client.get(PATH+"/catalogo")
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.json()["billing"],"one_off")
+                self.assertEqual(response.json()["provider"],"InfinitePay")
+                for p in response.json()["packages"]:
+                    self.assertEqual((p["amount_cents"],p["minutes"],p["name"]),ip.offer_values(p["code"],ip.PJ_TERMS))
+                self.assertNotIn("private-secret",response.text)
+                self.assertNotIn("handle-Test",response.text)
+        self.provider.assert_not_called()
