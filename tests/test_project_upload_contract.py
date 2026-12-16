@@ -153,7 +153,7 @@ const context=vm.createContext({
 (async()=>{
   const js=fs.readFileSync("static/app.js","utf8");
   await vm.runInContext(js+"\nRabbit.initLanding();",context);
-  assert.match(nodes["upload-note"].textContent,/200 MB por arquivo/);
+  assert.equal(nodes["upload-note"].textContent,undefined); // The landing no longer exposes upload guidance.
   await vm.runInContext("Rabbit.initStudio();",context);
   assert.match(label.textContent,/200 MB por arquivo/);
   const submit=()=>nodes["project-form"].onsubmit({preventDefault(){}});

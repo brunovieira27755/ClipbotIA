@@ -33,9 +33,11 @@ class LaunchReadinessTests(unittest.TestCase):
         with patch.object(main, "me", return_value={"subscription_active": True, "editing_engine_online": True}):
             self.assertTrue(self.web.get("/api/editor/access").json()["editing_engine_online"])
 
-    def test_landing_checks_cap_and_prices_before_displaying_them(self):
+    def test_landing_hides_file_check_and_verifies_prices(self):
         response = self.web.get("/")
-        self.assertIn('id="upload-note"', response.text)
+        self.assertNotIn('id="file-check-button"', response.text)
+        self.assertNotIn("Meu podcast de duas horas cabe?", response.text)
+        self.assertIn('id="rd-catalog"', response.text)
         self.assertNotIn("200 MB por arquivo", response.text)
         self.assertIn('id="oneoff-launch-status" role="status"', response.text)
         self.assertIn("Consultando os pacotes disponíveis", response.text)

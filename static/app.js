@@ -468,14 +468,12 @@ const Rabbit = (() => {
     }
     renderPlans(PLANS);
     let plans=PLANS;
-    let publicLimitsVerified=false;
     if(el("rd-catalog")){
       if(!new URLSearchParams(location.search).has("auth"))conversion("landing_view");
       void initRedesignCatalog();
     }
     await Promise.all([
       (async()=>{try{const r=await fetch("/api/plans");const p=await r.json();if(Array.isArray(p.plans)&&p.plans.length)plans=p.plans}catch(_){}})(),
-      (async()=>{try{const r=await fetch("/api/projects/upload-limits");if(r.ok)publicLimitsVerified=readUploadLimits(await r.json())===true}catch(_){}})(),
       initConfig().then(()=>{const note=el("sales-note");if(note)note.hidden=checkoutFlow()==="asaas-live";}).catch(()=>{}),
     ]);
     if(!el("rd-catalog")){
@@ -489,9 +487,6 @@ const Rabbit = (() => {
       el("oneoff-launch-status").hidden=false;
     }
     }
-    const uploadNote=el("upload-note");
-    if(uploadNote&&(!el("rd-catalog")||publicLimitsVerified))uploadNote.textContent="O Estúdio aceita vídeos MP4 de até "+maxUploadLabel()+" por arquivo.";
-    if(publicLimitsVerified) initLocalFileCheck(uploadLimits);
     const focusedPlan=document.activeElement?.dataset?.planCode;
     renderPlans(plans);
     if(focusedPlan)document.querySelector('[data-plan-code="'+focusedPlan+'"]')?.focus();
@@ -546,25 +541,6 @@ const Rabbit = (() => {
       status.textContent="Não conseguimos carregar os preços agora. Tente novamente antes de comprar.";
       retry.hidden=false;
     }
-  }
-  function initLocalFileCheck({min_bytes,max_bytes}){
-    const button=el("file-check-button"),input=el("file-check-input"),result=el("file-check-result");
-    if(!button||!input||!result)return;
-    const mb=bytes=>(bytes/1000000).toLocaleString("pt-BR",{maximumFractionDigits:2})+" MB";
-    button.hidden=false;
-    button.addEventListener("click",()=>input.click());
-    input.addEventListener("change",()=>{
-      const size=input.files?.[0]?.size;
-      input.value="";
-      if(!Number.isSafeInteger(size))return;
-      if(size>max_bytes){
-        result.textContent="Seu arquivo excede o limite de "+mb(max_bytes)+" por arquivo. Confira como preparar o vídeo antes de comprar.";
-      }else if(size<min_bytes){
-        result.textContent="Seu arquivo está abaixo do tamanho mínimo aceito pelo Estúdio.";
-      }else{
-        result.textContent="Seu arquivo cabe no limite de "+mb(max_bytes)+". Essa checagem não valida o formato nem garante o processamento.";
-      }
-    });
   }
   const minuteLabel=value=>typeof value==="number"&&Number.isFinite(value)?value.toLocaleString("pt-BR",{maximumFractionDigits:2})+" min":"—";
   const dateStr=x=>{if(!x)return"—";const d=new Date(x);return Number.isNaN(d.valueOf())?"—":d.toLocaleDateString("pt-BR")};
