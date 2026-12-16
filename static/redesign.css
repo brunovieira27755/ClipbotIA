@@ -40,13 +40,8 @@ body.workspace #rd-purchase p{color:var(--rd-muted)}
 body.workspace #rd-purchase .rd-kicker{font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;color:var(--rd-accent)}
 #rd-purchase :focus-visible{outline:2px solid var(--rd-accent);outline-offset:3px}
 
-/* Conversão: preço verificado, compatibilidade antes de pagar e foco móvel. */
+/* Conversão: preço verificado e foco móvel. */
 .rd-home .rd-hero h1{max-width:13ch;font-size:clamp(2.45rem,5vw,5rem)}
 .rd-hero-detail{color:var(--rd-muted,#beb3cc);font-size:.92rem;margin:1rem 0 0}
 #rd-hero-price:not([hidden]){font-weight:750;color:var(--rd-accent,#d5bbff);display:block;margin-bottom:.35rem}
-.rd-file-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.4rem 1rem;border:1px solid #a78bfa45;border-radius:1rem;padding:1rem;margin:0 0 1.15rem;background:#1b1228}
-.rd-file-card p{margin:0;color:var(--rd-muted,#beb3cc);font-size:.9rem}
-.rd-file-card>p{grid-column:1/-1}.rd-file-card>p:empty{display:none}
-.rd-file-card #file-check-result{color:#eee4ff}
 .rd-signin-note{margin-bottom:.35rem}.rd-podcast-count{font-size:.88rem}
-@media(max-width:540px){.rd-file-card{grid-template-columns:1fr}.rd-file-card button{justify-self:start}}
