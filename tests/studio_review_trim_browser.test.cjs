@@ -14,7 +14,7 @@ class Element {
   checkValidity(){return Number.isFinite(this.valueAsNumber)&&this.valueAsNumber>=this.min&&this.valueAsNumber<=this.max;}
 }
 function descendants(node){return [node,...(node.children||[]).flatMap(descendants)]}
-async function open({failRefresh=false}={}){
+async function open({failRefresh=false,direction=null}={}){
   const body=new Element("review-body"), panel=new Element("review-panel"), calls=[];
   const document={
     getElementById:id=>id==="review-body"?body:panel,
@@ -25,7 +25,7 @@ async function open({failRefresh=false}={}){
   const request=async (url,options)=>{
     assert.equal(url,"/api/jobs/demo/plan");
     if(options){calls.push(JSON.parse(options.body));return {saved:true}}
-    return {candidates:[{start:0,end:80,reason:"Teste",text:"Texto."},{start:80,end:160,reason:"Teste 2",text:"Outro texto."}]};
+    return {candidates:[{start:0,end:80,reason:"Teste",text:"Texto.",gpt_editorial_note:direction},{start:80,end:160,reason:"Teste 2",text:"Outro texto."}]};
   };
   await studio.openPlan({id:"demo"},request,async()=>{if(failRefresh)throw Error("refresh unavailable")});
   const elements=descendants(body);
@@ -63,4 +63,12 @@ test("edits on unchecked suggestions are ignored, and cancel remains explicit",a
   const next=await open();
   next.byText("Descartar plano e liberar minutos").onclick();await tick();
   assert.deepEqual(next.calls,[{choices:null}]);
+});
+
+test("identifies continuous direction in review without changing approval",async()=>{
+  const {calls,elements,byText}=await open({direction:{direction_version:2,variant:1,promise:"O que mudou?"}});
+  assert.ok(elements.some(n=>String(n.textContent).includes("Montagem contínua")));
+  assert.ok(byText("O que este corte responde: O que mudou?"));
+  byText("Aprovar e gerar MP4").onclick();await tick();
+  assert.deepEqual(calls,[{choices:[0,1]}]);
 });

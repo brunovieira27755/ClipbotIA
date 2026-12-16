@@ -109,6 +109,9 @@ const ClipStudio = (() => {
       const url="/api/jobs/"+job.id+"/plan",plan=await request(url);
       if(turn!==revision)return;
       body.replaceChildren(node("h3","Escolha os trechos para renderizar"));
+      if(plan.candidates.some(clip=>clip.gpt_editorial_note?.direction_version===2)){
+        body.append(node("p","Montagem contínua: a sugestão mantém a ordem da gravação. Esta revisão mostra o intervalo; o vídeo editado aparece após gerar o MP4."));
+      }
       body.append(node("p","Opcional: ajuste o começo e o fim dentro de cada sugestão, deixando de 15 a 90 segundos. Os tempos são do vídeo original."));
       const choices=[];
       function bounds(value,min,max,labelText){
@@ -124,6 +127,10 @@ const ClipStudio = (() => {
         input.type="checkbox";input.checked=true;
         label.append(input,stamp(clip.start)+"–"+stamp(clip.end)+" · "+clip.reason);
         body.append(label,node("p",clip.text));
+        const direction=clip.gpt_editorial_note;
+        if(direction?.direction_version===2&&typeof direction.promise==="string"&&direction.promise.trim()){
+          body.append(node("p","O que este corte responde: "+direction.promise));
+        }
         const min=Math.ceil(clip.start*1000-1e-6),max=Math.floor(clip.end*1000+1e-6);
         if(!Number.isSafeInteger(min)||!Number.isSafeInteger(max)||max-min<15000){
           choices.push({input,index});continue;
@@ -300,7 +307,13 @@ const ClipStudio = (() => {
       if(typeof ClipSocial!=="undefined")ClipSocial.schedule(item,body);
       if(report.reason)body.append(node("p",stamp(report.start)+"–"+stamp(report.end)+" no original · "+report.reason+"."));
       if(report.director)body.append(node("p",(report.director==="applied"?"Direção com GPT":"Direção local")+" · "+layouts[report.layout]+"."));
-      for(const note of Object.values(report.notes||{}).filter(Boolean))body.append(node("p",note));
+      const notes=report.notes||{};
+      if(notes.direction_version===2&&typeof notes.promise==="string"&&notes.promise.trim()){
+        body.append(node("p","O que este corte responde: "+notes.promise));
+      }
+      for(const key of Object.keys(notes).filter(key=>key!=="promise"||notes.direction_version!==2)){
+        if(typeof notes[key]==="string"&&notes[key].trim()&&notes[key]!==report.reason)body.append(node("p",notes[key]));
+      }
       for(const warning of report.warnings||[])body.append(node("p",warning));
       if(report.research?.queries){
         body.append(node("h4","Referências da pesquisa"));

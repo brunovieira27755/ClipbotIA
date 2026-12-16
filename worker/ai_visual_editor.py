@@ -10,6 +10,7 @@ import math
 import re
 from pathlib import Path
 
+from .framing import MAX_EDITORIAL_ZOOM, even_crop_geometry
 from .titles import break_lines, complete_quotes, quote_passages
 
 EDIT_SCHEMA = 'visual-432-v1'
@@ -23,7 +24,8 @@ def _seconds(segment, key):
     return float(segment.get(key, 0.))
 
 
-def plan_visual_actions(clip, segments, source_width, source_height, focus='auto'):
+def plan_visual_actions(clip, segments, source_width, source_height, focus='auto', *,
+                        highlights=True, camera=True):
     """Plan sparse, justified shot changes after real phrases and contextual text.
 
     1x speed mandatory. No time removal or gameplay modification. Zoom only
@@ -38,7 +40,7 @@ def plan_visual_actions(clip, segments, source_width, source_height, focus='auto
     # Use complete verbatim quotes only. A subtitle can span multiple cues;
     # an editorial card must not end mid-thought or substitute unsaid words.
     quotes=[]
-    for absolute_a, absolute_b, context in quote_passages(spoken,start,end):
+    for absolute_a, absolute_b, context in (quote_passages(spoken,start,end) if highlights else ()):
         a,b=absolute_a-start,absolute_b-start
         if b-a < .45 or a>duration-1.2:
             continue
@@ -58,7 +60,7 @@ def plan_visual_actions(clip, segments, source_width, source_height, focus='auto
     # tolerate a small crop; for landscape gameplay use safer static frame.
     portrait = source_height>0 and source_width/source_height<=0.78
     focus_is_gameplay = focus in ('esporte','gameplay')
-    if portrait and not focus_is_gameplay:
+    if camera and portrait and not focus_is_gameplay:
         candidates=[]
         for s in spoken:
             t=_seconds(s,'end')-start
@@ -92,7 +94,7 @@ def validate_actions(actions, duration):
              'reason':_clean(action.get('reason'))[:140]}
         if row['type']=='camera_cut':
             z=float(action.get('zoom',0))
-            if not 1.0<=z<=1.09:raise ValueError('Zoom excessivo ou inválido')
+            if not 1.0<=z<=MAX_EDITORIAL_ZOOM:raise ValueError('Zoom excessivo ou inválido')
             row['zoom']=round(z,4)
         else:
             txt=_clean(action.get('text'))
@@ -105,7 +107,7 @@ def validate_actions(actions, duration):
     return clean
 
 
-def camera_filter(base_label,actions,width,height):
+def camera_filter(base_label,actions,width,height, *, guard_zoom=False):
     """Return FFmpeg filter parts and new label; hard (instant) cuts, 1x speed.
 
     Input frame must already be scaled to the target. The bottom half is not
@@ -114,7 +116,13 @@ def camera_filter(base_label,actions,width,height):
     cuts=sorted((a for a in actions if a['type']=='camera_cut'),key=lambda a:a['start'])
     if not cuts:return [],base_label
     # The planner uses the same restrained zoom for every cut in this version.
-    z=cuts[0]['zoom'];cutw=max(2,int(width/z)//2*2);cuth=max(2,int(height/z)//2*2)
+    z=cuts[0]['zoom']
+    if guard_zoom:
+        cutw,cuth=even_crop_geometry(width,height,z)
+    else:
+        cutw,cuth=max(2,int(width/z)//2*2),max(2,int(height/z)//2*2)
+    if cutw == width and cuth == height:
+        return [],base_label
     expr='+'.join(f'between(t,{a["start"]:.3f},{a["end"]:.3f})' for a in cuts)
     return [f'{base_label}split=2[ai_base][ai_close_src]',
             f'[ai_close_src]crop={cutw}:{cuth}:(iw-ow)/2:(ih-oh)/2,'
