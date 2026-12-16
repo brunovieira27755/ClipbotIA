@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timedelta, timezone
 from unittest import TestCase
 from unittest.mock import patch
@@ -152,3 +153,34 @@ class CheckoutRouteTest(TestCase):
                 self.assertNotIn("private-secret",response.text)
                 self.assertNotIn("handle-Test",response.text)
         self.provider.assert_not_called()
+
+    def test_recent_orders_scoped_private_and_without_payment_side_effects(self):
+        route=PATH+"/pedidos"
+        with patch.dict("os.environ", {"RABBIT_INFINITEPAY_ONEOFF_ORDER_HISTORY": "0"}):
+            self.assertEqual(self.client.get(route).status_code,404)
+        with patch.dict("os.environ", {"RABBIT_INFINITEPAY_ONEOFF_SUMMARIES": "0"}):
+            self.assertEqual(self.client.get(route).status_code,404)
+        self.db.side_effect=None
+        mine=self.row|{"state":"pending","invoice_slug":"private-not-returned"}
+        self.db.return_value=[mine,mine|{"user_id":OID}]
+        with patch.dict("os.environ"):
+            os.environ.pop("RABBIT_INFINITEPAY_ONEOFF_ORDER_HISTORY", None)
+            result=self.client.get(route)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.headers["cache-control"],"no-store")
+            orders=result.json()["orders"]
+            self.assertEqual(len(orders),1)
+            self.assertEqual(orders[0]["state"],"pending")
+            self.assertEqual(orders[0]["order_ref"],REF)
+            self.assertNotIn("private-not-returned",result.text)
+            self.assertNotIn("user_id",result.text)
+            self.assertEqual(self.db.call_args.args[1]["user_id"],"eq."+UID)
+            self.db.return_value=[mine|{"valid_until": "2025-01-01T00:00:00+00:00"}]
+            self.assertEqual(self.client.get(route).json()["orders"][0]["state"],"expired_link")
+            self.db.return_value=[mine|{"state":"settled","confirmed_at":"2025-01-01T00:00:00+00:00"}]
+            self.assertEqual(self.client.get(route).json()["orders"][0]["state"],"confirmed")
+            self.auth.side_effect=HTTPException(401,"Authentication required")
+            self.db.reset_mock()
+            self.assertEqual(self.client.get(route).status_code,401)
+            self.db.assert_not_called()
+            self.provider.assert_not_called()
