@@ -70,12 +70,29 @@ const Rabbit = (() => {
   const COUPON_KEY="rabbit_partner_coupon";
   const QUICK_RETURN_KEY="rabbit_oneoff_return";
   const PACKAGE_KEY="rabbit_oneoff_package";
-  const allowedPackage=value=>value==="essencial"||value==="creator"?value:"";
+  const PROJECT_INTENT="rabbit_oneoff_project";
+  const PROJECT_UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+  function capturePurchaseProject(){
+    const ids=new URLSearchParams(location.search).getAll("projeto");
+    if(ids.length===1&&PROJECT_UUID.test(ids[0]))try{
+      sessionStorage.setItem(PROJECT_INTENT,JSON.stringify({id:ids[0],at:Date.now()}));
+    }catch(_){}
+  }
+  function savedPurchaseProject(){
+    try{
+      const saved=JSON.parse(sessionStorage.getItem(PROJECT_INTENT)||"null");
+      const age=Date.now()-saved?.at;
+      return age>=0&&age<=30*60*1000&&PROJECT_UUID.test(saved?.id||"")?saved.id:"";
+    }catch(_){return "";}
+  }
+  const packageLabels=Object.freeze({starter:"Starter",essencial:"Essencial",creator:"Creator"});
+  const allowedPackage=value=>typeof value==="string"&&Object.hasOwn(packageLabels,value)?value:"";
   function capturePackage(){
     if(location.hash!=="#oneoff-checkout")return "";
     const values=new URLSearchParams(location.search).getAll("pacote");
     if(values.length!==1)return "";
     const code=allowedPackage(values[0]);
+    if(code)capturePurchaseProject();
     try{if(code)sessionStorage.setItem(PACKAGE_KEY,JSON.stringify({code,at:Date.now()}));}catch(_){}
     return code;
   }
@@ -261,6 +278,7 @@ const Rabbit = (() => {
     }
     if(!data.expires_at && data.expires_in)data.expires_at=Math.floor(Date.now()/1000)+data.expires_in;
     save(data);
+    if(oneoff)conversion("login_complete");
     location.replace(upload?STUDIO_UPLOAD:oneoff?ONEOFF_ENTRY:partners?(partnerIntent==="admin"?"/parceiros?admin=1":"/parceiros"):"/dashboard");
   }
   async function signIn(email,password,signup=false){
@@ -378,7 +396,7 @@ const Rabbit = (() => {
           return;
         }
         const signedIn=await signIn(email.value.trim(),el("auth-password").value,submittedMode==="signup");
-        if(signedIn){location.assign(postLoginPath());return;}
+        if(signedIn){if(isOneoffLogin())conversion("login_complete");location.assign(postLoginPath());return;}
         if(dialog.open && mode===submittedMode){
           setMode("login");
           email.focus();
@@ -439,6 +457,15 @@ const Rabbit = (() => {
     else if(source==="google"||url.has("gclid"))channel="google";
     else if(source==="tiktok"||url.has("ttclid"))channel="tiktok";
     else if(source)channel="other";
+    // Retain only the coarse channel through this tab's checkout/login flow.
+    try{
+      if(channel!=="none")sessionStorage.setItem("rabbit_entry_channel",JSON.stringify({channel,at:Date.now()}));
+      else {
+        const saved=JSON.parse(sessionStorage.getItem("rabbit_entry_channel")||"null");
+        const age=Date.now()-saved?.at;
+        if(["meta","google","tiktok","other"].includes(saved?.channel)&&age>=0&&age<=30*60*1000)channel=saved.channel;
+      }
+    }catch(_){}
     try{if(navigator.sendBeacon("/api/public/conversion",name+":"+channel))conversionSent.add(name);}catch(_){}
   }
   function watchVisiblePlans(grid){
@@ -451,6 +478,11 @@ const Rabbit = (() => {
   async function initLanding(){
     mountAuth();
     captureCoupon();
+    if(isOneoffLogin()){
+      const choices=new URLSearchParams(location.search).getAll("pacote");
+      const incoming=choices.length===1?allowedPackage(choices[0]):"";
+      if(incoming)try{sessionStorage.setItem(PACKAGE_KEY,JSON.stringify({code:incoming,at:Date.now()}));}catch(_){}
+    }
     token=getSaved();
     if(token?.access_token&&(isUploadLogin()||isOneoffLogin()||isPartnersLogin())){location.replace(postLoginPath());return;}
     for(const [id,authMode] of [["header-login","login"],["hero-login","signup"]]){
@@ -499,11 +531,15 @@ const Rabbit = (() => {
     if(!response.ok)throw Error();
     const info=await response.json();
     if(info.provider!=="InfinitePay"||info.billing!=="one_off"||info.terms_version!=="rabbit-avulso-pj-v1"
-        ||info.credit_days!==0||!Array.isArray(info.packages)||info.packages.length!==2
-        ||new Set(info.packages.map(p=>p.code)).size!==2||!info.packages.every(p=>allowedPackage(p.code)
-        &&typeof p.name==="string"&&p.name.length>0&&p.name.length<=35
-        &&Number.isSafeInteger(p.amount_cents)&&p.amount_cents>0&&Number.isSafeInteger(p.minutes)&&p.minutes>0))throw Error();
-    return info.packages;
+        ||info.credit_days!==0||!Array.isArray(info.packages)||info.packages.length<2||info.packages.length>3)throw Error();
+    const valid=p=>p&&typeof p.name==="string"&&p.name.length>0&&p.name.length<=35
+      &&Number.isSafeInteger(p.amount_cents)&&p.amount_cents>0&&Number.isSafeInteger(p.minutes)&&p.minutes>0;
+    const only=code=>{const matches=info.packages.filter(p=>p?.code===code);return matches.length===1&&valid(matches[0])?matches[0]:null;};
+    const starter=only("starter"),essencial=only("essencial"),creator=only("creator");
+    if(!essencial||!creator)throw Error();
+    // A broken optional Starter quote never takes the two existing offers down.
+    return starter?.name==="Starter"&&starter.amount_cents===3000&&starter.minutes===60
+      ?[starter,essencial,creator]:[essencial,creator];
   }
   async function initRedesignCatalog(){
     const grid=el("rd-catalog"), status=el("oneoff-launch-status"), retry=el("rd-catalog-retry");
@@ -529,10 +565,12 @@ const Rabbit = (() => {
         const name=node("h3","",p.name);
         const cost=node("p","rd-price",formatBRL(p.amount_cents));
         const minutes=node("p","rd-minutes",formatIncluded(p.minutes)+" minutos de vídeo de origem");
-        const episodes=Math.floor(p.minutes/120);
-        const usage=episodes ? node("p","rd-podcast-count",`Cobre a duração de ${episodes} podcasts de 2 horas. Até 10 sugestões por vídeo, conforme o conteúdo.`) : null;
-        const features=node("p","", "Compra única · Sem vencimento · Exportação vertical em MP4.");
-        const select=node("button","rd-primary","Comprar "+p.name);
+        const episodes=Math.floor(p.minutes/120),remaining=p.minutes%120;
+        const usage=p.code==="starter"
+          ?node("p","rd-podcast-count","Cobre 1 vídeo de 1 hora ou 2 de 30 minutos.")
+          :episodes ? node("p","rd-podcast-count",`Cobre ${episodes} podcasts de 2 horas${remaining?" e sobram "+remaining+" min":""}.`) : null;
+        const features=node("p","", "Até 10 sugestões por vídeo, conforme o conteúdo. Compra única, sem vencimento.");
+        const select=node("button","rd-primary",p.code==="starter"?"Escolher Starter":"Comprar "+p.name);
         select.type="button";select.dataset.oneoffBuy=p.code;
         select.onclick=()=>{
           conversion("buy_"+p.code);
@@ -594,7 +632,7 @@ const Rabbit = (() => {
         const heading=document.createElement("strong"), status=document.createElement("p");
         const action=document.createElement("button");
         row.className="work-project-row";
-        heading.textContent=(order.offer==="creator"?"Creator":"Essencial")+" · "+formatBRL(order.amount_cents);
+        heading.textContent=packageLabels[order.offer]+" · "+formatBRL(order.amount_cents);
         status.textContent=states[order.state]+" · "+dateStr(order.created_at);
         action.className="work-btn secondary";
         action.type="button";
@@ -667,6 +705,10 @@ const Rabbit = (() => {
     quickCheckoutBusy=true;
     say("Abrindo a InfinitePay…");
     try{
+      if(code==="starter"&&!(await readRedesignCatalog()).some(o=>o.code==="starter")){
+        say("O Starter ainda não está disponível para compra. Confira os outros pacotes.");
+        return false;
+      }
       const attempt=quickAttempts.get(code)||crypto.randomUUID();
       quickAttempts.set(code,attempt);
       const result=await request(ONEOFF_PATH+"/rapido",{...ONEOFF_REQUEST,cache:"no-store",redirect:"error",
@@ -682,8 +724,11 @@ const Rabbit = (() => {
         ||target.username||target.password||target.hash||target.pathname.length<2||!ONEOFF_REF.test(result.order_ref))throw Error();
       try{
         const referral=savedCoupon();
-        if(referral)sessionStorage.setItem("rabbit_coupon_for_"+result.order_ref,referral);
+        if(referral&&code!=="starter")sessionStorage.setItem("rabbit_coupon_for_"+result.order_ref,referral);
+        const project=savedPurchaseProject();
+        if(project)sessionStorage.setItem(PROJECT_INTENT+"_"+result.order_ref,JSON.stringify({id:project,at:Date.now()}));
         sessionStorage.removeItem(PACKAGE_KEY);
+        sessionStorage.removeItem(PROJECT_INTENT);
       }catch(_){}
       quickAttempts.delete(code);
       location.assign(target.href);
@@ -726,7 +771,7 @@ const Rabbit = (() => {
       if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":minuteLabel(me.available_minutes);
       if(el("studio-entry")?.hidden&&me.studio_access===true){
         el("studio-entry").hidden=false;
-        if(el("account-plan"))el("account-plan").textContent=(PLANS.find(p=>p.code===me.plan)?.display_name||me.plan)+" avulso";
+        if(el("account-plan"))el("account-plan").textContent=(packageLabels[allowedPackage(me.plan)]||PLANS.find(p=>p.code===me.plan)?.display_name||me.plan)+" avulso";
         if(el("account-expiry"))el("account-expiry").textContent=me.period_end?dateStr(me.period_end):"Sem vencimento";
         if(el("account-status")){
           el("account-status").className="status success";
@@ -932,6 +977,18 @@ const Rabbit = (() => {
         }catch(_){}
       }
       const couponRef=showOneoffReturn(me.id,oneoffProof,confirmed);
+      const projectReturn=el("oneoff-project-return");
+      if(projectReturn){
+        projectReturn.hidden=true;
+        if(confirmed&&ONEOFF_REF.test(couponRef||""))try{
+          const saved=JSON.parse(sessionStorage.getItem(PROJECT_INTENT+"_"+couponRef)||"null");
+          const age=Date.now()-saved?.at;
+          if(age>=0&&age<=24*60*60*1000&&PROJECT_UUID.test(saved?.id||"")){
+            projectReturn.href="/studio#studio-projects:"+encodeURIComponent(saved.id);
+            projectReturn.hidden=false;
+          }
+        }catch(_){}
+      }
       const autoCoupon=Boolean(oneoffProof?.order_nsu);
       try{sessionStorage.removeItem(QUICK_RETURN_KEY);}catch(_){}
       void loadPostpayCoupon(couponRef,autoCoupon);
@@ -951,7 +1008,7 @@ const Rabbit = (() => {
       if(renewal&&me.subscription_active===true&&me.owner_preview!==true){
         renewal.hidden=false;renewal.textContent="Para confirmar o valor da renovação ou gerenciar a assinatura, consulte o comprovante da contratação ou fale com o suporte.";
       }
-      if(el("account-plan")){const name=PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem plano";el("account-plan").textContent=me.owner_preview===true?"Cortesia":me.oneoff_active?name+" avulso":name;}
+      if(el("account-plan")){const name=packageLabels[allowedPackage(me.plan)]||PLANS.find(p=>p.code===me.plan)?.display_name||me.plan||"Sem plano";el("account-plan").textContent=me.owner_preview===true?"Cortesia":me.oneoff_active?name+" avulso":name;}
       if(el("admin-navigation"))el("admin-navigation").hidden=me.admin_access!==true;
       if(el("account-balance"))el("account-balance").textContent=me.unlimited_minutes?"Ilimitados":minuteLabel(me.available_minutes);
       if(el("account-expiry"))el("account-expiry").textContent=me.oneoff_active&&!me.period_end?"Sem vencimento":dateStr(me.period_end);
@@ -1432,7 +1489,7 @@ const Rabbit = (() => {
       if(!data.coupons.length)codes.append(node("p","Nenhum cupom cadastrado."));
       for(const o of data.purchases){
         const row=node("li","");
-        const packageName=o.package==="essencial"?"Essencial":"Creator";
+        const packageName=packageLabels[allowedPackage(o.package)]||"Pacote avulso";
         row.append(node("strong",packageName+" · "+o.code),node("span",o.day.split("-").reverse().join("/")+
           " · "+money(o.amount_cents)+" · "+(o.state==="settled"?"Pago":"Aguardando pagamento")));
         orders.append(row);
@@ -1475,7 +1532,7 @@ const Rabbit = (() => {
     window.addEventListener("pageshow",event=>{if(event.persisted)void load();});
     await load();
   }
-  return {initLanding,initDashboard,initStudio,initAdmin,initPartners,finishGoogleOAuth,save,request,initConfig,refreshStudio};
+  return {initLanding,initDashboard,initStudio,initAdmin,initPartners,finishGoogleOAuth,save,request,initConfig,refreshStudio,trackDemo:()=>conversion("demo_play")};
 })();
 document.addEventListener("DOMContentLoaded",()=>{
   const page=document.body.dataset.page;

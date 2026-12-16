@@ -182,5 +182,39 @@ try {
   await assert.rejects(db.query("select * from public.rabbit_fast_checkout_coupons"),/permission denied/);
   await db.exec("reset role");
  }
+ // Additive Starter migration is applied over historical paid orders and lots.
+ await db.exec(await read("rabbit_starter_checkout.sql"));
+ const starterUser=uuid(76);
+ const newStarter=(attempt,who=starterUser)=>rpc("rabbit_starter_reserve",who,"starter","rabbit-pj-fixture","rabbit-avulso-pj-v1",attempt);
+ assert.equal(await rpc("rabbit_starter_checkout_ready"),true);
+ assert.deepEqual(await rpc("rabbit_starter_reserve",starterUser,"starter","rabbit-pj-fixture","rabbit-avulso-pj-v1-cabral30-bonus",randomUUID()),{terms_unavailable:true});
+ assert.deepEqual(await rpc("rabbit_starter_reserve",starterUser,"creator","rabbit-pj-fixture","rabbit-avulso-pj-v1",randomUUID()),{terms_unavailable:true});
+ const attempt1=randomUUID(),attempt2=randomUUID();
+ const starter=await newStarter(attempt1), repeatStarter=await newStarter(attempt2);
+ assert.deepEqual([starter.amount_cents,starter.minutes,starter.credit_days,starter.checkout_coupon,starter.slot],[3000,60,0,null,null]);
+ assert.equal((await newStarter(attempt1)).id,starter.id);
+ assert.notEqual(repeatStarter.id,starter.id);
+ assert.deepEqual(await rapid(starterUser,"creator",attempt1),{attempt_conflict:true});
+ assert.equal((await rpc("infinitepay_studio_balance",starterUser))?.minutes??0,0);
+ await pay(starter,90,starterUser);
+ assert.equal((await rpc("infinitepay_studio_balance",starterUser)).minutes,60);
+ assert.deepEqual(await redeem(starterUser,starter.order_ref),{status:"unavailable"});
+ assert.deepEqual(await readCoupon(starterUser,starter.order_ref),{status:"paid",eligible:false,bonus_minutes:0});
+ assert.deepEqual(await readCoupon(other,starter.order_ref),{status:"not_found"});
+ await pay(repeatStarter,91,starterUser);
+ const starterBalance=await rpc("infinitepay_studio_balance",starterUser);
+ assert.equal(starterBalance.minutes,120);
+ assert.equal(starterBalance.expires_at,null);
+ const snapshot=await rpc("infinitepay_oneoff_summary",starterUser,starter.order_ref);
+ assert.deepEqual([snapshot.offer,snapshot.price_cents,snapshot.minutes,snapshot.credit_days],["starter",3000,60,0]);
+ assert.equal(await rpc("infinitepay_oneoff_summary",other,starter.order_ref),null);
+ assert.deepEqual(await redeem(user,fastB.order_ref),{status:"applied",bonus_minutes:245});
+ for(const role of ["anon","authenticated"]){
+  await db.exec("set role "+role);
+  await assert.rejects(newStarter(randomUUID()),/permission denied/);
+  await assert.rejects(rpc("rabbit_starter_checkout_ready"),/permission denied/);
+  await db.exec("reset role");
+ }
+ console.log("Verified Starter PJ: two paid 60-minute non-expiring lots, no coupon, and replay-safe coexistence with legacy top-ups.");
  console.log("Verified independent simultaneous checkouts, 23 paid top-ups, replay safety, attribution and split-lot spend/rollback.");
 } finally {await db.close();}

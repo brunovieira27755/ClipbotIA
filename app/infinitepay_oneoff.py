@@ -6,7 +6,9 @@ import re
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
-OFFERS = {"essencial": (10_000,820,"Essencial"), "creator": (15_000,1630,"Creator")}
+STARTER_CODE = "starter"
+LEGACY_OFFERS = ("essencial", "creator")
+OFFERS = {STARTER_CODE: (3_000,60,"Starter"), "essencial": (10_000,820,"Essencial"), "creator": (15_000,1630,"Creator")}
 CURRENT_TERMS = "rabbit-avulso-pf-v2"
 LEGACY_CABRAL_TERMS = CURRENT_TERMS + "-cabral30"
 CABRAL_TERMS = CURRENT_TERMS + "-cabral30-bonus"
@@ -20,7 +22,8 @@ HALF_TERMS = BONUS_TERMS | {CURRENT_TERMS, LEGACY_CABRAL_TERMS, PJ_TERMS}
 
 def offer_values(offer, terms_version):
     amount, minutes, name = OFFERS[offer]
-    if terms_version in HALF_TERMS:
+    # Starter is already the final quote; do not apply historical conversion.
+    if offer != STARTER_CODE and terms_version in HALF_TERMS:
         minutes //= 2
         if terms_version == LEGACY_CABRAL_TERMS:
             amount = amount * 70 // 100
@@ -51,7 +54,8 @@ class SealedQuote:
 
     def __post_init__(self):
         if (not REFERENCE.fullmatch(self.order_ref) or not HANDLE.fullmatch(self.handle)
-                or self.offer not in OFFERS):
+                or self.offer not in OFFERS
+                or (self.offer == STARTER_CODE and self.terms_version != PJ_TERMS)):
             raise ValueError("Pedido avulso inválido")
         if (self.created_at.utcoffset() is None or self.valid_until.utcoffset() is None
                 or not timedelta(minutes=10) <= self.valid_until - self.created_at <= timedelta(hours=24)):
@@ -110,6 +114,10 @@ def verify_once(quote, *, order_nsu, transaction_nsu, invoice_slug, key, provide
             or response.get("paid") is not True or type(response.get("amount")) is not int
             or response["amount"]!=amount or response.get("capture_method") not in ("pix","credit_card")):
         return None
+    # The BR checkout API prices items in BRL cents. If the provider also
+    # supplies a currency, reject conflicting metadata for Starter.
+    if quote.offer == STARTER_CODE and "currency" in response and response["currency"] != "BRL":
+        return None
     for field,expected in (("handle",quote.handle),("order_nsu",quote.order_ref),
                            ("transaction_nsu",transaction_nsu),("slug",invoice_slug)):
         if field in response and response[field]!=expected:
@@ -138,7 +146,13 @@ def stage_checkout(*, user_id, offer, terms_version, merchant, key, now,
     if now.utcoffset() is None:
         raise ValueError("Relógio do pedido inválido")
     reserve = {"p_user": user_id, "p_offer": offer, "p_handle": merchant, "p_terms_version": terms_version}
-    if attempt is not None:
+    if offer == STARTER_CODE:
+        if attempt is None or coupon is not None or terms_version != PJ_TERMS:
+            return {"status": "terms_unavailable"}
+        # Starter does not create a post-payment coupon slot. Keep the two
+        # existing package flows unchanged, including their coupon processing.
+        row = db_rpc("rabbit_starter_reserve", reserve | {"p_attempt":attempt})
+    elif attempt is not None:
         row = db_rpc("rabbit_repeat_topup_reserve", reserve | {"p_coupon":coupon,"p_attempt":attempt})
     elif coupon is not None:
         row = db_rpc("rabbit_partner_reserve", reserve | {"p_coupon": coupon})
