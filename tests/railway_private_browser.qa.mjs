@@ -14,12 +14,21 @@ function waitResponse(page,p,method="POST"){
 }
 async function main(){
   check(lab&&host?.endsWith(".railway.internal")&&new URL(supa).hostname.endsWith(".supabase.co")&&owner&&other&&owner!==other&&process.env.RAILWAY_ENVIRONMENT_ID===lab);
-  for(const port of [8000,8080]){
-    try{const candidate="http://"+host+":"+port;const r=await fetch(candidate+"/api/config",{signal:AbortSignal.timeout(7500)});
-      if(r.ok){cfg=await r.json();base=candidate;break}
-    }catch{}
+  step="wake_private_api";
+  for(let attempt=0;attempt<7&&!cfg;attempt++){
+    for(const port of [8000,8080]){
+      try{
+        const candidate="http://"+host+":"+port;
+        const r=await fetch(candidate+"/api/config",{signal:AbortSignal.timeout(5500)});
+        log("private_api_http",{port,status:r.status});
+        if(r.ok){cfg=await r.json();base=candidate;break}
+      }catch(e){if(attempt===0||attempt===6)log("private_api_connect",{port,error:e?.code||e?.name});}
+    }
+    if(!cfg)await pause(1200);
   }
-  check(cfg?.supabase_url===supa&&!cfg.sales_enabled&&!cfg.oneoff_sales_enabled);
+  check(cfg);
+  step="guard_lab_config";
+  check(cfg.supabase_url===supa&&!cfg.sales_enabled&&!cfg.oneoff_sales_enabled);
   const auth=async(prefix,id)=>{
     const r=await fetch(supa+"/auth/v1/token?grant_type=password",{method:"POST",
       headers:{apikey:cfg.supabase_publishable_key,"content-type":"application/json"},
