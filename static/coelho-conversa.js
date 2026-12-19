@@ -2,8 +2,7 @@
   "use strict";
   const root=document.getElementById("rd-papo");
   const dialog=document.getElementById("rp-dialog");
-  const launch=document.getElementById("rp-open");
-  if(!root || root.dataset.ready || !dialog?.showModal || !launch) return;
+  if(!root || root.dataset.ready || !dialog?.showModal) return;
   root.dataset.ready="true";
   const get=sel=>root.querySelector(sel);
   const flow={
@@ -147,16 +146,31 @@
   });
   go.addEventListener("click",()=>dialog.close());
   get(".rp-close").addEventListener("click",()=>dialog.close());
-  launch.addEventListener("click",()=>{
+  const seenKey="rabbit_welcome_coelho_v1";
+  function showFirstVisit(){
+    const params=new URLSearchParams(location.search);
+    if(["auth","pacote","asaas_test","abacate_test","order_nsu"].some(k=>params.has(k)))return;
     if(dialog.open||document.querySelector("dialog[open]"))return;
-    history.splice(1);
-    paint(false);
-    dialog.showModal();
-    dialog.scrollTop=0;
-  });
-  document.getElementById("rp-entry").hidden=false;
+    // A local presentation preference only: no identifier, user data or request.
+    let preference=null;
+    for(const storageName of ["localStorage","sessionStorage"]){
+      try{
+        const storage=window[storageName];
+        if(!storage)continue;
+        if(storage.getItem(seenKey)==="1")return;
+        storage.setItem(seenKey,"1");
+        preference=storage;
+        break;
+      }catch(_){}
+    }
+    if(!preference)return;
+    try{dialog.showModal();dialog.scrollTop=0;}
+    catch(_){try{preference.removeItem(seenKey);}catch(_){}}
+  }
   const observer=new MutationObserver(sync);
   if(catalog) observer.observe(catalog,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["hidden"]});
   if(trial) observer.observe(trial,{attributes:true,attributeFilter:["hidden","disabled"]});
   paint(false);
+  if(document.prerendering)document.addEventListener("prerenderingchange",showFirstVisit,{once:true});
+  else showFirstVisit();
 })();
