@@ -298,6 +298,15 @@ const ClipStudio = (() => {
       video.src=media.url;
       body.append(video,playbackNote);
       const clipName="corte-"+item.id;
+      if(typeof RabbitPrimeiroCorte!=="undefined"&&RabbitPrimeiroCorte.theme()){
+        const box=node("p",RabbitPrimeiroCorte.theme().next+" ");
+        tools.append(box);
+        void request("/api/me",{cache:"no-store"}).then(account=>{
+          if(turn!==revision||!(account.unlimited_minutes||account.available_minutes>0))return;
+          const again=node("a","Fazer o próximo corte");
+          again.href="/studio#project-form";box.append(again);
+        }).catch(()=>{});
+      }
       if(report.subtitles)tools.append(button("Baixar legendas SRT",()=>downloadText(report.subtitles,clipName+".srt","application/x-subrip")));
       if(report.transcript)tools.append(button("Baixar texto",()=>downloadText(title+"\n\n"+report.transcript,clipName+".txt","text/plain")));
       if(data.editorial_report)tools.append(button("Relatório de edição",()=>downloadText(JSON.stringify(report,null,2),clipName+"-edicao.json","application/json")));

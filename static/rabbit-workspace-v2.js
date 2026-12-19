@@ -149,11 +149,40 @@ const RabbitWorkspace = (() => {
     }
     // Mirror the worker's rounding for a hint only. Never block on stale balance or browser duration.
     const estimatedMinutes=()=>Number.isFinite(duration)&&duration>0?Math.ceil(duration/60*100)/100:null;
+    const offerBox=el("first-cut-suggested-offer");
+    let catalog=null, catalogLoading=false;
+    function renderOffer(estimate,balance){
+      if(!offerBox)return;
+      offerBox.hidden=true;
+      if(!Number.isFinite(estimate)||!Number.isFinite(balance)||estimate<=balance||account.unlimited_minutes
+          ||!Array.isArray(account.oneoff_offers)||!account.oneoff_offers.length)return;
+      if(!catalog&&!catalogLoading){
+        catalogLoading=true;
+        fetch("/api/checkout/infinitepay/avulso/catalogo",{cache:"no-store"})
+          .then(r=>r.ok?r.json():null).then(data=>{
+            if(data?.provider==="InfinitePay"&&data.billing==="one_off"&&data.credit_days===0&&Array.isArray(data.packages)){
+              catalog=data.packages;fileDetail();
+            }
+          }).catch(()=>{});
+      }
+      const offer=(catalog||[]).filter(p=>["starter","essencial","creator"].includes(p.code)&&
+        account.oneoff_offers.includes(p.code)&&Number.isInteger(p.minutes)&&p.minutes>=estimate-balance&&
+        Number.isInteger(p.amount_cents)&&p.amount_cents>0).sort((a,b)=>a.minutes-b.minutes||a.amount_cents-b.amount_cents)[0];
+      if(!offer)return;
+      const amount=(offer.amount_cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+      const link=offerBox.querySelector("a");
+      link.textContent=offer.code==="starter"&&offer.minutes===60&&offer.amount_cents===3000
+        ?"Mais 60 minutos por "+amount+". Dá para editar seis vídeos de 10 minutos. Pagamento único, sem vencimento."
+        :quantity(offer.minutes)+" minutos por "+amount+". Pagamento único, sem vencimento.";
+      link.href="/dashboard?pacote="+offer.code+"#oneoff-checkout";
+      offerBox.hidden=false;
+    }
     function warnBalance(valid){
       const estimate=estimatedMinutes(), balance=account.available_minutes;
       const message=valid&&!account.unlimited_minutes&&estimate!==null&&Number.isFinite(balance)&&balance>=0&&estimate>balance
         ?"Este vídeo pede cerca de "+quantity(estimate)+" min. Seu saldo exibido cobre "+quantity(balance)+" min de vídeo original. Escolha um trecho mais curto ou confira o saldo em Meu painel. O servidor confirma o consumo."
         :"";
+      renderOffer(valid?estimate:null,balance);
       for(const warning of balanceWarnings){
         if(warning.textContent!==message)warning.textContent=message;
         warning.hidden=!message;

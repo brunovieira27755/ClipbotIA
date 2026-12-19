@@ -1,5 +1,5 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus vídeos | Rabbit Design</title><link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/studio.css?v=editor-review-20261211-2">
-  <link rel="stylesheet" href="/static/dashboard.css?v=20261215quickpay"><link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1"><script src="/static/social.js?v=studio-redesign-20261215" defer></script><script src="/static/studio.js?v=editorial-continuo-20261216" defer></script><script src="/static/app.js?v=20261216-conversao" defer></script><script src="/static/chat.js?v=studio-redesign-20261215" defer></script><link rel="stylesheet" href="/static/rabbit-workspace-v2.css?v=20261216-conversao"><script src="/static/rabbit-workspace-v2.js?v=20261216-conversao" defer></script></head>
+  <link rel="stylesheet" href="/static/dashboard.css?v=20261215quickpay"><link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1"><script src="/static/social.js?v=studio-redesign-20261215" defer></script><script src="/static/studio.js?v=primeiro-corte-preview-1" defer></script><script src="/static/primeiro-corte.js" defer></script><script src="/static/app.js?v=primeiro-corte-preview-1" defer></script><script src="/static/chat.js?v=studio-redesign-20261215" defer></script><link rel="stylesheet" href="/static/rabbit-workspace-v2.css?v=20261216-conversao"><script src="/static/rabbit-workspace-v2.js?v=primeiro-corte-preview-1" defer></script></head>
 <body data-page="studio" class="workspace rabbit-work-v2 rabbit-studio-v2">
 <a class="work-skip" href="#workspace-main">Pular para o estúdio</a><div class="work-shell">
   <header class="work-rail">
@@ -34,7 +34,7 @@
 <div class="work-kicker">NOVO PROJETO</div><h2 id="studio-step-title">Gravação</h2>
 <p class="rabbit-task-intro">Configure o corte em três etapas. Nada é publicado sem sua autorização.</p>
 <ol class="rabbit-steps" aria-label="Etapas"><li aria-current="step">1. Gravação</li><li>2. Edição</li><li>3. Revisão</li></ol>
-<form id="project-form">
+<aside id="first-cut-studio" class="rabbit-task-note" hidden><strong id="first-cut-theme"></strong><p id="first-cut-balance"></p></aside><form id="project-form">
 <div data-wizard-step="0">
 <div class="field"><label for="project-title">Nome do projeto</label><input id="project-title" maxlength="160" minlength="1" required placeholder="Ex.: Podcast de terror, episódio 1"></div>
 <div class="field rabbit-drop" id="project-drop"><label for="project-file">Vídeo original (MP4)</label>
@@ -42,7 +42,7 @@
 <input id="project-file" aria-describedby="project-file-note" type="file" accept=".mp4,video/mp4" required>
 <button id="project-file-pick" class="btn primary" type="button" aria-describedby="project-file-note" hidden>Escolher arquivo</button>
 <p id="project-file-note" class="rabbit-task-note" role="status"></p><p id="project-balance-warning" class="rabbit-task-note rabbit-balance-warning" role="status" hidden></p></div>
-<p class="rabbit-task-note">Enviar um MP4 não publica nas redes.</p>
+<p id="first-cut-suggested-offer" class="rabbit-task-note" hidden><a></a></p><p class="rabbit-task-note">Enviar um MP4 não publica nas redes. <a href="/dashboard#oneoff-checkout">Comprar minutos</a></p>
 </div><div data-wizard-step="1">
 <div class="field"><label for="project-layout">Enquadramento</label><select id="project-layout"><option value="solo">Tela cheia · Smart Face</option><option value="split">Tela dividida · mídia na parte de baixo</option><option value="broll">Inserir imagem ou vídeo de apoio durante a fala</option><option value="gameplay">Smart Gameplay · webcam e jogo no mesmo vídeo</option></select></div>
 <p class="mini-caption" id="layout-hint">O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.</p>
