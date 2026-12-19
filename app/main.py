@@ -299,6 +299,12 @@ def help_page():
                         headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
 
 
+@app.get("/primeiro-corte",response_class=HTMLResponse)
+def first_cut_page():
+    return HTMLResponse((BASE_DIR/"app"/"assets"/"primeiro-corte.html").read_text(encoding="utf-8"),
+                        headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"})
+
+
 @app.get("/dashboard",response_class=HTMLResponse)
 def dashboard_page():
     return (BASE_DIR/"static"/"dashboard.html").read_text(encoding="utf-8")

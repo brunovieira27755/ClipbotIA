@@ -58,6 +58,10 @@ const Rabbit = (() => {
     const query=new URLSearchParams(location.search);
     return query.get("auth")==="login"&&query.get("entry")==="studio-upload";
   }
+  const isFirstCutLogin=()=>{
+    const p=new URLSearchParams(location.search);
+    return ["login","signup"].includes(p.get("auth"))&&p.getAll("entry").length===1&&p.get("entry")==="primeiro-corte";
+  };
   const ONEOFF_ENTRY="/dashboard#oneoff-checkout";
   const ONEOFF_LOGIN="/?auth=login&entry=oneoff";
   const isOneoffLogin=()=>new URLSearchParams(location.search).get("auth")==="login"&&new URLSearchParams(location.search).get("entry")==="oneoff";
@@ -66,7 +70,7 @@ const Rabbit = (() => {
   const PARTNERS_ADMIN_LOGIN="/?auth=login&entry=partners&admin=1";
   const partnersLoginPath=()=>new URLSearchParams(location.search).get("admin")==="1"?PARTNERS_ADMIN_LOGIN:PARTNERS_LOGIN;
   const partnersPath=()=>new URLSearchParams(location.search).get("admin")==="1"?"/parceiros?admin=1":"/parceiros";
-  const postLoginPath=()=>isUploadLogin()?STUDIO_UPLOAD:isOneoffLogin()?ONEOFF_ENTRY:isPartnersLogin()?partnersPath():"/dashboard";
+  const postLoginPath=()=>isUploadLogin()||isFirstCutLogin()?STUDIO_UPLOAD:isOneoffLogin()?ONEOFF_ENTRY:isPartnersLogin()?partnersPath():"/dashboard";
   const COUPON_KEY="rabbit_partner_coupon";
   const QUICK_RETURN_KEY="rabbit_oneoff_return";
   const PACKAGE_KEY="rabbit_oneoff_package";
@@ -234,7 +238,7 @@ const Rabbit = (() => {
     const challenge=base64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
     sessionStorage.setItem("rabbit_oauth_verifier",verifier);
     sessionStorage.setItem("rabbit_oauth_started",String(Date.now()));
-    if(isUploadLogin())sessionStorage.setItem("rabbit_oauth_studio_upload","1");
+    if(isUploadLogin()||isFirstCutLogin())sessionStorage.setItem("rabbit_oauth_studio_upload","1");
     else sessionStorage.removeItem("rabbit_oauth_studio_upload");
     if(isOneoffLogin())sessionStorage.setItem("rabbit_oauth_oneoff","1");
     else sessionStorage.removeItem("rabbit_oauth_oneoff");
@@ -513,8 +517,8 @@ const Rabbit = (() => {
     };
     const auth=params.getAll("auth");
     if(el("login-card")&&auth.length===1&&(auth[0]==="login"||auth[0]==="signup")){
-      if(auth[0]==="signup"&&token?.access_token){location.replace("/dashboard");return;}
-      showAuth(auth[0],el("header-login"),{trial:auth[0]==="signup"&&params.get("entry")==="teste"});
+      if(token?.access_token&&(auth[0]==="signup"||isFirstCutLogin())){location.replace(postLoginPath());return;}
+      showAuth(auth[0],el("header-login"),{trial:auth[0]==="signup"&&["teste","primeiro-corte"].includes(params.get("entry"))});
     }
     renderPlans(PLANS);
     let plans=PLANS;
@@ -1120,6 +1124,7 @@ const Rabbit = (() => {
       const me=await request("/api/me");
       if(el("account-email"))el("account-email").textContent=me.email||"Conta conectada";
       if(el("admin-navigation"))el("admin-navigation").hidden=me.admin_access!==true;
+      if(typeof RabbitPrimeiroCorte!=="undefined")RabbitPrimeiroCorte.studio(me);
       if(!(me.studio_access??me.subscription_active)){status.className="status danger";status.textContent="Seu acesso ao Estúdio não está ativo. Confira o saldo ou a confirmação do pagamento antes de enviar vídeos.";el("upload-btn").disabled=true;if(typeof ClipSocial!=="undefined")ClipSocial.allowRevoke();return}
       const data=await request("/api/projects");
       readUploadLimits(data.upload_limits);
