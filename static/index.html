@@ -78,11 +78,13 @@
   <link rel="stylesheet" href="/static/landing.css?v=20261214pricing">
   <link rel="stylesheet" href="/static/rabbit-interface.css?v=20261214r1">
   <link rel="stylesheet" href="/static/fusao.css?v=20261216-conversao">
+  <link rel="stylesheet" href="/static/coelho-conversa.css?v=1">
   <script src="/static/landing-rabbit.js?v=20261216" defer></script>
   <script src="/static/fusao.js?v=4" defer></script>
   <link rel="stylesheet" href="/static/landing-analytics.css?v=1">
   <!-- RABBIT_LANDING_ANALYTICS -->
   <script src="/static/app.js?v=primeiro-corte-preview-1" defer></script>
+  <script src="/static/coelho-conversa.js?v=1" defer></script>
   <script src="/static/public-webmcp.js?v=1" defer></script>
 </head>
 <body class="rd-home fusion" data-page="home">
@@ -158,6 +160,32 @@
     </section>
     <div class="networks fx-width" aria-label="Formatos de redes sociais"><span><svg class="i" aria-hidden="true"><use href="#ig"/></svg> Instagram Reels</span><span><svg class="i" aria-hidden="true"><use href="#tt"/></svg> TikTok</span><span><svg class="i" aria-hidden="true"><use href="#yt"/></svg> YouTube Shorts</span></div>
   </div>
+  <div class="fx-width rp-launch" id="rp-entry" hidden>
+    <button type="button" id="rp-open" aria-haspopup="dialog" aria-controls="rp-dialog">Conversar com o coelho <span aria-hidden="true">↗</span></button>
+  </div>
+  <dialog id="rp-dialog" aria-labelledby="rp-title">
+<section id="rd-papo">
+  <div class="rp-face"><img src="/static/media/coelho-conversa.png" alt="Coelho da Rabbit apontando para as respostas" width="246" height="320" loading="lazy"></div>
+  <div class="rp-main">
+    <div class="rp-top"><strong id="rp-title">Coelho da Rabbit</strong><div class="rp-top-actions"><button type="button" class="rp-back" hidden>← Voltar</button><button type="button" class="rp-close" aria-label="Fechar conversa" autofocus>×</button></div></div>
+    <div class="rp-speech" aria-live="polite" aria-atomic="true">
+      <p class="rp-lead">Ei! Falou “só mais um vídeo” e já passou uma hora?</p>
+      <h2 class="rp-head">Tá na hora de ganhar dinheiro com as redes sociais!</h2>
+      <p class="rp-story">Já assistiu a uma live e pensou “essa parte daria um corte”? Você escolhe a ideia e eu te ajudo com a edição.</p>
+      <strong class="rp-question" hidden></strong>
+    </div>
+    <div class="rp-answers"></div>
+    <div class="rp-buy">
+      <p class="rp-price" hidden></p>
+      <div class="rp-options">
+        <a class="rp-go" href="#planos">Ver pacotes →</a>
+        <button class="rp-test" type="button" hidden>Quero testar grátis</button>
+      </div>
+    </div>
+    <p class="rp-note">Ganhos dependem do seu trabalho, do público e das regras de cada rede.</p>
+  </div>
+</section>
+  </dialog>
   <section class="fx-width process fx-rise" id="como-funciona" aria-labelledby="process-title">
     <h2 id="process-title">Do podcast ao <span>post</span></h2>
     <div class="process-grid">
