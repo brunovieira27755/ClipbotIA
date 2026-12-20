@@ -7,7 +7,7 @@
   const get=sel=>root.querySelector(sel);
   const flow={
   "inicio": {
-    "lead": "Ei! Falou “só mais um vídeo” e já passou uma hora?",
+    "lead": "Oi, eu sou o Carlitto! Falou “só mais um vídeo” e já passou uma hora?",
     "title": "Tá na hora de ganhar dinheiro com as redes sociais!",
     "body": "Já assistiu a uma live e pensou “essa parte daria um corte”? Você escolhe a ideia e eu te ajudo com a edição.",
     "ask": "Por onde você quer começar?",
