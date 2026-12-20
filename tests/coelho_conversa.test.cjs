@@ -28,6 +28,7 @@ function boot({starter=true,trialOn=true,reduce=true,params="",otherOpen=false,s
 test('abre na primeira visita, permite fechar e não reaparece no mesmo navegador',()=>{
   const storage=new Map(), x=boot({storage});
   assert.equal(x.showCount(),1);
+  assert.match(x.slot('.rp-lead').textContent,/eu sou o Carlitto/);
   x.choose(0);
   assert.match(x.slot('.rp-head').textContent,/assunto/);
   assert.equal(x.slot('.rp-answers').firstElementChild.focused,true);
@@ -49,6 +50,7 @@ test('catálogo e teste grátis são condicionais; ação de teste roda após fe
 });
 test('HTML mantém link de planos, ordem de scripts e diálogo nomeado',()=>{
   const html=read('static/index.html');
+  assert.match(html,/<strong id="rp-title">Carlitto<\/strong>/);
   assert.match(html,/<dialog id="rp-dialog" aria-labelledby="rp-title">/);
   assert.match(html,/<a class="rp-go" href="#planos">/);
   assert.ok(html.indexOf('/static/app.js')<html.indexOf('/static/coelho-conversa.js'));
