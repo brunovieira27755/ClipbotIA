@@ -14,7 +14,8 @@ const RabbitPrimeiroCorte=(()=>{
     if(!primary)return;
     if(typeof Rabbit!=="undefined"){
       Rabbit.trackFunnel?.("guide_view",{entry:true});
-      for(const link of [primary,upload,back])link.addEventListener("click",()=>Rabbit.trackFunnel?.("guide_cta"));
+      for(const link of [primary,upload])link.addEventListener("click",()=>Rabbit.trackFunnel?.("guide_cta"));
+      back.addEventListener("click",()=>Rabbit.trackFunnel?.("guide_login_cta"));
     }
     try{
       if(JSON.parse(sessionStorage.getItem("rabbit_session")||"null")?.access_token){

@@ -229,7 +229,7 @@ const ClipStudio = (() => {
     panel.append(node("summary","Corrigir texto das legendas (SRT)"),explanation,form);
     return panel;
   }
-  async function openOutput(item,request){
+  async function openOutput(item,request,onDownload){
     const turn=++revision, section=el("review-panel"),body=el("review-body");
     section.hidden=false;section.scrollIntoView({block:"start"});body.textContent="Abrindo o corte…";
     try{
@@ -289,7 +289,7 @@ const ClipStudio = (() => {
         void reconnect();
       });
       link.onclick=async event=>{
-        if(Date.now()<freshAt){if(typeof Rabbit!=="undefined")Rabbit.trackFunnel?.("download_click");return;}
+        if(Date.now()<freshAt){if(typeof onDownload==="function")onDownload();return;}
         event.preventDefault();
         try{if(await freshMedia())link.click()}
         catch(e){if(turn===revision)el("review-message").textContent=e.message}

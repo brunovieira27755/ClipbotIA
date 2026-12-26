@@ -15,7 +15,8 @@ URL, texto, nome de arquivo, credenciais, vídeo, cupom ou valor de pagamento.
 | Evento | Significado |
 |---|---|
 | landing_view, guide_view | abertura pública/guia; não visitantes únicos |
-| guide_cta, trial_cta, signup_cta | ação de início; não cadastro |
+| guide_cta, trial_cta, signup_cta | ação de início; no guia só “Começar” e “Já gravei”, não “Já tenho conta”; não cadastro ou upload |
+| guide_login_cta | ação “Já tenho conta”, login ou Estúdio para sessão existente; distinta de iniciar primeiro corte |
 | plans_view | grade entra no campo de visão; não inspeção de preço |
 | demo_play | abertura do player (nome histórico); não reprodução |
 | demo_progress | avanço observado do vídeo mestre enquanto visível, sem busca; não conclusão |
@@ -25,7 +26,7 @@ URL, texto, nome de arquivo, credenciais, vídeo, cupom ou valor de pagamento.
 | auth_session | autenticação interativa com token (senha/Google); não primeira conta |
 | studio_ready | tela acessível após dados carregados; não edição |
 | upload_attempt, upload_complete, upload_error | envio submetido, confirmação recebida, ou erro observado; podem coexistir após tentativa repetida |
-| download_click | clique no link atual de MP4; não prova de arquivo salvo |
+| download_click | clique no link atual de MP4 (exclui administrador identificado no Estúdio); não prova de arquivo salvo |
 | buy_starter/essencial/creator, buy_login, login_complete, checkout_error | sinais já existentes de intenção/erro |
 
 Contagens oficiais de contas novas, concessão de boas-vindas, jobs finalizados/falhos,

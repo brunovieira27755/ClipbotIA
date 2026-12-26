@@ -47,7 +47,7 @@ class ConversionTests(unittest.TestCase):
 
     def test_funnel_signals_never_accept_payloads_or_payment_claims(self):
         with patch("app.conversion.logger.info") as log:
-            for e in ("guide_view","guide_cta","trial_cta","signup_cta","demo_progress","demo_plan_cta","demo_trial_cta","signup_response","signup_confirmation_required","auth_session","studio_ready","upload_attempt","upload_complete","upload_error","download_click"):
+            for e in ("guide_view","guide_cta","guide_login_cta","trial_cta","signup_cta","demo_progress","demo_plan_cta","demo_trial_cta","signup_response","signup_confirmation_required","auth_session","studio_ready","upload_attempt","upload_complete","upload_error","download_click"):
                 self.assertEqual(self.client.post(self.path,content=e+":tiktok",headers=self.headers).status_code,204)
                 log.assert_called_with("rabbit_conversion event=%s channel=%s",e,"tiktok")
             for body in ("download_click:tiktok:uuid", "upload_error:private.mp4", "auth_session:user@example.invalid","purchase_confirmed:tiktok","render_success:tiktok"):

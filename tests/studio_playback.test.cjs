@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 
-function harness(download){
+function harness(download,onDownload){
   class Element {
     constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.value="";}
     append(...children){this.children.push(...children)}
@@ -24,7 +24,7 @@ function harness(download){
     {document,URL,Option:function(){},Date,Math});
   let calls=0;
   const request=async path=>path.endsWith('/review')?{editorial_report:{title:'Trecho'}}:download(++calls,path);
-  return {open:id=>studio.openOutput({id},request),root:document.getElementById('review-body'),calls:()=>calls};
+  return {open:id=>studio.openOutput({id},request,onDownload),root:document.getElementById('review-body'),calls:()=>calls};
 }
 const asset=n=>({url:'https://example.invalid/private?token='+n,expires_in:180});
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -66,4 +66,14 @@ test('abandoned preview does not assign an asynchronously refreshed URL',async()
   assert.notEqual(stale,video);
   assert.equal(new URL(stale.src).searchParams.get('token'),'1');
   assert.equal(new URL(video.src).searchParams.get('token'),'3');
+});
+
+test('only an explicit click on a current MP4 link triggers the optional download signal',async()=>{
+  let observed=0;
+  const f=harness(async n=>asset(n),()=>observed++);
+  await f.open('test-output');
+  assert.equal(observed,0);
+  const download=f.root.find(e=>e.textContent==='Baixar MP4');
+  await download.onclick({preventDefault(){throw Error("fresh link");}});
+  assert.equal(observed,1);
 });

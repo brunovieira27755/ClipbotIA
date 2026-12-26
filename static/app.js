@@ -1139,6 +1139,7 @@ const Rabbit = (() => {
       if(fileLabel)fileLabel.textContent="Vídeo original (MP4, até "+maxUploadLabel()+" por arquivo)";
       status.className="status "+(data.worker_online?"success":"");
       status.textContent=data.worker_online?"Estúdio disponível para gerar cortes.":"Armazenamento privado disponível. A edição está temporariamente indisponível.";
+      studioFunnelAllowed=!me.admin_access;
       await refreshStudio();
       account=me;
       if(!me.admin_access)conversion("studio_ready");
@@ -1269,7 +1270,7 @@ const Rabbit = (() => {
     }
     if(el("logout"))el("logout").onclick=signOut;
   }
-  let studioBusy=false, studioRefresh=0, studioWizard=null, studioPaint=null, studioHashBound=false;
+  let studioFunnelAllowed=false, studioBusy=false, studioRefresh=0, studioWizard=null, studioPaint=null, studioHashBound=false;
   async function refreshStudio(){
     const turn=++studioRefresh;
     const p=await request("/api/projects");
@@ -1332,7 +1333,7 @@ const Rabbit = (() => {
       const openReview=(type,item,project)=>{
         review.dataset.project=project.id;
         if(type==="plan")return ClipStudio.openPlan(item,request,refreshStudio);
-        return ClipStudio.openOutput(item,request);
+        return ClipStudio.openOutput(item,request,()=>{if(studioFunnelAllowed)conversion("download_click");});
       };
       for(const project of visible){
         const jobsForProject=tasksById.get(project.id)||[], clips=outputsById.get(project.id)||[];
