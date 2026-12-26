@@ -25,6 +25,7 @@
   const sound=$("#demo-sound");
   const description="Mesmo trecho nos dois formatos. O editor processou uma gravação e voz sintéticas com transcrição fornecida; não é depoimento de cliente.";
   let active="cut",run=0,playing=false,time=0,duration=22.06,withSound=false;
+  let progressFrom=null;
   const stamp=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");
   function applySound(){
     for(const v of films)v.muted=!withSound||v!==master();
@@ -32,19 +33,22 @@
     sound.textContent=withSound?"Silenciar":"Ativar som";
   }
   sound.onclick=()=>{withSound=!withSound;applySound();};
-  for(const a of all("[data-close-demo]"))a.onclick=()=>demo.close();
+  for(const a of all("[data-close-demo]"))a.onclick=()=>{
+    if(a.matches("a[href]")&&typeof Rabbit!=="undefined")Rabbit.trackFunnel?.(a.getAttribute("href")==="#planos"?"demo_plan_cta":"demo_trial_cta");
+    demo.close();
+  };
   function clock(){
     scrub.value=time; $("#stamp").textContent=stamp(time)+" / "+stamp(duration);
   }
   function seek(t){
-    time=Math.min(duration-.01,Math.max(0,t));clock();
+    progressFrom=null;time=Math.min(duration-.01,Math.max(0,t));clock();
     for(const v of films)if(v.readyState)v.currentTime=time;
   }
   function control(){
     toggle.setAttribute("aria-label",playing?"Pausar":"Reproduzir");
     toggle.querySelector("use").setAttribute("href",playing?"#pause":"#play");
   }
-  function pause(){run++;playing=false;films.forEach(v=>v.pause());control();}
+  function pause(){progressFrom=null;run++;playing=false;films.forEach(v=>v.pause());control();}
   const master=()=>active==="cut"?cut:original;
   async function play(){
     if(!demo.open)return;
@@ -76,9 +80,15 @@
     v.addEventListener("timeupdate",()=>{
       if(v!==master()||!playing||v.seeking)return;
       time=v.currentTime;clock();
+      if(demo.open&&!document.hidden&&!v.paused){
+        const advance=progressFrom===null?0:time-progressFrom;
+        if(advance>.15&&advance<1.5&&typeof Rabbit!=="undefined")Rabbit.trackFunnel?.("demo_progress");
+        progressFrom=time;
+      }else progressFrom=null;
       const follower=v===cut?original:cut;
       if(!phone.matches && Math.abs(follower.currentTime-time)>.18 && follower.readyState && !follower.seeking)follower.currentTime=time;
     });
+    v.addEventListener("seeking",()=>{progressFrom=null;});
     v.addEventListener("click",()=>toggle.click());
   }
   for(const b of all(".angles button"))b.onclick=()=>choose(b.dataset.view);

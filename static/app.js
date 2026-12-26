@@ -287,6 +287,7 @@ const Rabbit = (() => {
     }
     if(!data.expires_at && data.expires_in)data.expires_at=Math.floor(Date.now()/1000)+data.expires_in;
     save(data);
+    if(!partners)conversion("auth_session");
     if(oneoff)conversion("login_complete");
     location.replace(upload?STUDIO_UPLOAD:oneoff?ONEOFF_ENTRY:partners?(partnerIntent==="admin"?"/parceiros?admin=1":"/parceiros"):"/dashboard");
   }
@@ -407,7 +408,9 @@ const Rabbit = (() => {
           return;
         }
         const signedIn=await signIn(email.value.trim(),el("auth-password").value,submittedMode==="signup");
-        if(signedIn){if(isOneoffLogin())conversion("login_complete");location.assign(postLoginPath());return;}
+        if(submittedMode==="signup"&&!isPartnersLogin())conversion("signup_response");
+        if(signedIn){if(!isPartnersLogin())conversion("auth_session");if(isOneoffLogin())conversion("login_complete");location.assign(postLoginPath());return;}
+        if(submittedMode==="signup"&&!isPartnersLogin())conversion("signup_confirmation_required");
         if(dialog.open && mode===submittedMode){
           setMode("login");
           email.focus();
@@ -458,7 +461,7 @@ const Rabbit = (() => {
     }
   }
   const conversionSent=new Set();
-  function conversion(name){
+  function conversion(name,{entry=false}={}){
     // First-party diagnostics only: no ad SDK, cookies, session identifier or raw URL.
     if(typeof navigator==="undefined"||!navigator.sendBeacon||navigator.globalPrivacyControl===true||navigator.doNotTrack==="1"||conversionSent.has(name))return;
     const url=new URLSearchParams(location.search);
@@ -472,6 +475,9 @@ const Rabbit = (() => {
     try{
       if(channel!=="none")sessionStorage.setItem("rabbit_entry_channel",JSON.stringify({channel,at:Date.now()}));
       else {
+        // A fresh direct/external entry must not inherit an earlier tab campaign.
+        const internal=document.referrer&&new URL(document.referrer).origin===location.origin;
+        if(entry&&!internal)sessionStorage.removeItem("rabbit_entry_channel");
         const saved=JSON.parse(sessionStorage.getItem("rabbit_entry_channel")||"null");
         const age=Date.now()-saved?.at;
         if(["meta","google","tiktok","other"].includes(saved?.channel)&&age>=0&&age<=30*60*1000)channel=saved.channel;
@@ -504,7 +510,7 @@ const Rabbit = (() => {
         button.removeAttribute("aria-haspopup");
         button.onclick=()=>location.assign("/dashboard");
       }else{
-        button.onclick=()=>showAuth(authMode,button);
+        button.onclick=()=>{if(authMode==="signup")conversion("signup_cta");showAuth(authMode,button);};
       }
     }
     const params=new URLSearchParams(location.search);
@@ -512,6 +518,7 @@ const Rabbit = (() => {
     if(trial)trial.onclick=event=>{
       if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
       event.preventDefault();
+      conversion("trial_cta");
       if(getSaved()?.access_token){location.assign("/dashboard");return;}
       showAuth("signup",trial,{trial:true});
     };
@@ -523,7 +530,7 @@ const Rabbit = (() => {
     renderPlans(PLANS);
     let plans=PLANS;
     if(el("rd-catalog")){
-      if(!new URLSearchParams(location.search).has("auth"))conversion("landing_view");
+      if(!new URLSearchParams(location.search).has("auth"))conversion("landing_view",{entry:true});
       void initRedesignCatalog();
     }
     await Promise.all([
@@ -1132,8 +1139,10 @@ const Rabbit = (() => {
       if(fileLabel)fileLabel.textContent="Vídeo original (MP4, até "+maxUploadLabel()+" por arquivo)";
       status.className="status "+(data.worker_online?"success":"");
       status.textContent=data.worker_online?"Estúdio disponível para gerar cortes.":"Armazenamento privado disponível. A edição está temporariamente indisponível.";
+      studioFunnelAllowed=!me.admin_access;
       await refreshStudio();
       account=me;
+      if(!me.admin_access)conversion("studio_ready");
     }catch(err){status.className="status danger";status.textContent=err.message;el("upload-btn").disabled=true;return}
     if(typeof ClipStudio!=="undefined")ClipStudio.setup();
     if(typeof ClipSocial!=="undefined"){
@@ -1198,6 +1207,7 @@ const Rabbit = (() => {
       if(button.disabled)return;
       button.disabled=true;wizard?.setBusy(true);
       const file=el("project-file").files[0];
+      if(!account?.admin_access)conversion("upload_attempt");
       try{
         checkSourceFile(file);
         const needsMedia=["split","broll"].includes(layout?.value);
@@ -1236,6 +1246,7 @@ const Rabbit = (() => {
           draft.musicUploaded=true;
         }
         await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size,lower_size_bytes:lower?.size})});
+        if(!account?.admin_access)conversion("upload_complete");
         draft=null;
         if(wizard){
           try{
@@ -1248,7 +1259,7 @@ const Rabbit = (() => {
         }else feedback("upload-message","Projeto salvo. Use Gerar cortes com IA na lista de projetos.","good");
         form.reset();if(layout)syncLayout();
         try{await refreshStudio();}catch(_){if(wizard)feedback("studio-project-message","O vídeo foi salvo. Atualize Projetos para consultar o estado do trabalho.");}
-      }catch(err){feedback("upload-message",err.message,"error")}finally{
+      }catch(err){if(!account?.admin_access)conversion("upload_error");feedback("upload-message",err.message,"error")}finally{
         if(wizard)wizard.setBusy(false);else button.disabled=false;
       }
     };
@@ -1259,7 +1270,7 @@ const Rabbit = (() => {
     }
     if(el("logout"))el("logout").onclick=signOut;
   }
-  let studioBusy=false, studioRefresh=0, studioWizard=null, studioPaint=null, studioHashBound=false;
+  let studioFunnelAllowed=false, studioBusy=false, studioRefresh=0, studioWizard=null, studioPaint=null, studioHashBound=false;
   async function refreshStudio(){
     const turn=++studioRefresh;
     const p=await request("/api/projects");
@@ -1322,7 +1333,7 @@ const Rabbit = (() => {
       const openReview=(type,item,project)=>{
         review.dataset.project=project.id;
         if(type==="plan")return ClipStudio.openPlan(item,request,refreshStudio);
-        return ClipStudio.openOutput(item,request);
+        return ClipStudio.openOutput(item,request,()=>{if(studioFunnelAllowed)conversion("download_click");});
       };
       for(const project of visible){
         const jobsForProject=tasksById.get(project.id)||[], clips=outputsById.get(project.id)||[];
@@ -1618,7 +1629,7 @@ const Rabbit = (() => {
     window.addEventListener("pageshow",event=>{if(event.persisted)void load();});
     await load();
   }
-  return {initLanding,initDashboard,initStudio,initAdmin,initPartners,finishGoogleOAuth,save,request,initConfig,refreshStudio,trackDemo:()=>conversion("demo_play")};
+  return {initLanding,initDashboard,initStudio,initAdmin,initPartners,finishGoogleOAuth,save,request,initConfig,refreshStudio,trackDemo:()=>conversion("demo_play"),trackFunnel:conversion};
 })();
 document.addEventListener("DOMContentLoaded",()=>{
   const page=document.body.dataset.page;

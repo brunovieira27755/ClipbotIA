@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 router = APIRouter()
 logger = logging.getLogger("uvicorn.error")
 PUBLIC_ORIGINS = {"https://app.rabbitdesign.com.br", "https://rabbitdesign.com.br"}
-SIGNAL = re.compile(rb"(landing_view|plans_view|demo_play|login_complete|buy_starter|buy_essencial|buy_creator|buy_login|catalog_unavailable|checkout_error):(meta|google|tiktok|other|none)")
+SIGNAL = re.compile(rb"(landing_view|guide_view|guide_cta|guide_login_cta|trial_cta|plans_view|demo_play|demo_progress|demo_plan_cta|demo_trial_cta|signup_cta|signup_response|signup_confirmation_required|auth_session|studio_ready|upload_attempt|upload_complete|upload_error|download_click|login_complete|buy_starter|buy_essencial|buy_creator|buy_login|catalog_unavailable|checkout_error):(meta|google|tiktok|other|none)")
 ORDERS = {"starter", "essencial", "creator"}
 
 
