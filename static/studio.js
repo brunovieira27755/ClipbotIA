@@ -289,7 +289,7 @@ const ClipStudio = (() => {
         void reconnect();
       });
       link.onclick=async event=>{
-        if(Date.now()<freshAt)return;
+        if(Date.now()<freshAt){if(typeof Rabbit!=="undefined")Rabbit.trackFunnel?.("download_click");return;}
         event.preventDefault();
         try{if(await freshMedia())link.click()}
         catch(e){if(turn===revision)el("review-message").textContent=e.message}

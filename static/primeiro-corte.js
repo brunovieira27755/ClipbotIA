@@ -12,6 +12,10 @@ const RabbitPrimeiroCorte=(()=>{
   function initPage(){
     const primary=el("main-cta"),upload=el("upload-link"),back=el("return-link");
     if(!primary)return;
+    if(typeof Rabbit!=="undefined"){
+      Rabbit.trackFunnel?.("guide_view",{entry:true});
+      for(const link of [primary,upload,back])link.addEventListener("click",()=>Rabbit.trackFunnel?.("guide_cta"));
+    }
     try{
       if(JSON.parse(sessionStorage.getItem("rabbit_session")||"null")?.access_token){
         primary.textContent="Abrir o Estúdio";
