@@ -33,3 +33,15 @@ test("GPC/DNT prevent sending and writing source state",()=>{
   assert.deepEqual(a.sent,[]);assert.equal(a.saved.size,0);
  }
 });
+
+test("no-referrer makes an untagged public entry ambiguous; report unknown rather than reusing old campaign",()=>{
+ const previous=harness({search:"?utm_source=tiktok"});
+ previous.Rabbit.trackFunnel("landing_view",{entry:true});
+ // Same-origin navigation under the application's no-referrer header is also indistinguishable from direct entry.
+ const unknown=harness({saved:previous.saved,referrer:""});
+ unknown.Rabbit.trackFunnel("guide_view",{entry:true});
+ assert.deepEqual(unknown.sent.map(x=>x[1]),["guide_view:none"]);
+ const later=harness({saved:previous.saved,referrer:""});
+ later.Rabbit.trackFunnel("auth_session");
+ assert.deepEqual(later.sent.map(x=>x[1]),["auth_session:none"]);
+});

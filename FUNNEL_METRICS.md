@@ -3,7 +3,12 @@ Dados de diagnóstico agregados, sem identificação de visitante. Não cruzar e
 como se fossem uma pessoa ou sessão única, nem chamar diferenças de abandono.
 O cliente reduz a origem à categoria meta, google, tiktok, other ou none; categoria
 declarada não comprova mídia paga. Guarda só categoria + timestamp na aba por
-até 30 min; entrada direta/externa sem marcação limpa a atribuição anterior.
+até 30 min. A política Referrer-Policy: no-referrer impede distinguir várias
+navegações internas de entradas diretas. Uma abertura de landing/guia sem
+marcação e sem referrer interno verificável limpa a atribuição anterior,
+mesmo se o usuário veio de outra página da Rabbit. Outros sinais na mesma
+aba (por exemplo, login) podem aproveitar a categoria recente; não há
+atribuição entre abas, navegadores ou todas as páginas do funil.
 GPC/DNT interrompem os sinais do navegador. Clarity permanece opcional e restrito
 à página pública elegível; nada de gravação de login, Estúdio, painel ou pagamento.
 
