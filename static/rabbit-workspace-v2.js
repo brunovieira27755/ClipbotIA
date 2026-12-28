@@ -140,9 +140,15 @@ const RabbitWorkspace = (() => {
       const minutes=estimate===null?"A confirmar pelo servidor"
         : account.unlimited_minutes?"Não consome franquia de minutos neste acesso":quantity(estimate)+" min estimados";
       const balance=account.unlimited_minutes?"Ilimitado":Number.isFinite(account.available_minutes)?quantity(account.available_minutes)+" min":"A confirmar";
+      const remaining=!account.unlimited_minutes && estimate!==null && Number.isFinite(account.available_minutes)
+        ? Math.round((account.available_minutes-estimate)*100)/100 : null;
+      const extra=[];
+      if(remaining!==null)extra.push(remaining<0?["Faltam",quantity(-remaining)+" min"]:["Saldo estimado após editar",quantity(remaining)+" min"]);
+      if(values.instruction)extra.push(["Pedido",values.instruction]);
+      if(values.caption_terms)extra.push(["Grafias",Object.entries(values.caption_terms).map(([a,b])=>a+" → "+b).join(", ")]);
       const selectText=id=>el(id).selectedOptions[0]?.textContent||"—";
       summary.replaceChildren();
-      for(const [label,value] of [["Projeto",name.value.trim()],["Arquivo",file.files[0]?.name||"—"],["Enquadramento",selectText("project-layout")],["Cortes",values.keep_whole?"1 corte com duração original":String(values.requested_clips)+" · "+selectText("duration")],["Conteúdo",selectText("focus")],["Legendas",selectText("caption")],["Consumo",minutes],["Saldo antes de editar",balance]]){
+      for(const [label,value] of [["Projeto",name.value.trim()],["Arquivo",file.files[0]?.name||"—"],["Enquadramento",selectText("project-layout")],["Cortes",values.keep_whole?"1 corte com duração original":String(values.requested_clips)+" · "+selectText("duration")],["Conteúdo",selectText("focus")],["Legendas",selectText("caption")],["Consumo",minutes],["Saldo antes de editar",balance],...extra]){
         const pair=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");
         dt.textContent=label;dd.textContent=value;pair.append(dt,dd);summary.append(pair);
       }

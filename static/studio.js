@@ -1,6 +1,6 @@
 const ClipStudio = (() => {
   const el = id => document.getElementById(id);
-  const layouts = {solo:"Smart Face", split:"Tela dividida", gameplay:"Smart Gameplay", screen:"Tela inteira",broll:"Imagem de apoio"};
+  const layouts = {solo:"Smart Face",duo:"Dupla", split:"Tela dividida", gameplay:"Smart Gameplay", screen:"Tela inteira",broll:"Imagem de apoio"};
   const states = {draft:"Envio pendente",uploaded:"Pronto para editar",queued:"Na fila",claimed:"Preparando",
     processing:"Em edição",awaiting_review:"Aguardando sua aprovação",completed:"Concluído",partial:"Parcial",failed:"Falhou",cancelled:"Cancelado"};
   const ratings = {narrative:"Narrativa",framing:"Enquadramento",audio:"Áudio",captions:"Legendas",quality:"Qualidade técnica",creativity:"Criatividade"};
@@ -30,6 +30,54 @@ const ClipStudio = (() => {
       throw Error("O fim da trilha precisa ser depois do início.");
     return settings;
   }
+  function readTerms(){
+    const field=el("caption-terms");
+    const terms=Object.create(null), seen=new Set();
+    for(const line of (field?.value||"").split(/\r?\n/)){
+      if(!line.trim())continue;
+      const pair=line.normalize("NFC").match(/^\s*([\p{L}\p{N}]{1,28})\s*=\s*([\p{L}\p{N}]{1,28})\s*$/u);
+      if(!pair||seen.size>=20||seen.has(pair[1].toLowerCase())){
+        const panel=field.closest("details");if(panel)panel.open=true;
+        field.focus();
+        throw Error("Confira as grafias. Use até 20 linhas como Neimar = Neymar, sem repetir a palavra original.");
+      }
+      seen.add(pair[1].toLowerCase());terms[pair[1]]=pair[2];
+    }
+    return terms;
+  }
+  function applyBrief(){
+    const text=el("instruction").value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+    const result=el("brief-result");
+    if(/\b(nao|exceto|menos de|em vez de|ou)\b/.test(text)){
+      result.textContent="Pedido com alternativas ou restrições. Confira os campos manualmente.";return;
+    }
+    const numbers=["","um","dois","tres","quatro","cinco","seis","sete","oito","nove","dez"];
+    const count=text.match(/\b(\d+|um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez)\s+(?:cortes?|clipes?)\b/);
+    const length=text.match(/\b(?:(\d+)\s*(?:minutos?|min|m)\s*(?:e\s*)?)?(\d+)\s*(?:segundos?|seg|s)\b/);
+    const styles={discreta:"classic",classica:"classic",dinamica:"dynamic",adaptativa:"adaptive"};
+    const style=text.match(/\blegendas?\s+(discreta|classica|dinamica|adaptativa)s?\b/);
+    const changes=[];
+    if(el("keep-whole").checked&&(count||length))changes.push("Duração original mantida");
+    else{
+      if(count){
+        const n=Number(count[1])||numbers.indexOf(count[1]);
+        if(n>=1&&n<=10){el("clip-count").value=n;changes.push("Até "+n+(n===1?" corte":" cortes"))}
+        else changes.push("Escolha de 1 a 10 cortes");
+      }
+      if(length){
+        const seconds=60*Number(length[1]||0)+Number(length[2]);
+        if([70,80,90].includes(seconds)){
+          el("duration").value=seconds;changes.push("Alvo de "+seconds+" s");
+        }else changes.push("Duração mantida. Escolha 70, 80 ou 90 s");
+      }
+    }
+    if(/\b(sem legendas?|srt a parte)\b/.test(text)){
+      el("caption").value="clean";changes.push("SRT à parte");
+    }else if(style){
+      el("caption").value=styles[style[1]];changes.push(el("caption").selectedOptions[0].textContent);
+    }
+    result.textContent=changes.length?changes.join(" · "):"O texto orienta a seleção. Nenhum ajuste de quantidade, duração ou legenda reconhecido.";
+  }
   function readSettings(){
     const values={};
     for(const [key,id] of Object.entries(controls)){
@@ -37,12 +85,16 @@ const ClipStudio = (() => {
       values[key]=type==="boolean"?input.checked:type==="number"?Number(input.value):input.value.trim();
     }
     if(values.layout!=="solo")values.fixed_camera=false;
+    const terms=readTerms();
+    if(Object.keys(terms).length)values.caption_terms=terms;
     const soundtrack=readSoundtrack();
     if(soundtrack)values.soundtrack=soundtrack;
     if(typeof ClipSocial!=="undefined")values.publication_connection=ClipSocial.picked();
     return values;
   }
   function useSettings(saved){
+    if(el("caption-terms"))el("caption-terms").value=Object.entries(saved?.caption_terms||{}).map(([a,b])=>a+" = "+b).join("\n");
+    if(el("brief-result"))el("brief-result").textContent="";
     if(el("auto-post"))el("auto-post").checked=false;
     for(const [key,id] of Object.entries(controls)){
       const value=saved?.[key]??fallback[key];
@@ -70,6 +122,10 @@ const ClipStudio = (() => {
   function stamp(s){return Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0")}
   function setup(){
     const previews=[];
+    el("apply-brief")?.addEventListener("click",applyBrief);
+    const clearBrief=()=>{if(el("brief-result"))el("brief-result").textContent=""};
+    for(const id of ["instruction","clip-count","duration","caption","keep-whole"])el(id)?.addEventListener("input",clearBrief);
+    el("project-form").addEventListener("reset",clearBrief);
     function release(){for(const url of previews)URL.revokeObjectURL(url);previews.length=0}
     function preview(){
       release();
@@ -102,6 +158,101 @@ const ClipStudio = (() => {
     window.addEventListener("pagehide",release);
   }
   let revision=0;
+  function hookPicker(lines,from,to,original,sync,index){
+    const panel=node("details","");panel.className="studio-options hook-picker";
+    const title=node("summary","Selecione o gancho");
+    const current=node("p","");current.className="hook-current";
+    const label=node("label","Buscar uma frase na gravação");
+    const search=node("input","");search.type="search";search.placeholder="Ex.: perdi tudo";
+    search.maxLength=180;search.setAttribute("aria-label","Buscar frase do corte "+(index+1));label.append(search);
+    const list=node("div","");list.className="hook-choices";
+    const notice=node("p","");notice.setAttribute("role","status");
+    const auto=button("Voltar ao início sugerido",()=>{from.value=original/1000;search.value="";sync()});
+    const fold=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu," ").trim();
+    const time=ms=>stamp(ms/1000)+","+String(ms%1000).padStart(3,"0");
+    const items=lines.map(line=>{
+      const pick=button(time(line.start_ms)+" · "+line.text,()=>{
+        from.value=line.start_ms/1000;sync();
+      });
+      pick.className="hook-choice";list.append(pick);
+      return {line,pick,key:fold(line.text)};
+    });
+    function update(){
+      const start=Math.round(from.valueAsNumber*1000),end=Math.round(to.valueAsNumber*1000);
+      const query=fold(search.value);
+      let visible=0, available=0, selected=null;
+      for(const {line,pick,key} of items){
+        const active=start===line.start_ms;
+        if(active)selected=line;
+        pick.hidden=!key.includes(query);
+        const duration=end-line.start_ms;
+        pick.disabled=!(duration>=15000&&duration<=90000);
+        pick.setAttribute("aria-pressed",String(active));
+        if(!pick.hidden){visible++;if(!pick.disabled)available++}
+      }
+      auto.disabled=start===original;
+      current.textContent=(auto.disabled?"Início sugerido":"Início manual")+
+        (Number.isSafeInteger(start)?" · "+time(start):"")+(selected?" · "+selected.text:"");
+      notice.textContent=!visible?"Nenhuma fala encontrada. Tente menos palavras.":
+        available<visible?"As frases desativadas deixam o corte fora do limite de 15 a 90 segundos. Ajuste o fim para liberar outras opções.":"";
+    }
+    search.oninput=update;
+    panel.append(title,node("p","Toque na frase que deve abrir o vídeo. O que vem antes sai do corte. O final permanece igual."),
+      label,notice,list,auto);
+    return {panel,current,update};
+  }
+  function speechReview(lines,from,to,reset,original,index){
+    const edges=node("p","");edges.className="speech-edges";
+    const panel=node("details","");panel.className="studio-options speech-review";
+    const title=node("summary","Ajustar pela transcrição");
+    const summary=node("p","");summary.setAttribute("aria-live","polite");
+    const entries=node("div","");entries.className="speech-lines";
+    panel.append(title,node("p","Escolha a primeira e a última fala. Tudo entre elas entra no corte. Os tempos são da gravação."),entries);
+    const rows=lines.map((line,i)=>{
+      const row=node("div","");row.className="speech-line";
+      const mark=node("small",stamp(line.start_ms/1000)+" – "+stamp(line.end_ms/1000)+(line.check?" · Confira a transcrição":""));
+      const begin=button("Começar aqui",()=>{from.value=line.start_ms/1000;sync()});
+      const finish=button("Terminar aqui",()=>{to.value=line.end_ms/1000;sync()});
+      begin.setAttribute("aria-label","Começar na fala "+(i+1));
+      finish.setAttribute("aria-label","Terminar na fala "+(i+1));
+      row.append(mark,node("p",line.text),begin,finish);entries.append(row);
+      return {line,row,begin,finish};
+    });
+    const hook=hookPicker(lines,from,to,original,sync,index);
+    function sync(){
+      hook.update();
+      const a=Math.round(from.valueAsNumber*1000),b=Math.round(to.valueAsNumber*1000);
+      const chosen=[];
+      for(const {line,row,begin,finish} of rows){
+        const inside=line.start_ms<b&&line.end_ms>a;
+        if(inside)chosen.push(line);
+        row.dataset.included=String(inside);
+        begin.disabled=!(b-line.start_ms>=15000&&b-line.start_ms<=90000);
+        finish.disabled=!(line.end_ms-a>=15000&&line.end_ms-a<=90000);
+        begin.setAttribute("aria-pressed",String(a===line.start_ms));
+        finish.setAttribute("aria-pressed",String(b===line.end_ms));
+      }
+      edges.textContent="";
+      if(!chosen.length||!(b-a>=15000&&b-a<=90000)){
+        summary.textContent="Confira o intervalo e mantenha de 15 a 90 segundos com fala.";return;
+      }
+      const first=chosen[0],last=chosen[chosen.length-1],notes=[];
+      edges.textContent=(first.start_ms===a?"":"Primeira fala · "+first.text+"\n")+(chosen.length>1?"Final · "+last.text:"");
+      if(first.start_ms<a||last.end_ms>b)notes.push("O limite passa pelo meio de uma fala.");
+      if(/^(sim|não|porque|por isso|então|mas|ele|ela|isso)\b/iu.test(first.text.trim()))notes.push("Confira se o início precisa de contexto.");
+      if(/\?\s*$/.test(last.text))notes.push("O corte termina com uma pergunta. Confira a resposta.");
+      else if(!/[.!?]["”)]?\s*$/.test(last.text))notes.push("Confira se a última ideia está completa.");
+      if(chosen.some(line=>line.check))notes.push("Há falas para conferir na transcrição.");
+      summary.textContent=((b-a)/1000).toLocaleString("pt-BR",{maximumFractionDigits:3})+" s · "+chosen.length+
+        (chosen.length===1?" fala":" falas")+(notes.length?" — "+notes.join(" "):"");
+    }
+    from.oninput=to.oninput=sync;
+    const restore=reset.onclick;
+    reset.onclick=()=>{restore();sync()};
+    sync();
+    return [hook.panel,hook.current,edges,summary,panel];
+  }
   async function openPlan(job,request,refresh){
     const turn=++revision,section=el("review-panel"),body=el("review-body");
     section.hidden=false;section.scrollIntoView({block:"start"});body.textContent="Carregando o plano…";
@@ -126,7 +277,9 @@ const ClipStudio = (() => {
         const label=node("label","");label.className="studio-check";const input=node("input","");
         input.type="checkbox";input.checked=true;
         label.append(input,stamp(clip.start)+"–"+stamp(clip.end)+" · "+clip.reason);
-        body.append(label,node("p",clip.text));
+        body.append(label);
+        const lines=Array.isArray(clip.lines)?clip.lines:[];
+        if(!lines.length)body.append(node("p",clip.text),node("small","Sem falas com horário nesta sugestão. Ajuste o início em segundos."));
         const direction=clip.gpt_editorial_note;
         if(direction?.direction_version===2&&typeof direction.promise==="string"&&direction.promise.trim()){
           body.append(node("p","O que este corte responde: "+direction.promise));
@@ -141,6 +294,7 @@ const ClipStudio = (() => {
         const [endLabel,to]=bounds(max/1000,(min+15000)/1000,max/1000,"Fim (segundos)");
         const reset=button("Voltar ao trecho sugerido",()=>{from.value=min/1000;to.value=max/1000;});
         const fields=node("div","");fields.className="studio-fields";fields.append(startLabel,endLabel);
+        if(lines.length)body.append(...speechReview(lines,from,to,reset,min,index));
         options.append(fields,reset);body.append(options);
         choices.push({input,index,from,to,min,max,options});
       }

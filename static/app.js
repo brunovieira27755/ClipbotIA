@@ -1198,6 +1198,7 @@ const Rabbit = (() => {
       }
       el("layout-hint").textContent=broll?"A mídia aparece em tela cheia por até quatro segundos durante o corte, mantendo o áudio original.":split
         ?"O vídeo principal ocupa os 45% superiores. A mídia escolhida preenche a parte de baixo."
+        :layout.value==="duo"?"Use uma gravação horizontal fixa com uma pessoa de cada lado. A metade esquerda fica em cima e a direita embaixo. Se a fonte for vertical ou quadrada, a imagem ficará inteira."
         :layout.value==="gameplay"?"A webcam ocupa a parte superior e o jogo fica embaixo. Se a detecção automática for incerta, o editor preserva a tela inteira.": "O corte preenche a tela vertical em 9:16 e acompanha o rosto. Sem um rosto detectado, o enquadramento volta ao centro.";
     }
     if(layout){layout.onchange=syncLayout;syncLayout();}

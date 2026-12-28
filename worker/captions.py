@@ -94,6 +94,16 @@ def _valid_timed(seg, bounds):
     return words
 
 
+def corrected_speech(segments, terms):
+    """Apply explicit one-token substitutions once, preserving every measured time."""
+    if not terms:
+        return segments
+    corrections = {key.casefold(): value for key, value in terms.items()}
+    def replace(row):
+        return {**row, "text":re.sub(r"\w+", lambda m: corrections.get(m[0].casefold(), m[0]), row["text"])}
+    return [{**replace(seg), "words":[replace(w) for w in seg.get("words") or []]} for seg in segments]
+
+
 def portrait_cues(segments, start, end, *, editorial=False, reveal_times=()):
     """Keep measured words, no subtitles from outside a reviewed cut.
 
