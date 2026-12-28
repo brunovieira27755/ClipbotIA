@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from .landing_analytics import PROJECT_ID, landing_analytics_allowed
+from .infinitepay_oneoff import LEGACY_OFFERS, PJ_TERMS, STARTER_CODE, offer_values
 
 PUBLIC = "https://app.rabbitdesign.com.br"
 ORIGINS = {PUBLIC, "https://rabbitdesign.com.br"}
@@ -22,19 +23,29 @@ INDEX_LINKS = (
 )
 CACHE = {"Cache-Control": "public, max-age=300"}
 
+def package_reference(code: str) -> dict:
+    # Share the quote calculation with checkout, without running readiness checks,
+    # reading credentials or opening an order on a public crawler request.
+    cents, minutes, name = offer_values(code, PJ_TERMS)
+    return {
+        "name": name + " avulso",
+        "price_brl": cents / 100,
+        "source_minutes": minutes,
+    }
+
+
 PRODUCT = {
     "name": "Rabbit Design",
     "description": "Editor no navegador para transformar podcasts, entrevistas e lives em cortes verticais com legendas em português.",
     "workflow": "Envie um MP4, revise até 10 sugestões por gravação, ajuste os trechos e baixe os cortes para publicar manualmente.",
     "upload": {"format": "MP4", "max_mb_per_file": 200},
-    "packages": [
-        {"name": "Essencial avulso", "price_brl": 100, "source_minutes": 410},
-        {"name": "Creator avulso", "price_brl": 150, "source_minutes": 815},
-    ],
-    "billing": "Compra única, sem mensalidade. Os minutos de vídeo de origem não vencem. Confirme a oferta no site.",
+    "packages": [package_reference(code) for code in (STARTER_CODE, *LEGACY_OFFERS)],
+    "billing": "Compra única, sem mensalidade. Os minutos de vídeo de origem comprados não vencem.",
+    "pricing_note": "Valores de referência. Confira os pacotes efetivamente disponíveis e os preços atuais no site antes de anunciar ou comprar.",
     "links": {
         "home": PUBLIC + "/", "offers": PUBLIC + "/#planos",
         "about": PUBLIC + "/sobre", "contact": PUBLIC + "/contato",
+        "first_cut_guide": PUBLIC + "/primeiro-corte",
         "terms": PUBLIC + "/termos",
     },
     "support_email": SUPPORT,
@@ -69,14 +80,35 @@ def wants_markdown(accept: str) -> bool:
     return supports["text/markdown"][0] > 0 and supports["text/markdown"] > supports["text/html"]
 
 
+def public_product() -> dict:
+    # Read the same lightweight feature-gate as the homepage (no database request).
+    from .main import welcome_offer_enabled
+    enabled = welcome_offer_enabled()
+    return {
+        **PRODUCT,
+        "welcome_offer": {
+            "enabled": enabled,
+            "source_minutes": 10 if enabled else 0,
+            "first_login_only": True,
+            "card_required": False,
+        },
+    }
+
+
 def markdown_home() -> str:
-    items = PRODUCT["packages"]
+    product = public_product()
+    items = product["packages"]
+    welcome = (
+        "Teste de 10 minutos de vídeo no primeiro login, sem cartão e uma vez por conta.\n\n"
+        if product["welcome_offer"]["enabled"] else ""
+    )
     return (
         f"# Rabbit Design\n\n{PRODUCT['description']}\n\n{PRODUCT['workflow']}\n\n"
-        "## Pacotes avulsos\n\n"
-        + "".join(f"- {p['name']}: R$ {p['price_brl']} por {p['source_minutes']} minutos de vídeo de origem.\n" for p in items)
-        + f"\n{PRODUCT['billing']}\n\nLimite: MP4 de até {PRODUCT['upload']['max_mb_per_file']} MB por arquivo.\n\n"
+        + welcome + "## Pacotes avulsos\n\n"
+        + "".join(f"- {p['name']}: R$ {p['price_brl']:g} por {p['source_minutes']} minutos de vídeo de origem.\n" for p in items)
+        + f"\n{PRODUCT['billing']} {PRODUCT['pricing_note']}\n\nLimite: MP4 de até {PRODUCT['upload']['max_mb_per_file']} MB por arquivo.\n\n"
         f"## Links oficiais\n\n- [Site]({PUBLIC}/)\n- [Preços]({PUBLIC}/#planos)\n"
+        f"- [Guia do primeiro corte]({PUBLIC}/primeiro-corte)\n"
         f"- [Sobre]({PUBLIC}/sobre)\n- [Contato]({PUBLIC}/contato)\n- [Condições dos pacotes]({PUBLIC}/termos)\n"
         f"- [Atendimento e reembolso]({PUBLIC}/ajuda)\n- [Diretório Find my SaaS]({DIRECTORY})\n"
     )
@@ -138,7 +170,7 @@ def llms():
 
 @router.api_route("/agent-info.json", methods=["GET", "HEAD"])
 def info():
-    return JSONResponse(PRODUCT, headers=CACHE)
+    return JSONResponse(public_product(), headers=CACHE)
 
 
 def information_page(filename: str):
@@ -220,7 +252,7 @@ async def mcp(request: Request):
     elif method == "tools/call":
         if params.get("name") != TOOL["name"] or params.get("arguments", {}) != {}:
             return rpc_error(-32602, "Unknown tool or invalid arguments", rpc_id=rpc_id)
-        result = {"content": [{"type": "text", "text": json.dumps(PRODUCT, ensure_ascii=False)}]}
+        result = {"content": [{"type": "text", "text": json.dumps(public_product(), ensure_ascii=False)}]}
     else:
         return rpc_error(-32601, "Method not found", rpc_id=rpc_id)
     return JSONResponse({"jsonrpc": "2.0", "id": rpc_id, "result": result},

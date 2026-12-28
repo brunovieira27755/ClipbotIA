@@ -1,4 +1,5 @@
 import json
+from unittest.mock import patch
 import re
 import unittest
 from xml.etree import ElementTree as ET
@@ -48,6 +49,8 @@ class PublicDiscoveryTests(unittest.TestCase):
         r = self.client.get("/", headers={"Accept": "text/markdown"})
         self.assertEqual(r.text, text)
         self.assertNotIn("<html", text)
+        self.assertIn("R$ 30 por 60 minutos", text)
+        self.assertIn("Valores de referência", text)
         self.assertIn("R$ 100 por 410 minutos", text)
         self.assertIn("R$ 150 por 815 minutos", text)
         self.assertIn("200 MB", text)
@@ -55,6 +58,30 @@ class PublicDiscoveryTests(unittest.TestCase):
         self.assertEqual(head.status_code, 200)
         self.assertTrue(head.headers["content-type"].startswith("text/markdown"))
         self.assertEqual(head.content, b"")
+
+    def test_metadata_matches_defined_quotes_and_trial_gate_without_purchase(self):
+        expected = {
+            "Starter avulso": (30, 60),
+            "Essencial avulso": (100, 410),
+            "Creator avulso": (150, 815),
+        }
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled), patch("app.main.welcome_offer_enabled", return_value=enabled):
+                info = self.client.get("/agent-info.json").json()
+                self.assertEqual({p["name"]: (p["price_brl"], p["source_minutes"])
+                                  for p in info["packages"]}, expected)
+                self.assertIn("Confira", info["pricing_note"])
+                self.assertEqual(info["links"]["first_cut_guide"], PUBLIC + "/primeiro-corte")
+                self.assertEqual(info["welcome_offer"]["enabled"], enabled)
+                self.assertEqual(info["welcome_offer"]["source_minutes"], 10 if enabled else 0)
+                self.assertTrue(info["welcome_offer"]["first_login_only"])
+                self.assertFalse(info["welcome_offer"]["card_required"])
+                self.assertEqual(json.loads(self.rpc("tools/call", {"name": TOOL["name"]})
+                                        .json()["result"]["content"][0]["text"]), info)
+                markdown = self.client.get("/home.md").text
+                self.assertEqual("Teste de 10 minutos" in markdown, enabled)
+                self.assertIn("Guia do primeiro corte", markdown)
+                self.assertEqual(self.client.get("/", headers={"Accept": "text/markdown"}).text, markdown)
 
     def test_crawl_discovery_excludes_private_pages(self):
         robots = self.client.get("/robots.txt")
