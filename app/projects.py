@@ -121,7 +121,7 @@ class UploadedSource(BaseModel):
 @router.get("/api/projects")
 def list_projects(authorization:str|None=Header(default=None)):
     user,account=editor_customer(authorization)
-    rows=service("/rest/v1/projects",{"select":"id,title,status,created_at,updated_at,lower_media_ext,studio_settings","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
+    rows=service("/rest/v1/projects",{"select":"id,title,status,created_at,updated_at,lower_media_ext,studio_settings,source_size_bytes","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
     return {"projects":rows,"worker_online":worker_available(),"upload_limits":source_upload_limits()}
 
 @router.post("/api/projects",status_code=201)

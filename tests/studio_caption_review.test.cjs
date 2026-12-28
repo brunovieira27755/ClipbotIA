@@ -65,3 +65,32 @@ test('truncated, invalid or absent sidecars do not offer a misleading edit',asyn
     assert.equal(Boolean(root.find(e=>e.textContent==="Baixar legendas SRT")),Boolean(value));
   }
 });
+
+test("bulk edits match whole terms, can be undone, preserve literal tokens and escape WebVTT",async()=>{
+  const {root,downloads,calls}=await openReview(original.replace("Uma fala.","AÇÃO ação! Reação.").replace("Outra fala.","Ação & <show>."));
+  const panel=root.find(e=>e.className==="caption-batch");
+  const find=panel.children[2].children[0],replacement=panel.children[3].children[0];
+  const action=text=>root.find(e=>e.textContent===text);
+  const edit=root.find(e=>e.tag==="textarea");
+  find.value="ação";replacement.value="$& <X>";replacement.oninput();
+  assert.match(panel.children[4].textContent,/3 ocorrências · 2 trechos/);
+  action("Substituir em todas").click();
+  assert.equal(edit.value,"$& <X> $& <X>! Reação.");
+  action("Baixar VTT").click();
+  assert.equal(downloads[0].name,"corte-fixture-legendas-corrigidas.vtt");
+  assert.equal(await downloads[0].blob.text(),"WEBVTT\n\n00:00:00.120 --> 00:00:01.850\n$&amp; &lt;X&gt; $&amp; &lt;X&gt;! Reação.\n\n00:00:02.000 --> 00:00:05.002\n$&amp; &lt;X&gt; &amp; &lt;show&gt;.\n");
+  action("Desfazer troca").click();
+  assert.equal(edit.value,"AÇÃO ação! Reação.");
+  action("Próximo").click();
+  assert.equal(edit.value,"Ação & <show>.");
+  assert.equal(calls.length,2);
+});
+test("jump to overlapping or fast captions; empty edits block both exports",async()=>{
+  const {root,downloads}=await openReview(original.replace("02,000","01,755").replace("Outra fala.","palavra ".repeat(15)));
+  const byText=text=>root.find(e=>e.textContent===text),edit=root.find(e=>e.tag==="textarea");
+  byText("Próximo alerta").click();
+  const status=root.find(e=>e.className==="subtitle-check").children[0].textContent;
+  assert.match(status,/Leitura rápida/);assert.match(status,/Sobreposição/);
+  edit.value="";edit.oninput();byText("Baixar VTT").click();
+  assert.equal(downloads.length,0);
+});

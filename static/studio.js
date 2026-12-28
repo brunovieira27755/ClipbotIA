@@ -157,6 +157,7 @@ const ClipStudio = (() => {
     el("project-form").addEventListener("reset",()=>setTimeout(()=>{preview();syncWhole();syncSoundtrack()},0));
     window.addEventListener("pagehide",release);
   }
+  const reviewTools=typeof RabbitReviewTools==="undefined"?null:RabbitReviewTools;
   let revision=0;
   function hookPicker(lines,from,to,original,sync,index){
     const panel=node("details","");panel.className="studio-options hook-picker";
@@ -171,6 +172,33 @@ const ClipStudio = (() => {
     const fold=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu," ").trim();
     const time=ms=>stamp(ms/1000)+","+String(ms%1000).padStart(3,"0");
+    const suggestions=node("div","");suggestions.className="hook-suggestions";
+    let previousEnd=null,buttons=[];
+    const descriptions={
+      "Pergunta":"A fala seguinte continua a conversa.",
+      "Dado concreto":"Apresenta uma quantidade ou um valor.",
+      "Virada":"Indica uma mudança na história.",
+      "Relato":"Traz uma experiência pessoal.",
+      "Conselho":"Destaca um aprendizado ou um erro."
+    };
+    function highlight(start,end,query){
+      if(!reviewTools)return;
+      if(end!==previousEnd){
+        previousEnd=end;
+        const picks=reviewTools.suggest(lines,end);
+        suggestions.replaceChildren(node("strong","Aberturas sugeridas"));
+        buttons=picks.map(({line,label})=>{
+          const b=button("",()=>{from.value=line.start_ms/1000;sync()});
+          b.className="suggested-hook";
+          b.append(node("strong",label+" · "+time(line.start_ms)),node("span",line.text),node("small",descriptions[label]));
+          suggestions.append(b);
+          return {b,line};
+        });
+        if(picks.length)suggestions.append(node("small","Sugestões pela transcrição. Você também pode buscar outra fala."));
+      }
+      suggestions.hidden=Boolean(query)||!buttons.length;
+      for(const {b,line} of buttons)b.setAttribute("aria-pressed",String(line.start_ms===start));
+    }
     const items=lines.map(line=>{
       const pick=button(time(line.start_ms)+" · "+line.text,()=>{
         from.value=line.start_ms/1000;sync();
@@ -181,6 +209,7 @@ const ClipStudio = (() => {
     function update(){
       const start=Math.round(from.valueAsNumber*1000),end=Math.round(to.valueAsNumber*1000);
       const query=fold(search.value);
+      highlight(start,end,query);
       let visible=0, available=0, selected=null;
       for(const {line,pick,key} of items){
         const active=start===line.start_ms;
@@ -199,10 +228,10 @@ const ClipStudio = (() => {
     }
     search.oninput=update;
     panel.append(title,node("p","Toque na frase que deve abrir o vídeo. O que vem antes sai do corte. O final permanece igual."),
-      label,notice,list,auto);
+      suggestions,label,notice,list,auto);
     return {panel,current,update};
   }
-  function speechReview(lines,from,to,reset,original,index){
+  function speechReview(lines,from,to,reset,original,index,preview){
     const edges=node("p","");edges.className="speech-edges";
     const panel=node("details","");panel.className="studio-options speech-review";
     const title=node("summary","Ajustar pela transcrição");
@@ -221,6 +250,7 @@ const ClipStudio = (() => {
     });
     const hook=hookPicker(lines,from,to,original,sync,index);
     function sync(){
+      preview?.reset();
       hook.update();
       const a=Math.round(from.valueAsNumber*1000),b=Math.round(to.valueAsNumber*1000);
       const chosen=[];
@@ -251,9 +281,10 @@ const ClipStudio = (() => {
     const restore=reset.onclick;
     reset.onclick=()=>{restore();sync()};
     sync();
-    return [hook.panel,hook.current,edges,summary,panel];
+    return [hook.panel,hook.current,...(preview?[preview.panel]:[]),edges,summary,panel];
   }
-  async function openPlan(job,request,refresh){
+  async function openPlan(job,request,refresh,project){
+    reviewTools?.stop();
     const turn=++revision,section=el("review-panel"),body=el("review-body");
     section.hidden=false;section.scrollIntoView({block:"start"});body.textContent="Carregando o plano…";
     try{
@@ -284,7 +315,7 @@ const ClipStudio = (() => {
         if(direction?.direction_version===2&&typeof direction.promise==="string"&&direction.promise.trim()){
           body.append(node("p","O que este corte responde: "+direction.promise));
         }
-        const min=Math.ceil(clip.start*1000-1e-6),max=Math.floor(clip.end*1000+1e-6);
+        const min=Math.max(0,Math.ceil(clip.start*1000-1e-6)),max=Math.floor(clip.end*1000+1e-6);
         if(!Number.isSafeInteger(min)||!Number.isSafeInteger(max)||max-min<15000){
           choices.push({input,index});continue;
         }
@@ -294,14 +325,23 @@ const ClipStudio = (() => {
         const [endLabel,to]=bounds(max/1000,(min+15000)/1000,max/1000,"Fim (segundos)");
         const reset=button("Voltar ao trecho sugerido",()=>{from.value=min/1000;to.value=max/1000;});
         const fields=node("div","");fields.className="studio-fields";fields.append(startLabel,endLabel);
-        if(lines.length)body.append(...speechReview(lines,from,to,reset,min,index));
+        const preview=project?.id&&project.id===job.project_id?reviewTools?.preview(project,from,to,index):null;
+        if(lines.length)body.append(...speechReview(lines,from,to,reset,min,index,preview));
+        else if(preview){
+          body.append(preview.panel);
+          from.oninput=to.oninput=preview.reset;
+          const restore=reset.onclick;
+          reset.onclick=()=>{restore();preview.reset()};
+        }
         options.append(fields,reset);body.append(options);
         choices.push({input,index,from,to,min,max,options});
       }
       const status=node("p","");status.setAttribute("role","status");
       const apply=async (selected,trims)=>{ok.disabled=true;cancel.disabled=true;
+        reviewTools?.stop();
         try{await request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(trims?.length?{choices:selected,trims}:{choices:selected})});}
         catch(e){if(turn===revision){status.textContent=e.message;ok.disabled=false;cancel.disabled=false}return}
+        if(project?.id)reviewTools?.clear(project.id);
         if(turn===revision)body.replaceChildren(node("p",selected?"Trechos aprovados para renderização.":"Plano cancelado. Reserva liberada."));
         try{await refresh()}catch(_){/* Approval is already persisted; a refresh failure must not unlock it. */}
       };
@@ -341,13 +381,13 @@ const ClipStudio = (() => {
       const match=timing.exec(time||"");
       const text=lines.join("\n").trim();
       if(index.trim()!==String(cues.length+1)||!match||!text||!(millis(match[2])>millis(match[1])))return null;
-      cues.push({timing:time,original:text,text});
+      cues.push({timing:time,start:millis(match[1]),end:millis(match[2]),original:text,text});
     }
     return cues;
   }
   function captionEditor(cues,clipName){
     const panel=node("details","");panel.className="studio-options caption-sidecar";
-    const explanation=node("p","Corrija o texto e baixe um novo SRT com os mesmos tempos. As alterações ficam neste navegador enquanto o corte estiver aberto; não mudam o MP4, as legendas gravadas nele nem o conteúdo publicado.");
+    const explanation=node("p","Revise o texto e baixe SRT ou VTT com os tempos originais. As alterações ficam nesta aba enquanto o corte estiver aberto e não mudam o MP4, as legendas gravadas nele ou as publicações.");
     const form=node("form",""),choice=node("select","");
     const choiceLabel=node("label","Trecho da legenda");choiceLabel.append(choice);
     for(let i=0;i<cues.length;i++)choice.add(new Option((i+1)+" · "+cues[i].timing,i));
@@ -358,32 +398,116 @@ const ClipStudio = (() => {
     const prev=button("Anterior",()=>show(active-1)),next=button("Próximo",()=>show(active+1));
     const restore=button("Restaurar trecho",()=>{edit.value=cues[active].original;record();edit.focus()});
     const save=node("button","Baixar SRT corrigido");save.type="submit";save.className="btn primary sm";
-    let active=0;
+    let active=0,history=null;
+    const quality=node("div","");quality.className="subtitle-check";
+    const pace=node("p","");
+    const warning=c=>Array.from(c.text.normalize("NFC").replace(/\s+/gu," ")).length*1000/(c.end-c.start);
+    const needsReview=(c,i)=>!c.text||warning(c)>17||c.text.split("\n").length>2||(i>0&&c.start<cues[i-1].end);
+    const jump=button("Próximo alerta",()=>{
+      for(let n=1;n<=cues.length;n++){
+        const i=(active+n)%cues.length;
+        if(needsReview(cues[i],i)){show(i);edit.focus();return}
+      }
+    });
+    const check=()=>{
+      const c=cues[active],issues=cues.filter(needsReview).length,notes=[];
+      if(!c.text)notes.push("Sem texto");
+      if(warning(c)>17)notes.push("Leitura rápida");
+      if(c.text.split("\n").length>2)notes.push("Mais de duas linhas");
+      if(active&&c.start<cues[active-1].end)notes.push("Sobreposição de horários");
+      pace.textContent=warning(c).toLocaleString("pt-BR",{maximumFractionDigits:1})+" caracteres/s"+
+        (notes.length?" · "+notes.join(" · "):"")+" · "+issues+(issues===1?" trecho para revisar":" trechos para revisar");
+      jump.disabled=!issues;
+    };
+    quality.append(pace,jump,node("small","O aviso acima de 17 caracteres por segundo é uma referência para revisão. Os tempos ficam intactos."));
+    const batch=node("details","");batch.className="caption-batch";
+    const find=node("input",""),replace=node("input","");
+    find.type=replace.type="text";find.maxLength=replace.maxLength=100;
+    const findLabel=node("label","Buscar palavra ou expressão"),replaceLabel=node("label","Substituir por");
+    findLabel.append(find);replaceLabel.append(replace);
+    const outcome=node("p","");outcome.setAttribute("role","status");
+    const undo=button("Desfazer troca",()=>{
+      if(!history)return;
+      cues.forEach((c,i)=>{c.text=history[i]});
+      edit.value=cues[active].text;history=null;undo.disabled=true;check();feedback.textContent="";
+      describe();outcome.textContent="Troca desfeita. "+outcome.textContent;
+    });
+    undo.disabled=true;
+    const apply=button("Substituir em todas",()=>{
+      record();
+      const result=describe();
+      if(!result)return;
+      history=cues.map(c=>c.text);
+      cues.forEach((c,i)=>{c.text=result[i]});
+      edit.value=cues[active].text;undo.disabled=false;check();
+      describe();outcome.textContent="Troca aplicada. Confira os trechos antes de baixar.";
+    });
+    function describe(){
+      const a=find.value.trim().normalize("NFC"),b=replace.value.trim().normalize("NFC");
+      apply.disabled=true;outcome.textContent="";
+      if(!a)return;
+      const escaped=a.replace(/[.*+?^$()|[\]\\]/g,"\\$&");
+      const regex=new RegExp("(^|[^\\p{L}\\p{M}\\p{N}_])("+escaped+")(?=$|[^\\p{L}\\p{M}\\p{N}_])","giu");
+      let matches=0,changed=0;
+      const nextTexts=cues.map(c=>{
+        const value=c.text.normalize("NFC");
+        const adjusted=value.replace(regex,(_,prefix,word)=>{
+          matches++;
+          return prefix+(b||word);
+        });
+        if(adjusted!==value)changed++;
+        return adjusted===value?c.text:adjusted;
+      });
+      outcome.textContent=matches+(matches===1?" ocorrência":" ocorrências")+(changed?" · "+changed+(changed===1?" trecho afetado":" trechos afetados"):"");
+      if(nextTexts.some((s,i)=>s.length>2000&&s!==cues[i].text)){
+        outcome.textContent="A troca deixaria uma legenda grande demais. Reduza a expressão.";return;
+      }
+      if(!changed||!b)return;
+      apply.disabled=false;return nextTexts;
+    }
+    find.oninput=replace.oninput=describe;
+    const batchActions=node("div","");batchActions.className="studio-actions";
+    batchActions.append(apply,undo);
+    batch.append(node("summary","Buscar e substituir nas legendas"),node("small","Palavras inteiras, sem distinguir maiúsculas. Confira os acentos. A troca pode ser desfeita até a próxima edição."),
+      findLabel,replaceLabel,outcome,batchActions);
     function record(){
-      cues[active].text=edit.value.replace(/\r/g,"").split("\n").map(line=>line.trim()).filter(Boolean).join("\n");
+      const text=edit.value.replace(/\r/g,"").split("\n").map(line=>line.trim()).filter(Boolean).join("\n");
+      if(cues[active].text!==text){
+        cues[active].text=text;history=null;undo.disabled=true;describe();
+      }
+      check();
       feedback.textContent="";
     }
     function controls(){prev.disabled=active===0;next.disabled=active===cues.length-1}
     function show(index){
       if(index<0||index>=cues.length)return;
-      record();active=index;choice.value=String(index);edit.value=cues[index].text;controls();
+      record();active=index;choice.value=String(index);edit.value=cues[index].text;controls();check();
     }
     choice.onchange=()=>show(Number(choice.value));
-    edit.oninput=record;controls();
-    form.onsubmit=ev=>{
-      ev.preventDefault();record();
+    edit.oninput=record;controls();check();describe();
+    function exportCaption(vtt){
+      record();
       const empty=cues.findIndex(c=>!c.text);
       if(empty!==-1){show(empty);feedback.textContent="Preencha o texto deste trecho antes de baixar.";edit.focus();return;}
+      if(vtt){
+        const escape=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+        const blocks=cues.slice().sort((a,b)=>a.start-b.start).map(c=>c.timing.replace(/,/g,".")+"\n"+escape(c.text));
+        downloadText("WEBVTT\n\n"+blocks.join("\n\n")+"\n",clipName+"-legendas-corrigidas.vtt","text/vtt;charset=utf-8");
+        feedback.textContent="VTT preparado para download. O MP4 permanece igual.";return;
+      }
       const srt=cues.map((c,i)=>(i+1)+"\n"+c.timing+"\n"+c.text).join("\n\n")+"\n";
       downloadText(srt,clipName+"-legendas-corrigidas.srt","application/x-subrip");
       feedback.textContent="SRT corrigido preparado para download. O MP4 permanece igual.";
     };
-    actions.append(prev,next,restore,save);
-    form.append(choiceLabel,editLabel,actions,feedback);
-    panel.append(node("summary","Corrigir texto das legendas (SRT)"),explanation,form);
+    form.onsubmit=ev=>{ev.preventDefault();exportCaption(false)};
+    actions.append(prev,next,restore,save,button("Baixar VTT",()=>exportCaption(true)));
+    form.append(choiceLabel,editLabel,actions,feedback,quality,batch);
+    for(const field of [find,replace])field.onkeydown=ev=>{if(ev.key==="Enter")ev.preventDefault()};
+    panel.append(node("summary","Corrigir texto das legendas (SRT e VTT)"),explanation,form);
     return panel;
   }
   async function openOutput(item,request,onDownload){
+    reviewTools?.stop();
     const turn=++revision, section=el("review-panel"),body=el("review-body");
     section.hidden=false;section.scrollIntoView({block:"start"});body.textContent="Abrindo o corte…";
     try{

@@ -47,3 +47,25 @@
 #review-body .hook-choice:focus-visible{outline:2px solid #ac94ff;outline-offset:-3px}
 #review-body .hook-current{font-weight:600;overflow-wrap:anywhere}
 #review-body .hook-picker [role=status]:empty,#review-body .speech-edges:empty{display:none}
+
+#review-body .hook-suggestions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;margin:14px 0 20px}
+#review-body .hook-suggestions>strong,#review-body .hook-suggestions>small{grid-column:1/-1}
+#review-body .suggested-hook{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:7px;min-width:0;white-space:normal;font:inherit;line-height:1.4;border:1px solid #9887bc85;background:#8873d811;color:inherit;border-radius:12px;padding:13px;cursor:pointer;overflow-wrap:anywhere}
+#review-body .suggested-hook strong{font-size:.85em;letter-spacing:.01em}
+#review-body .suggested-hook small{margin-top:auto;opacity:.85}
+#review-body .suggested-hook[aria-pressed=true]{background:#5037a1;color:white;border-color:#c4b5fd;box-shadow:inset 0 0 0 1px #c4b5fd}
+#review-body .suggested-hook[aria-pressed=true] strong:before{content:"✓ "}
+#review-body .suggested-hook:hover,#review-body .suggested-hook:focus-visible{outline:2px solid #a78bfa;outline-offset:2px}
+#review-body .original-preview{min-width:0;border-inline-start:3px solid #9273e5;padding:2px 0 2px 12px}
+#review-body .original-stage video{display:block;width:min(100%,560px);max-height:38vh;border-radius:12px;background:#14141b;object-fit:contain;margin-top:8px}
+#review-body .original-notice:empty,#review-body .caption-batch [role=status]:empty{display:none}
+#review-body .original-preview .studio-actions,#review-body .caption-sidecar .studio-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#review-body :is(.original-preview,.caption-sidecar) button{min-height:44px;white-space:normal}
+#review-body .caption-batch{border-top:1px solid #9581e557;padding:12px 0;margin-top:8px}
+#review-body .caption-batch label{display:grid;gap:5px;margin-top:10px}
+#review-body .caption-batch input{width:100%;min-width:0;font-size:16px}
+#review-body .subtitle-check{padding:12px 14px;border-radius:12px;background:#8873d811;display:grid;gap:8px}
+#review-body .subtitle-check p{margin:0}
+#review-body .subtitle-check button{justify-self:start}
+#review-body .caption-sidecar button:disabled{opacity:.55}
+#review-body>*, #review-body .caption-sidecar form{min-width:0}

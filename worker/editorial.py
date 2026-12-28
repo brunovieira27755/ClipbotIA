@@ -58,6 +58,48 @@ _DEPENDENT_REPLY = re.compile(
 
 
 
+def _opening_adjustment(segment):
+    """Small tie-breaker based on the words actually completed in the first 5s."""
+    onset = segment["start"]
+    previous = onset
+    prefix = []
+    words = segment.get("words")
+    if not isinstance(words, list):
+        return 0
+    for row in words[:32]:
+        if not isinstance(row, dict):
+            return 0
+        a, b, text = row.get("start"), row.get("end"), row.get("text")
+        if not (type(a) in (float, int) and type(b) in (float, int)
+                and previous <= a < b <= segment["end"] and isinstance(text, str) and text.strip()):
+            return 0
+        if b > onset + 5:
+            break
+        confidence = row.get("confidence")
+        if type(confidence) in (float, int) and confidence < .4:
+            return 0
+        previous = b
+        prefix.append(text.strip())
+    if len(prefix) < 3:
+        return 0
+    phrase = norm(" ".join(prefix))
+    if not "".join(norm(segment["text"]).split()).startswith("".join(phrase.split())):
+        return 0
+    # Treat ceremony and repeated verbal fillers as weaker starts. Do not
+    # penalize a single hesitation or a negative answer out of context.
+    if re.search(r"^(?:antes de mais nada|deixa (?:o |seu )?like|se inscrev[ae] no canal|"
+                 r"(tipo|assim|entao|bom|ne)[ ,.!]+\1\b|(?:ah|eh)[ ,.!]+(?:ah|eh|tipo|entao)\b)", phrase):
+        return -5
+    if _GREETING_START.search(phrase) or _DEPENDENT_REPLY.search(phrase):
+        return 0
+    if re.search(r"^(?:eu |a gente )?(?:perdi|ganhei|perdemos|ganhamos|investi|paguei|custou|gastei|"
+                 r"vendi|consegui|economizei)\b.{0,36}\b(?:\d+|mil|milhao|milhoes|tudo)\b", phrase):
+        return 4
+    if re.search(r"^(?:o maior erro|meu maior erro|ninguem esperava|a primeira vez que)\b", phrase):
+        return 3
+    return 0
+
+
 @lru_cache(maxsize=1)
 def _whisper_model(model_name: str):
     """Reuse the loaded weights in this single-job worker; never cache client data."""
@@ -214,7 +256,7 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
             # A timely answer is not a self-contained hook if it needs the
             # previous interview question. Retain it in the preferred window.
             penalty += 10
-        opener_adjustment.append(penalty)
+        opener_adjustment.append(penalty - _opening_adjustment(valid[i]))
     sentence_ends = [bool(_SENTENCE_END.search(text.strip())) and not cue["dangling"]
                      for text, cue in zip(texts, cues)]
     # Normalize before matching so "PIX?", "crédito" and "credito" rank consistently.
