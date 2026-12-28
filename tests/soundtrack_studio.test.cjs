@@ -46,3 +46,22 @@ test('Studio restores validated settings without treating empty fields as zero',
   el('soundtrack-volume').value='';
   assert.throws(()=>studio.readSettings(), /segundos e o volume/);
 });
+
+test("Portuguese brief changes explicit settings and restores a project's glossary",()=>{
+  const {el,studio}=studioControls();
+  el("caption").selectedOptions=[{textContent:"Clássicas"}];
+  el("instruction").value="Gere cinco cortes de 90 segundos com legendas discretas sobre a final";
+  el("apply-brief").listeners.click();
+  el("caption-terms").value="Neimar = Neymar";
+  const settings=studio.readSettings();
+  assert.deepEqual([settings.requested_clips,settings.clip_duration_target,settings.caption],[5,90,"classic"]);
+  assert.equal(settings.caption_terms.Neimar,"Neymar");
+  studio.useSettings({});
+  assert.equal(studio.readSettings().caption_terms,undefined);
+  studio.useSettings(settings);
+  assert.equal(el("caption-terms").value,"Neimar = Neymar");
+  el("keep-whole").checked=true;
+  el("instruction").value="3 cortes de 70 segundos";
+  el("apply-brief").listeners.click();
+  assert.equal(el("duration").value,"90");
+});

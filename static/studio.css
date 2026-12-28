@@ -26,3 +26,24 @@
 .caption-sidecar select,.caption-sidecar textarea{display:block;width:100%;min-width:0;max-width:100%}
 .caption-sidecar textarea{resize:vertical}
 .caption-sidecar [role=status]:empty{display:none}
+
+#review-body .speech-edges{white-space:pre-line;line-height:1.55}
+#review-body .speech-lines{max-height:min(53vh,32rem);overflow:auto;overscroll-behavior:contain;min-width:0}
+#review-body .speech-line{padding:12px;border-inline-start:3px solid transparent;margin-block:6px;background:rgba(128,128,152,.08)}
+#review-body .speech-line[data-included=true]{border-color:#a78bfa;background:rgba(139,92,246,.13)}
+#review-body .speech-line p{margin:6px 0;line-height:1.5}
+#review-body .speech-line button{margin:4px 6px 0 0;min-height:40px;white-space:normal}
+#review-body .speech-line button[aria-pressed=true]{background:#603fc2;color:white}
+#review-body .speech-line button:disabled{opacity:.5}
+#review-body .speech-review{margin-block:0}
+
+#review-body .hook-picker{min-width:0;margin:0;padding:14px;border:1px solid #9581e580;border-radius:14px;background:#8b5cf610}
+#review-body .hook-picker label{display:grid;gap:6px}
+#review-body .hook-picker input{width:100%;min-width:0;font-size:16px}
+#review-body .hook-choices{display:grid;gap:6px;margin:12px 0;max-height:min(42vh,26rem);overflow:auto;overscroll-behavior:contain}
+#review-body .hook-choice{font:inherit;line-height:1.5;white-space:normal;text-align:left;overflow-wrap:anywhere;cursor:pointer;min-height:44px;padding:10px 12px;color:inherit;border:1px solid #9887bc66;background:transparent;border-radius:10px}
+#review-body .hook-choice[aria-pressed=true]{background:#5636ac;color:white}
+#review-body .hook-choice:disabled{opacity:.58;cursor:not-allowed}
+#review-body .hook-choice:focus-visible{outline:2px solid #ac94ff;outline-offset:-3px}
+#review-body .hook-current{font-weight:600;overflow-wrap:anywhere}
+#review-body .hook-picker [role=status]:empty,#review-body .speech-edges:empty{display:none}

@@ -217,13 +217,29 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
         opener_adjustment.append(penalty)
     sentence_ends = [bool(_SENTENCE_END.search(text.strip())) and not cue["dangling"]
                      for text, cue in zip(texts, cues)]
-    terms = set(re.findall(r"\b\w{4,}\b",norm(brief))) - {"cortes","corte","video","sobre","parte","quero","fazer","falas","favor","para","mais","completo"}
+    # Normalize before matching so "PIX?", "crédito" and "credito" rank consistently.
+    request = norm(brief)
+    ignored = set("auto podcast gameplay educativo humor suspense cortes corte video sobre parte quero fazer "
+                  "falas favor para mais completo completa historia pergunta resposta perguntas respostas "
+                  "priorize priorizar procure mostrar mostre encontre momentos trechos com sem que uma dos das "
+                  "ate segundos minutos minuto min legendas discretas classicas dinamicas gere gerar inicio desfecho "
+                  "cinco tres quatro dois seis sete oito nove dez".split())
+    terms = {t for t in re.findall(r"\b\w{3,}\b", request) if t not in ignored and not t.isdigit()}
+    want_qa = bool(re.search(r"\bperguntas?\s+(?:e|com)\s+respostas?\b", request))
+    want_story = bool(re.search(r"\b(?:historia completa|com desfecho)\b", request))
+    want_turn = bool(re.search(r"\b(?:reviravolta|virada|quebra de expectativa)\b", request))
+    tokens = [set(re.findall(r"\b\w+\b", t)) & terms for t in opening_texts] if terms else None
+    for i in range(1, len(valid)):
+        if (0 <= valid[i]["start"]-valid[i-1]["end"] < .55
+                and not _SENTENCE_END.search(texts[i-1].strip()) and not switches[i]):
+            opener_adjustment[i] += 15
     candidates = []
     for i, first in enumerate(valid):
         # Do not begin by cutting off a sentence mid-segment.
         start = float(first["start"])
         mask = 0
-        has_answer = has_outcome = False
+        has_answer = has_outcome = has_turn = False
+        matches = set()
         for j in range(i, len(valid)):
             if j > i:
                 # Every longer window from this start would cross the same switch.
@@ -231,6 +247,9 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
                     break
                 has_answer = has_answer or cues[j]["answer"]
                 has_outcome = has_outcome or cues[j]["outcome"]
+                has_turn = has_turn or cues[j]["turn"]
+            if tokens:
+                matches.update(tokens[j])
             mask |= keyword_masks[j]
             last = valid[j]
             end = float(last["end"])
@@ -264,14 +283,23 @@ def select_contextual_clips(segments, duration, count=1, target=80, *, use_gpt=F
             opening, closing = cues[i], cues[j]
             exchange = opening["question"] and has_answer
             outcome = opening["setup"] and has_outcome
-            relevance = len(terms.intersection(norm(full).split())) if terms else 0
+            preference = min(18, 6*len(matches))
+            if tokens and tokens[i]:
+                preference += 4
+            if (want_qa and exchange) or (want_story and outcome) or (want_turn and has_turn and has_outcome):
+                preference += 15
+            # Do not reward an answer that ends with the next interview question.
+            cut_before_answer = (texts[j].rstrip().endswith("?") and j+1 < len(valid)
+                                 and valid[j+1]["start"] - end <= 1.25
+                                 and _DEPENDENT_REPLY.search(opening_texts[j+1]))
             score = round(25 + cue*1.7 + coverage/length*35 - length_penalty
                           + 8*exchange + 9*outcome + 4*closing["conclusion"]
                           - 6*closing["question"] - 12*opening["weak_start"] - opener_adjustment[i]
-                          + min(18, 5*relevance), 2)
+                          + preference - 16*cut_before_answer, 2)
             candidates.append({
                 "start":round(start,3),"end":round(end,3),"score":score,
-                "reason":("Pergunta seguida de resposta" if exchange else "Preparação e desfecho" if outcome
+                "reason":("Virada com desfecho" if want_turn and has_turn and has_outcome else
+                          "Pergunta seguida de resposta" if exchange else "Preparação e desfecho" if outcome
                           else "Trecho contínuo com início e fim nas falas"),
                 "text":_excerpt(full, 2200),
                 "confidence":"heuristic_requires_review",

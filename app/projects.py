@@ -1,7 +1,7 @@
 """Authenticated project creation, private Storage uploads and isolated job requests.
 Workers are disabled by default until a dedicated worker is configured.
 """
-import json,os,uuid
+import json,math,os,re,uuid
 from typing import Literal
 from urllib.request import Request,urlopen
 from urllib.error import URLError,HTTPError
@@ -78,16 +78,27 @@ class StudioSettings(BaseModel):
     fixed_camera:bool=False
     export_profile:Literal["standard","compact"]="standard"
     publication_connection:uuid.UUID|None=None
-    layout:Literal["solo","split","gameplay","broll"]="solo"
+    layout:Literal["solo","split","gameplay","broll","duo"]="solo"
     webcam:Literal["auto","tl","tr","bl","br"]="auto"
     focus:Literal["auto","podcast","humor","suspense","gameplay","educativo"]="auto"
     profile:str=Field(default="Principal",min_length=1,max_length=64)
     caption:Literal["adaptive","classic","dynamic","clean"]="adaptive"
     instruction:str=Field(default="",max_length=500)
+    caption_terms:dict[StrictStr,StrictStr]=Field(default_factory=dict,max_length=20)
+
     research:bool=False
     normalize_audio:bool=True
     requested_clips:StrictInt=Field(default=1,ge=1,le=10)
     clip_duration_target:StrictInt=Field(default=80,ge=70,le=90)
+
+    @model_validator(mode="after")
+    def check_terms(self):
+        words = [*self.caption_terms, *self.caption_terms.values()]
+        if (any(not re.fullmatch(r"[^\W_]{1,28}", word) for word in words)
+                or len({key.casefold() for key in self.caption_terms}) != len(self.caption_terms)):
+            raise ValueError("Use até 20 pares de palavras sem espaços ou símbolos, sem repetir a origem.")
+        return self
+
 
 class NewProject(BaseModel):
     title:str=Field(min_length=1,max_length=160)
@@ -250,13 +261,63 @@ class PlanDecision(BaseModel):
     choices:list[StrictInt]|None=Field(min_length=1,max_length=10)
     trims:list[PlanTrim]|None=Field(default=None,min_length=1,max_length=10)
 
+def speech_phrases(seg):
+    """Use observed word onsets for sentence boundaries, never interpolate times."""
+    words = seg.get("words") or []
+    previous = seg["start"]
+    splits = [0]
+    for i, word in enumerate(words):
+        a, b, token = word.get("start"), word.get("end"), word.get("text")
+        if not (type(a) in (int,float) and type(b) in (int,float)
+                and previous <= a < b <= seg["end"] and isinstance(token,str) and token.strip()):
+            return [seg]
+        if i and re.search(r'[.!?…]["”’)]*$', words[i-1]["text"].strip()) and re.search(r'\w', token):
+            splits.append(i)
+        previous = b
+    compact = lambda s: "".join(s.split())
+    if len(splits)==1 or compact("".join(w["text"] for w in words)) != compact(seg["text"]):
+        return [seg]
+    phrases = []
+    for start, stop in zip(splits, splits[1:]+[len(words)]):
+        group = words[start:stop]
+        text = re.sub(r"\s+([,.;:!?…])", r"\1", " ".join(w["text"].strip() for w in group))
+        phrases.append(dict(start=group[0]["start"],end=group[-1]["end"],text=text,words=group))
+    return phrases
+
+
+def review_lines(candidate, transcript):
+    """Expose only speech wholly inside this suggestion, never raw ASR metadata."""
+    lines = []
+    for seg in transcript:
+        a, b = seg.get("start"), seg.get("end")
+        text = seg.get("text")
+        if not (type(a) in (float,int) and type(b) in (float,int)
+                and candidate["start"] <= a < b <= candidate["end"]
+                and isinstance(text,str) and text.strip()):
+            continue
+        for phrase in speech_phrases(seg):
+            lo = math.ceil(phrase["start"]*1000-1e-6)
+            hi = math.floor(phrase["end"]*1000+1e-6)
+            if hi <= lo:
+                continue
+            if len(lines) >= 200:
+                return []  # Keep the text and numeric review for exceptional inputs.
+            uncertain = any(type(w.get("confidence")) in (float,int) and 0 <= w["confidence"] < .4
+                            and len(str(w.get("text","")).strip()) >= 3 for w in phrase.get("words") or [])
+            lines.append({"start_ms":lo,"end_ms":hi,"text":phrase["text"][:900],"check":uncertain})
+    return lines
+
+
 @router.get("/api/jobs/{job_id}/plan")
 def plan(job_id:uuid.UUID,authorization:str|None=Header(default=None)):
     user,_=editor_customer(authorization)
-    rows=service("/rest/v1/studio_edit_plans",{"select":"candidates,expires_at",
+    rows=service("/rest/v1/studio_edit_plans",{"select":"candidates,expires_at,transcript",
                  "job_id":"eq."+str(job_id),"user_id":"eq."+user["id"],"approved":"is.null"})
     if not rows:raise HTTPException(404,"Plano indisponível")
-    return rows[0]
+    result = dict(rows[0])
+    transcript = result.pop("transcript", None) or []
+    result["candidates"] = [dict(c, lines=review_lines(c, transcript)) for c in result["candidates"]]
+    return result
 
 @router.post("/api/jobs/{job_id}/plan")
 def decide(job_id:uuid.UUID,data:PlanDecision,authorization:str|None=Header(default=None)):

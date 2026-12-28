@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from . import ai_visual_editor as visual
 from . import clean_framing, editorial_audio, gpt_editorial_director, webcam_detector
-from .captions import context_in_cut, portrait_cues, transcription_review_times, write_portrait_caption_ass
+from .captions import corrected_speech, context_in_cut, portrait_cues, transcription_review_times, write_portrait_caption_ass
 from .editorial import face_positions, pane_filter, validate_rendered_clip, write_camera, write_srt
 from .quality import probe_source
 from .framing import guarded_podcast_crop_factor, podcast_crop_factor
@@ -116,6 +116,9 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
         except webcam_detector.WebcamReviewRequired:
             layout = "screen"
             warnings.append("Webcam incerta. A gravação inteira foi preservada. Para separá-la, indique o canto da webcam em um novo projeto.")
+    if layout == "duo" and meta["display_width"] <= meta["display_height"]:
+        layout = "screen"
+        warnings.append("Para mostrar duas pessoas lado a lado, use uma fonte horizontal. Mantivemos a imagem inteira.")
     broll = layout=="broll" and lower is not None
     height = 864 if (lower and not broll) or webcam else 1920
     actions = []
@@ -143,7 +146,7 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
                                         for quote in complete_quotes(text))
     title = manual_title or automatic_title or (FALLBACK_TITLE if passage else "Corte")
     show_opening_title = bool(manual_title or (settings.get("opening_title") and automatic_title))
-    if layout == "solo" and not lower:
+    if layout in ("solo","duo") and not lower:
         # A close interview edit has one transcript layer, not a second
         # oversized quote competing with the speaker and opening title.
         actions = [a for a in actions if a["type"] != "speech_highlight"]
@@ -159,7 +162,17 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
     with TemporaryDirectory(prefix="rabbit_studio_") as tmp:
         folder = Path(tmp)
         cmd = ["ffmpeg","-v","error","-nostdin","-y","-ss",str(start),"-threads","2","-f","mov","-i",str(source.resolve())]
-        if webcam:
+        if layout == "duo":
+            # One fixed wide shot, left participant above right. Preserve both
+            # halves without cropping faces or playing a second audio stream.
+            graph.append("[0:V:0]setpts=PTS-STARTPTS,fps="+fps+",split=2[left][right]")
+            for side, x in (("left","0"),("right","iw-ow")):
+                graph.append(f"[{side}]crop=w=trunc(iw/4)*2:h=trunc(ih/2)*2:x={x}:y=0,"
+                             "scale=w='max(2,trunc(min(1080,960*dar)/2)*2)':"
+                             "h='max(2,trunc(min(960,1080/dar)/2)*2)':flags=lanczos,setsar=1,"
+                             f"pad=1080:960:(ow-iw)/2:(oh-ih)/2,format=yuv420p[{side}_pane]")
+            top = "[left_pane][right_pane]vstack=shortest=1"
+        elif webcam:
             graph.append("[0:V:0]split=2[cam][game]")
             top = "[cam]"+crop(webcam["webcam"])+",setpts=PTS-STARTPTS,fps="+fps+","+pane_filter(height)
             lower_plan = clean_framing.pane_plan(source,1080,1920-height,start=start,duration=length,region=webcam["gameplay"])
@@ -242,8 +255,16 @@ def render(source, lower, music, dest, clip, segments, settings, meta, director,
             graph.append(label+"[bottom]vstack=shortest=1[composed]")
             label = "[composed]"
         srt = folder/"captions.srt"
-        caption_segments = (portrait_cues(segments, start, end, editorial=editorial_v2)
-                            if settings["caption"] != "clean" else in_cut)
+        if settings["caption"] == "clean":
+            caption_segments = corrected_speech(in_cut, settings.get("caption_terms"))
+        else:
+            source_rows = segments
+            if settings.get("caption_terms"):
+                # Keep the same edge policy as portrait_cues, even for a manual trim.
+                source_rows = corrected_speech(
+                    [s for s in segments if s["start"] < end and s["end"] > start],
+                    settings["caption_terms"])
+            caption_segments = portrait_cues(source_rows, start, end, editorial=editorial_v2)
         write_srt(caption_segments, start,end,srt)
         filters = ["format=yuv420p"]
         if settings["caption"] != "clean" and write_portrait_caption_ass(caption_segments,start,end,folder/"captions.ass"):

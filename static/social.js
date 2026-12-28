@@ -1,7 +1,7 @@
 const ClipSocial=(()=>{
   const el=id=>document.getElementById(id), names={youtube:"YouTube",instagram:"Instagram",tiktok:"TikTok"};
-  const states={queued:"Agendado",sending:"Enviando",submitted:"Aguardando a rede",completed:"Publicado",
-    failed:"Falha no envio",cancelled:"Cancelado",needs_creator:"Finalize no TikTok",verify_account:"Confira na conta de destino",unconfirmed:"Confira o resultado no Upload-Post"};
+  const states={queued:"Agendado",sending:"Confirmando envio",submitted:"Aguardando a rede",completed:"Publicado",
+    failed:"Falha no envio",cancelled:"Cancelado",needs_creator:"Finalize no TikTok",verify_account:"Confira na conta de destino",unconfirmed:"Envio sem confirmação. Confira a conta antes de publicar de novo."};
   let saved=null,profiles=[],timer,privatePilot=false;
   const data=(method,body)=>({method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const message=text=>{el("social-message").textContent=text};
@@ -37,6 +37,7 @@ const ClipSocial=(()=>{
       const row=document.createElement("div");row.className="list-item";
       let text=names[item.network]+" · "+states[item.status]+" · "+item.output_id.slice(0,8);
       if(item.status==="queued")text+=" · "+new Date(item.next_check).toLocaleString("pt-BR",{timeZoneName:"short"});
+      if(["submitted","sending"].includes(item.status))text+=" · Consultando o envio original, sem reenviar o vídeo.";
       row.append(text);
       if(item.status==="queued")row.append(ClipStudio.button("Cancelar",async()=>{
         try{await send("posts/"+item.id,{method:"DELETE"});await queue()}catch(e){message(e.message)}}));

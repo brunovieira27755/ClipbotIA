@@ -20,7 +20,8 @@ def deliver_pilot(job,sign):
             payload=provider.status_payload(job["key"],job["id"])
         except HTTPError as err:
             if err.code==404:
-                return "unconfirmed"  # Ambiguous send: never repeat automatically.
+                # Poll briefly when a persisted attempt count is available.
+                return job["status"] if 1 <= job.get("attempt",0) < 5 else "unconfirmed"
             raise
         result=destination(payload,job["network"],request_id=job["id"],external_id=job["id"])
         if result.state=="failed_reported":return "unconfirmed"  # Some provider failures publish later.
@@ -64,7 +65,10 @@ def deliver(job,sign):
             if status!="not_found":return "submitted"
         except HTTPError as err:
             if err.code!=404:raise
-        if job["status"]=="submitted":return "submitted"
+        # A missing status can be eventual consistency after the provider
+        # accepted the upload. Recheck the same ID until the queue's limit.
+        return "submitted" if job["status"]=="submitted" else "sending"
+    if job["status"]!="queued":return "unconfirmed"
     profiles=provider.profiles(job["key"])
     account=next((p["accounts"].get(job["network"]) for p in profiles if p["profile"]==job["profile"]),None)
     if not account or account!=job["account"]:return "cancelled"
@@ -93,8 +97,11 @@ def poll(rpc,request,update,origin):
             except HTTPError as err:
                 if err.code not in (400,401,403,413,422):raise
                 status="failed" if job["status"]=="queued" else "unconfirmed"
+            # Ordinary processing still checks quickly. Bound repeated reads
+            # during a provider outage (the database also enforces a deadline).
+            delay = min(300, 45 * 2**min(3, max(0, (int(job["attempt"])-1)//4)))
             update("studio_social_posts",{"id":"eq."+job["id"],"attempts":"eq."+str(job["attempt"]),
-                   "status":"in.(sending,submitted)"},{"status":status,"next_check":(datetime.now(timezone.utc)+timedelta(seconds=45)).isoformat()})
+                   "status":"in.(sending,submitted)"},{"status":status,"next_check":(datetime.now(timezone.utc)+timedelta(seconds=delay)).isoformat()})
         except Exception as err:
             print("social_dispatch",type(err).__name__,flush=True)
             time.sleep(10)
