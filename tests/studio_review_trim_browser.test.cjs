@@ -21,7 +21,7 @@ async function open({failRefresh=false,direction=null,lines=[]}={}){
     createElement:tag=>new Element(tag),
     createTextNode:text=>({textContent:text})
   };
-  const studio=runInNewContext(readFileSync("static/studio.js","utf8")+"\nClipStudio;",{document});
+  const studio=runInNewContext(readFileSync("static/review-tools.js","utf8")+"\n"+readFileSync("static/studio.js","utf8")+"\nClipStudio;",{document});
   const request=async (url,options)=>{
     assert.equal(url,"/api/jobs/demo/plan");
     if(options){calls.push(JSON.parse(options.body));return {saved:true}}
@@ -122,4 +122,80 @@ test("resetting the hook preserves a manual ending and failed searches never mov
   byText("Voltar ao início sugerido").onclick();
   byText("Aprovar e gerar MP4").onclick();await tick();
   assert.deepEqual(calls,[{choices:[0,1],trims:[{index:0,start_ms:0,end_ms:60500}]}]);
+});
+
+const line=(start,text,check=false)=>({start_ms:start,end_ms:start+2200,text,check});
+const phrases=[
+  line(0,"Bom dia, pessoal, tudo bem?"),
+  line(4000,"Por que a empresa quase fechou?"),
+  line(7000,"Nossa fábrica ficou parada."),
+  line(12525,"Eu perdi tudo em 24 horas."),
+  line(17200,"Eu perdi tudo em 24 horas!"),
+  line(21000,"Então ele me deu 800 reais."),
+  line(30000,"Ninguém imaginava como a história mudou."),
+  line(36500,"Meu maior erro foi assinar sem ler.",true),
+  line(74000,"Eu consegui recomeçar do zero.")
+];
+test("three distinct grounded suggestions and exact approval after selecting a real phrase",async()=>{
+  const {elements,byText,calls}=await open({lines:phrases});
+  const cards=elements.filter(e=>e.className==="suggested-hook");
+  assert.equal(cards.length,3);
+  assert.deepEqual(cards.map(e=>e.children[1].textContent).sort(),[phrases[1].text,phrases[3].text,phrases[6].text].sort());
+  const card=cards.find(e=>e.children[1].textContent===phrases[3].text);
+  assert.equal(card["aria-pressed"],"false");
+  assert.equal(elements.find(e=>e.type==="number").valueAsNumber,0);
+  card.onclick();
+  assert.equal(card["aria-pressed"],"true");
+  byText("Aprovar e gerar MP4").onclick();await tick();
+  assert.deepEqual(calls,[{choices:[0,1],trims:[{index:0,start_ms:12525,end_ms:80000}]}]);
+});
+test("a new end updates suggestions, search hides highlights, invalid questions fall back to manual",async()=>{
+  const {elements}=await open({lines:phrases});
+  const search=elements.find(e=>e.type==="search"),group=elements.find(e=>e.className==="hook-suggestions");
+  search.value="perdi";search.oninput();assert.equal(group.hidden,true);
+  search.value="";search.oninput();assert.equal(group.hidden,false);
+  const end=elements.filter(e=>e.type==="number")[1];
+  end.value=26;end.oninput();
+  assert.equal(group.children.filter(e=>e.className==="suggested-hook").length,1);
+  const invalid=await open({lines:[line(0,"Mas ele nunca me contou isso."),line(3250,"Quem ficou com o prêmio?")]});
+  assert.equal(invalid.elements.filter(e=>e.className==="suggested-hook").length,0);
+  assert.equal(invalid.elements.filter(e=>e.className==="hook-choice").length,2);
+});
+test("preview takes no network requests, follows both trims and releases media after stop and project change",async()=>{
+  const revoked=[],made=[];
+  class Local extends Element{
+    constructor(tag){super(tag);made.push(this)}
+    pause(){this.paused=true}
+    load(){}
+    removeAttribute(key){delete this[key]}
+    play(){this.duration=120;this.readyState=2;this.onloadedmetadata();return Promise.resolve()}
+    click(){this.clicked=true}
+  }
+  const document={createElement:t=>new Local(t)};
+  const tools=runInNewContext(readFileSync("static/review-tools.js","utf8")+"\nRabbitReviewTools;",{
+    document,URL:{createObjectURL:f=>"blob:"+f.name,revokeObjectURL:u=>revoked.push(u)},
+    requestAnimationFrame:()=>1,cancelAnimationFrame:()=>{}
+  });
+  const input=value=>({valueAsNumber:value,checkValidity:()=>true});
+  const project={id:"a",source_size_bytes:200};
+  const sample=tools.preview(project,input(15.2),input(75.85),0);
+  const click=t=>made.find(n=>n.textContent===t).onclick();
+  tools.remember("b",{name:"other.mp4",size:200});
+  click("Ver início · 5 s");
+  const picker=made.find(n=>n.type==="file");
+  assert.equal(picker.clicked,true);assert.equal(made.some(n=>n.tag==="video"),false);
+  picker.files=[{name:"wrong.mp4",size:201}];picker.onchange();
+  assert.ok(made.some(n=>/mesmo MP4/.test(n.textContent)));
+  picker.files=[{name:"right.mp4",size:200}];picker.onchange();
+  click("Ver início · 5 s");
+  const first=made.filter(n=>n.tag==="video").at(-1);
+  assert.equal(first.currentTime,15.2);
+  first.currentTime=20.2;first.ontimeupdate();
+  assert.equal(first.paused,true);
+  click("Ver final · 5 s");
+  const last=made.filter(n=>n.tag==="video").at(-1);
+  assert.equal(last.currentTime,70.85);
+  sample.reset();assert.equal(last.paused,true);
+  assert.deepEqual(revoked,["blob:right.mp4","blob:right.mp4"]);
+  tools.clear();picker.clicked=false;click("Ver final · 5 s");assert.equal(picker.clicked,true);
 });

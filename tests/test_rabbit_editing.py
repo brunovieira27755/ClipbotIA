@@ -16,6 +16,27 @@ from worker.captions import corrected_speech
 
 
 class RabbitEditing(TestCase):
+    def test_first_seconds_rank_without_moving_the_original_boundaries(self):
+        def aligned(start, text, step=.5):
+            return dict(start=start, end=start+40, text=text, words=[
+                dict(start=start+i*step, end=start+(i+1)*step, text=token)
+                for i,token in enumerate(text.split())])
+        weak=aligned(0, "Bom, bom, vou contar como foi.")
+        specific=aligned(100, "Eu perdi tudo em três dias.")
+        self.assertLess(editorial._opening_adjustment(weak),0)
+        self.assertGreater(editorial._opening_adjustment(specific),0)
+        self.assertEqual(editorial._opening_adjustment(aligned(0,specific["text"],2)),0)
+        self.assertEqual(editorial._opening_adjustment(dict(specific,words=[])),0)
+        self.assertEqual(editorial._opening_adjustment(dict(specific,text="Outra fala.")),0)
+        uncertain=aligned(100,specific["text"])
+        uncertain["words"][0]["confidence"]=.2
+        self.assertEqual(editorial._opening_adjustment(uncertain),0)
+        rows=[weak,aligned(40,"Recuperei meu negócio."),specific,aligned(140,"Recuperei meu negócio.")]
+        pick=editorial.select_contextual_clips(rows,180)
+        self.assertEqual([(c["start"],c["end"]) for c in pick],[(100,180)])
+        both=editorial.select_contextual_clips(rows,180,count=2)
+        self.assertEqual([(c["start"],c["end"]) for c in both],[(0,80),(100,180)])
+
     def test_topics_and_exchanges_change_selection(self):
         def row(i, text):
             return dict(start=i*40,end=i*40+40,text=text)

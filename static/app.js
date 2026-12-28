@@ -301,6 +301,7 @@ const Rabbit = (() => {
     return false;
   }
   async function signOut(){
+    if(typeof RabbitReviewTools!=="undefined")RabbitReviewTools.clear();
     const current=token?.access_token;
     authEpoch++;
     quickAttempts.clear();
@@ -1247,6 +1248,7 @@ const Rabbit = (() => {
           draft.musicUploaded=true;
         }
         await request("/api/projects/"+project.id+"/upload-complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_size_bytes:file.size,lower_size_bytes:lower?.size})});
+        if(settings?.review_first&&typeof RabbitReviewTools!=="undefined")RabbitReviewTools.remember(project.id,file);
         if(!account?.admin_access)conversion("upload_complete");
         draft=null;
         if(wizard){
@@ -1322,7 +1324,10 @@ const Rabbit = (() => {
       const visible=selected&&projectsById.has(selected)?[projectsById.get(selected)]:Array.from(projectsById.values()).filter(project=>
         !pageHasUI||RabbitWorkspace.projectFilter(select?.value||"all",project.status));
       const review=el("review-panel");
-      if(review&&!review.hidden&&review.dataset.project!==selected){review.hidden=true;review.removeAttribute("data-project");}
+      if(review&&!review.hidden&&review.dataset.project!==selected){
+        if(typeof RabbitReviewTools!=="undefined")RabbitReviewTools.stop();
+        review.hidden=true;review.removeAttribute("data-project");
+      }
       root.replaceChildren();
       if(!visible.length){
         const message=make("p",projectsById.size?"Nenhum projeto nesse filtro.":"Nenhum projeto ainda. Abra o Estúdio para enviar seu primeiro vídeo.","work-empty");
@@ -1333,7 +1338,7 @@ const Rabbit = (() => {
       }
       const openReview=(type,item,project)=>{
         review.dataset.project=project.id;
-        if(type==="plan")return ClipStudio.openPlan(item,request,refreshStudio);
+        if(type==="plan")return ClipStudio.openPlan(item,request,refreshStudio,project);
         return ClipStudio.openOutput(item,request,()=>{if(studioFunnelAllowed)conversion("download_click");});
       };
       for(const project of visible){
