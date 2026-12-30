@@ -10,8 +10,11 @@ from datetime import datetime,timezone
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode,quote
-from urllib.request import Request,urlopen
+from urllib.request import Request,build_opener
+from social_provider import NoRedirect
+urlopen=build_opener(NoRedirect).open
 from media_uploads import MAX_FILE_BYTES, storage_objects
+import private_media
 
 SUPA=os.environ["SUPABASE_URL"].rstrip("/")
 KEY=os.environ["SUPABASE_SERVICE_ROLE_KEY"]
@@ -93,14 +96,22 @@ def _heartbeat_loop():
             print("heartbeat_failed",type(exc).__name__,flush=True)
         time.sleep(20)
 
-def download_storage(object_path,dest,bucket=BUCKET_IN,declared_size=None):
+def download_storage(object_path,dest,bucket=BUCKET_IN,declared_size=None,require_s3=False):
     count=0
     with open(dest,"wb") as fp:
         for b,key,expected in storage_objects(bucket,object_path,declared_size):
-            req=Request(SUPA+"/storage/v1/object/"+b+"/"+quote(key,safe="/"),
-                        headers={"apikey":KEY,"Authorization":"Bearer "+KEY})
+            use_s3=False
+            if (require_s3 and private_media.enabled()) or private_media.legacy_read_enabled(object_path.split("/",1)[0]):
+                use_s3=private_media.head(b,key) is not None
+            if require_s3 and not use_s3:raise EditFailure("media")
+            if use_s3:
+                response_context=private_media.open_object(b,key)
+            else:
+                req=Request(SUPA+"/storage/v1/object/"+b+"/"+quote(key,safe="/"),
+                            headers={"apikey":KEY,"Authorization":"Bearer "+KEY})
+                response_context=urlopen(req,timeout=120)
             part_size=0
-            with urlopen(req,timeout=120) as response:
+            with response_context as response:
                 while chunk:=response.read(1024*1024):
                     part_size+=len(chunk)
                     count+=len(chunk)
@@ -131,21 +142,23 @@ def process(job):
     source=projects[0]["source_path"]
     if not source.startswith(uid+"/"+job["project_id"]+"/"):
         raise RuntimeError("Origem fora da pasta autorizada")
+    on_s3=source==f"{uid}/{job['project_id']}/{private_media.S3_SOURCE}"
+    if on_s3 and not private_media.enabled():raise EditFailure("media")
     with tempfile.TemporaryDirectory(prefix="rabbit_") as tmp:
         source_file=Path(tmp)/"source.mp4"
         with timed_stage("download_original"):
-            download_storage(source,source_file,BUCKET_IN,projects[0].get("source_size_bytes"))
+            download_storage(source,source_file,BUCKET_IN,projects[0].get("source_size_bytes"),require_s3=on_s3)
         lower_file=None
         ext=projects[0].get("lower_media_ext")
         if ext is not None:
             if ext not in ("mp4","jpg","png","webp"):raise EditFailure("media")
             lower_file=Path(tmp)/f"bottom.{ext}"
-            download_storage(f"{uid}/{job['project_id']}/{lower_file.name}",lower_file,"project-lower-media",projects[0].get("lower_size_bytes"))
+            download_storage(f"{uid}/{job['project_id']}/{lower_file.name}",lower_file,"project-lower-media",projects[0].get("lower_size_bytes"),require_s3=on_s3)
         settings=projects[0].get("studio_settings")
         music_file=None
         if projects[0].get("music_bytes"):
             music_file=Path(tmp)/"music.mp3"
-            download_storage(f"{uid}/{job['project_id']}/music.mp3",music_file,"project-soundtracks",projects[0]["music_bytes"])
+            download_storage(f"{uid}/{job['project_id']}/music.mp3",music_file,"project-soundtracks",projects[0]["music_bytes"],require_s3=on_s3)
         length=duration(source_file)
         minutes=math.ceil(length/60*100)/100
         saved_plan=None
@@ -280,7 +293,11 @@ def process(job):
             path=f"{uid}/{job['project_id']}/{jid}/cut_{i+1}.mp4"
             if out.stat().st_size > MAX_OUTPUT_BYTES:
                 raise EditFailure("limit")
-            request("/storage/v1/object/"+BUCKET_OUT+"/"+quote(path,safe="/"),out.read_bytes(),"POST","video/mp4")
+            if on_s3:
+                with out.open("rb") as body:
+                    private_media.put_new(BUCKET_OUT,path,body,out.stat().st_size,"video/mp4")
+            else:
+                request("/storage/v1/object/"+BUCKET_OUT+"/"+quote(path,safe="/"),out.read_bytes(),"POST","video/mp4")
             out.unlink()  # A successful private upload no longer needs local disk space.
             outputs.append({"storage_path":path,"duration_seconds":round(clip["end"]-clip["start"],3),**report})
             update("edit_jobs",{"id":"eq."+jid,"status":"eq.processing"},{"progress":int(40+55*(i+1)/len(selected))})

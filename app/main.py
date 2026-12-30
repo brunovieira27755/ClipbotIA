@@ -54,9 +54,16 @@ async def security_headers(request,call_next):
     # Studio renders local file previews and owner-authorized, short-lived Storage
     # URLs directly in <video>. Other pages keep the restrictive media default.
     media_directive = ""
+    media_connect = ""
     if request.url.path == "/studio":
         storage = urlsplit(SUPABASE_URL)
         media_directive = f"; media-src 'self' blob: {storage.scheme}://{storage.netloc}"
+        import private_media
+        if private_media.enabled():
+            try:
+                media_connect = " "+private_media.origin()
+                media_directive += media_connect
+            except (ValueError,RuntimeError):pass
     analytics = (response.status_code == 200 and response.headers.get("Content-Type", "").startswith("text/html")
                  and landing_analytics_allowed(request))
     clarity_scripts = " https://www.clarity.ms https://scripts.clarity.ms" if analytics else ""
@@ -66,7 +73,7 @@ async def security_headers(request,call_next):
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
         f"script-src 'self'{clarity_scripts}; style-src 'self' 'unsafe-inline'; "
         f"img-src 'self' data: {image_hosts}; font-src 'self' data:; "
-        "connect-src 'self' "+SUPABASE_URL+clarity_connect+"; form-action 'self'"+media_directive
+        "connect-src 'self' "+SUPABASE_URL+clarity_connect+media_connect+"; form-action 'self'"+media_directive
     )
     if (request.url.path == "/" and "auth" in request.query_params) or request.url.path.startswith("/api/") or request.url.path in (
         "/auth/callback","/auth/reset","/dashboard","/studio","/admin"

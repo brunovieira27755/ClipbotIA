@@ -3,10 +3,14 @@ Workers are disabled by default until a dedicated worker is configured.
 """
 import json,math,os,re,uuid
 from typing import Literal
-from urllib.request import Request,urlopen
+from urllib.request import Request,build_opener
+from social_provider import NoRedirect
+urlopen=build_opener(NoRedirect).open
 from urllib.error import URLError,HTTPError
-from urllib.parse import urlencode,quote
-from fastapi import APIRouter,Header,HTTPException
+from urllib.parse import urlencode,quote,urlsplit
+from fastapi import APIRouter,Header,HTTPException,Request as WebRequest
+from starlette.concurrency import run_in_threadpool
+import private_media
 from pydantic import BaseModel,ConfigDict,Field,StrictInt,StrictStr,model_validator
 from media_uploads import MAX_FILE_BYTES, PART_BUCKET, storage_objects
 router=APIRouter()
@@ -131,7 +135,13 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
         raise HTTPException(403,"Sem minutos disponíveis para iniciar outro projeto.")
     if data.source_size_bytes is not None:
         validate_source_size(data.source_size_bytes)
-    pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/source.mp4'
+    on_s3=private_media.new_upload_enabled(user["id"])
+    if on_s3:
+        if data.source_size_bytes is None or (data.lower_media_ext and data.lower_size_bytes is None):
+            raise HTTPException(422,"Declare o tamanho dos arquivos antes de enviar.")
+        try: private_media.origin()
+        except (ValueError,RuntimeError): raise HTTPException(503,"Armazenamento privado temporariamente indisponível") from None
+    pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/'+(private_media.S3_SOURCE if on_s3 else "source.mp4")
     if data.lower_size_bytes is not None and not data.lower_media_ext:
         raise HTTPException(422,"Selecione o tipo da mídia inferior")
     if data.studio_settings and (data.studio_settings.layout in ("split","broll")) != bool(data.lower_media_ext):
@@ -145,19 +155,61 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     service("/rest/v1/projects",payload={"id":pid,"title":data.title.strip(),"user_id":user["id"],"status":"draft","source_path":path,"lower_media_ext":data.lower_media_ext,
             "studio_settings":data.studio_settings.model_dump(mode="json") if data.studio_settings else None,"music_bytes":data.music_bytes,
             "source_size_bytes":data.source_size_bytes,"lower_size_bytes":data.lower_size_bytes},method="POST")
+    def storage_url(bucket,key):
+        if on_s3:
+            asset=key.split("/")[2]
+            part=key.split("/")[-1] if bucket==PART_BUCKET else "whole"
+            return f"/api/projects/{pid}/private-media/{asset}/{part}"
+        return f"{SUPA}/storage/v1/object/{bucket}/{key}"
     def upload_parts(bucket,key,size):
-        return [{"url":f"{SUPA}/storage/v1/object/{b}/{k}","size":n}
+        return [{"url":storage_url(b,k),"size":n}
                 for b,k,n in storage_objects(bucket,key,size) if b==PART_BUCKET]
     lower_url=None
     lower_parts=[]
     if data.lower_media_ext:
         lower_path=f'{user["id"]}/{pid}/bottom.{data.lower_media_ext}'
-        lower_url=f'{SUPA}/storage/v1/object/project-lower-media/{lower_path}'
+        lower_url=storage_url("project-lower-media",lower_path)
         lower_parts=upload_parts("project-lower-media",lower_path,data.lower_size_bytes)
     return {"id":pid,"status":"draft","source_path":path,**source_upload_limits(),
             "source_parts":upload_parts("videos-originais",path,data.source_size_bytes),"lower_parts":lower_parts,
-            "lower_storage_url":lower_url,"music_url":f"{SUPA}/storage/v1/object/project-soundtracks/{user['id']}/{pid}/music.mp3" if data.music_bytes else None,
-            "storage_url":SUPA+"/storage/v1/object/videos-originais/"+path}
+            "lower_storage_url":lower_url,"music_url":storage_url("project-soundtracks",f"{user['id']}/{pid}/music.mp3") if data.music_bytes else None,
+            "storage_url":storage_url("videos-originais",path)}
+
+@router.post("/api/projects/{project_id}/private-media/{asset}/{part}")
+async def upload_private_media(project_id:uuid.UUID,asset:str,part:str,request:WebRequest,authorization:str|None=Header(default=None)):
+    """Server-selected immutable object key; no S3 credentials in browser."""
+    user,_=await run_in_threadpool(editor_customer,authorization)
+    if not private_media.enabled():raise HTTPException(503,"Armazenamento privado temporariamente indisponível")
+    rows=await run_in_threadpool(service,"/rest/v1/projects",{"select":"id,status,source_path,lower_media_ext,source_size_bytes,lower_size_bytes,music_bytes","id":"eq."+str(project_id),"user_id":"eq."+user["id"]})
+    if len(rows)!=1:raise HTTPException(404,"Projeto não encontrado")
+    project=rows[0];prefix=f'{user["id"]}/{project_id}/'
+    if project["status"]!="draft" or project["source_path"]!=prefix+private_media.S3_SOURCE:
+        raise HTTPException(409,"Envio indisponível para este projeto")
+    lower=project.get("lower_media_ext")
+    choices={private_media.S3_SOURCE:("videos-originais",project.get("source_size_bytes")),"music.mp3":("project-soundtracks",project.get("music_bytes"))}
+    if lower in ("mp4","jpg","png","webp"):
+        choices['bottom.'+lower]=("project-lower-media",project.get("lower_size_bytes"))
+    if asset not in choices or not choices[asset][1]:raise HTTPException(404,"Arquivo não declarado")
+    bucket,declared=choices[asset]
+    options=storage_objects(bucket,prefix+asset,declared)
+    match=[(b,k,n) for b,k,n in options if (k.rsplit('/',1)[-1] if b==PART_BUCKET else "whole")==part]
+    if len(match)!=1:raise HTTPException(404,"Parte não declarada")
+    b,k,n=match[0]
+    if request.headers.get('content-length')!=str(n):raise HTTPException(422,"Tamanho do arquivo incorreto")
+    import tempfile
+    with tempfile.TemporaryFile() as stream:
+        count=0
+        async for chunk in request.stream():
+            count+=len(chunk)
+            if count>n:raise HTTPException(413,"Arquivo excede tamanho declarado")
+            stream.write(chunk)
+        if count!=n:raise HTTPException(422,"Envio incompleto")
+        stream.seek(0)
+        try:
+            await run_in_threadpool(private_media.put_new,b,k,stream,n)
+        except Exception:
+            raise HTTPException(502,"Não foi possível confirmar o armazenamento privado") from None
+    return {"stored":True}
 
 @router.post("/api/projects/{project_id}/upload-complete")
 def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=None),
@@ -170,11 +222,17 @@ def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=Non
         return {"status":"uploaded","project_id":str(project_id),"message":"Envio já confirmado"}
     if project["status"]!="draft":raise HTTPException(409,"Estado de projeto incompatível")
     source=project["source_path"]
+    on_s3=source==f'{user["id"]}/{project_id}/'+private_media.S3_SOURCE
     def stored_size(bucket,key,declared):
         total=0
         for b,k,expected in storage_objects(bucket,key,declared):
-            info=service(f"/storage/v1/object/info/{b}/"+quote(k,safe="/"),method="GET")
-            actual=info.get("size") if isinstance(info,dict) else None
+            if on_s3:
+                if not private_media.enabled():raise HTTPException(503,"Armazenamento privado temporariamente indisponível")
+                try:actual=private_media.size(b,k)
+                except Exception:raise HTTPException(502,"Não foi possível verificar o arquivo privado") from None
+            else:
+                info=service(f"/storage/v1/object/info/{b}/"+quote(k,safe="/"),method="GET")
+                actual=info.get("size") if isinstance(info,dict) else None
             if type(actual) is not int:
                 raise HTTPException(502,"Não foi possível verificar o tamanho do arquivo no armazenamento")
             if expected is not None and actual!=expected:
@@ -367,7 +425,20 @@ def download(output_id:uuid.UUID,authorization:str|None=Header(default=None)):
     user,_=editor_customer(authorization)
     rows=service("/rest/v1/video_outputs",{"select":"storage_path","id":"eq."+str(output_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Arquivo não encontrado")
-    path=quote(rows[0]["storage_path"],safe="/")
+    raw_path=rows[0]["storage_path"]
+    try:
+        owner,project_id,_=private_media.output_identity(raw_path)
+    except (TypeError,ValueError):raise HTTPException(404,"Arquivo não encontrado") from None
+    if owner!=user["id"]:raise HTTPException(404,"Arquivo não encontrado")
+    if private_media.enabled():
+        try:
+            project_rows=service("/rest/v1/projects",{"select":"source_path","id":"eq."+project_id,"user_id":"eq."+owner})
+            if len(project_rows)!=1:raise HTTPException(404,"Projeto não encontrado")
+            if private_media.output_on_s3(raw_path,project_rows[0].get("source_path")):
+                return {"url":private_media.signed_download("videos-editados",raw_path,180),"expires_in":180}
+        except HTTPException:raise
+        except Exception:raise HTTPException(502,"Falha ao criar download privado") from None
+    path=quote(raw_path,safe="/")
     signed=service("/storage/v1/object/sign/videos-editados/"+path,payload={"expiresIn":180},method="POST")
     url=signed.get("signedURL") or signed.get("signedUrl")
     if not url:raise HTTPException(502,"Falha ao criar download privado")
@@ -375,7 +446,7 @@ def download(output_id:uuid.UUID,authorization:str|None=Header(default=None)):
         link=SUPA+url
     elif url.startswith("/object/"):
         link=SUPA+"/storage/v1"+url
-    elif url.startswith("https://"):
+    elif url.startswith("https://") and urlsplit(url).netloc==urlsplit(SUPA).netloc and urlsplit(url).path.startswith("/storage/v1/object/"):
         link=url
     else:
         raise HTTPException(502,"Resposta de download inválida")

@@ -1,8 +1,9 @@
 import os,time,re
 from datetime import datetime,timezone,timedelta
 from urllib.error import HTTPError
-from urllib.parse import quote
+from urllib.parse import quote,urlencode
 import social_provider as provider
+import private_media
 from destination_status import destination
 
 
@@ -80,6 +81,12 @@ def deliver(job,sign):
 
 def poll(rpc,request,update,origin):
     def sign(path):
+        if private_media.enabled():
+            owner,pid,_=private_media.output_identity(path)
+            projects=request("/rest/v1/projects?"+urlencode({"select":"source_path","id":"eq."+pid,"user_id":"eq."+owner}))
+            if len(projects)!=1:raise ValueError("Projeto privado inválido")
+            if private_media.output_on_s3(path,projects[0].get("source_path")):
+                return private_media.signed_download("videos-editados",path,3600)
         data=request("/storage/v1/object/sign/videos-editados/"+quote(path,safe="/"),{"expiresIn":3600},"POST")
         url=data.get("signedURL") or data["signedUrl"]
         if url.startswith("/object/"):return origin+"/storage/v1"+url
