@@ -3,6 +3,7 @@ from datetime import datetime,timezone,timedelta
 from urllib.error import HTTPError
 from urllib.parse import quote
 import social_provider as provider
+import private_media
 from destination_status import destination
 
 
@@ -80,6 +81,8 @@ def deliver(job,sign):
 
 def poll(rpc,request,update,origin):
     def sign(path):
+        if private_media.enabled() and private_media.head("videos-editados",path) is not None:
+            return private_media.signed_download("videos-editados",path,3600)
         data=request("/storage/v1/object/sign/videos-editados/"+quote(path,safe="/"),{"expiresIn":3600},"POST")
         url=data.get("signedURL") or data["signedUrl"]
         if url.startswith("/object/"):return origin+"/storage/v1"+url

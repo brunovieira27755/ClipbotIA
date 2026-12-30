@@ -1163,7 +1163,8 @@ const Rabbit = (() => {
       })});
     }
     async function uploadPart(url,file,label){
-      const response=await fetch(url,{method:"POST",headers:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+token.access_token,"Content-Type":file.type,"x-upsert":"false"},body:file});
+      const local=/^\/api\/projects\/[0-9a-f-]+\/private-media\/[a-z0-9.-]+\/(whole|part-\d+)$/.test(url);
+      const response=await fetch(url,{method:"POST",headers:local?{Authorization:"Bearer "+token.access_token,"Content-Type":file.type}:{apikey:config.supabase_publishable_key,Authorization:"Bearer "+token.access_token,"Content-Type":file.type,"x-upsert":"false"},body:file});
       if(response.ok)return;
       const failure=await response.json().catch(()=>({}));
       // A lost response can leave this exact file in our existing draft.
