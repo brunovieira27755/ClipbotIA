@@ -10,6 +10,7 @@ from railway_upload import client, origin
 
 BUCKETS = frozenset({'videos-originais', 'project-upload-parts', 'project-lower-media', 'project-soundtracks', 'videos-editados'})
 S3_SOURCE = 'source-railway-v2.mp4'
+S3_MULTIPART_SOURCE = 'source-railway-multipart-v3.mp4'
 
 
 def enabled():
@@ -23,6 +24,11 @@ def new_upload_enabled(uid):
     return enabled() and (uid in allow or os.getenv('RABBIT_MEDIA_S3_ALL_USERS') == '1')
 
 
+def direct_upload_enabled(uid):
+    allow={x.strip() for x in os.getenv('RABBIT_MEDIA_2GB_USERS','').split(',') if x.strip()}
+    return new_upload_enabled(uid) and os.getenv('RABBIT_MEDIA_2GB_ENABLED')=='1' and uid in allow
+
+
 def legacy_read_enabled(uid):
     """Existing customer media stays in Supabase unless specifically migrated."""
     allow = {x.strip() for x in os.getenv('RABBIT_MEDIA_S3_MIGRATED_USERS', '').split(',') if x.strip()}
@@ -30,7 +36,7 @@ def legacy_read_enabled(uid):
 
 
 def source_is_s3(uid, project, source):
-    return source == f'{uid}/{project}/{S3_SOURCE}'
+    return source in (f'{uid}/{project}/{S3_SOURCE}',f'{uid}/{project}/{S3_MULTIPART_SOURCE}')
 
 
 def output_identity(path):

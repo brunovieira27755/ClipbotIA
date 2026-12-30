@@ -4,7 +4,7 @@ Contextual transcript selection, optional GPT ranking and portrait FFmpeg export
 Requires a dedicated Railway service with RAM/CPU, ffmpeg, private Supabase key.
 Deploy ONE instance until a production-safe distributed queue is implemented.
 """
-import json,os,subprocess,tempfile,time,math,threading
+import json,os,subprocess,tempfile,time,math,threading,hashlib
 from contextlib import contextmanager
 from datetime import datetime,timezone
 from pathlib import Path
@@ -13,7 +13,7 @@ from urllib.parse import urlencode,quote
 from urllib.request import Request,build_opener
 from social_provider import NoRedirect
 urlopen=build_opener(NoRedirect).open
-from media_uploads import MAX_FILE_BYTES, storage_objects
+from media_uploads import MAX_FILE_BYTES, DIRECT_MAX_BYTES, DIRECT_SOURCE, storage_objects
 import private_media
 
 SUPA=os.environ["SUPABASE_URL"].rstrip("/")
@@ -98,6 +98,7 @@ def _heartbeat_loop():
 
 def download_storage(object_path,dest,bucket=BUCKET_IN,declared_size=None,require_s3=False):
     count=0
+    max_bytes=DIRECT_MAX_BYTES if require_s3 and bucket==BUCKET_IN and object_path.endswith("/"+DIRECT_SOURCE) else MAX_FILE_BYTES
     with open(dest,"wb") as fp:
         for b,key,expected in storage_objects(bucket,object_path,declared_size):
             use_s3=False
@@ -115,11 +116,18 @@ def download_storage(object_path,dest,bucket=BUCKET_IN,declared_size=None,requir
                 while chunk:=response.read(1024*1024):
                     part_size+=len(chunk)
                     count+=len(chunk)
-                    if count>MAX_FILE_BYTES or (expected is not None and part_size>expected):
+                    if count>max_bytes or (expected is not None and part_size>expected):
                         raise EditFailure("media")
                     fp.write(chunk)
             if expected is not None and part_size!=expected:raise EditFailure("media")
     if count < (1024 if bucket==BUCKET_IN else 1):raise EditFailure("media")
+
+def direct_fingerprint(path):
+    combined=hashlib.sha256()
+    with open(path,"rb") as fp:
+        while chunk:=fp.read(6*1024*1024):combined.update(hashlib.sha256(chunk).digest())
+    return combined.hexdigest()
+
 
 def duration(path):
     cmd=["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(path)]
@@ -142,12 +150,16 @@ def process(job):
     source=projects[0]["source_path"]
     if not source.startswith(uid+"/"+job["project_id"]+"/"):
         raise RuntimeError("Origem fora da pasta autorizada")
-    on_s3=source==f"{uid}/{job['project_id']}/{private_media.S3_SOURCE}"
+    on_s3=private_media.source_is_s3(uid,job["project_id"],source)
     if on_s3 and not private_media.enabled():raise EditFailure("media")
     with tempfile.TemporaryDirectory(prefix="rabbit_") as tmp:
         source_file=Path(tmp)/"source.mp4"
         with timed_stage("download_original"):
             download_storage(source,source_file,BUCKET_IN,projects[0].get("source_size_bytes"),require_s3=on_s3)
+        if source.endswith("/"+DIRECT_SOURCE):
+            rows=table("projects",{"select":"source_fingerprint","id":"eq."+job["project_id"],"user_id":"eq."+uid})
+            expected=rows[0].get("source_fingerprint") if len(rows)==1 else None
+            if not expected or direct_fingerprint(source_file)!=expected:raise EditFailure("media")
         lower_file=None
         ext=projects[0].get("lower_media_ext")
         if ext is not None:
