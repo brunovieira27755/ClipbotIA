@@ -10,7 +10,9 @@ from datetime import datetime,timezone
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode,quote
-from urllib.request import Request,urlopen
+from urllib.request import Request,build_opener
+from social_provider import NoRedirect
+urlopen=build_opener(NoRedirect).open
 from media_uploads import MAX_FILE_BYTES, storage_objects
 import private_media
 
@@ -99,7 +101,7 @@ def download_storage(object_path,dest,bucket=BUCKET_IN,declared_size=None,requir
     with open(dest,"wb") as fp:
         for b,key,expected in storage_objects(bucket,object_path,declared_size):
             use_s3=False
-            if private_media.enabled():
+            if (require_s3 and private_media.enabled()) or private_media.legacy_read_enabled(object_path.split("/",1)[0]):
                 use_s3=private_media.head(b,key) is not None
             if require_s3 and not use_s3:raise EditFailure("media")
             if use_s3:

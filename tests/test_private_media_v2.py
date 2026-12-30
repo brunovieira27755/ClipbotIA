@@ -50,14 +50,44 @@ class MediaTests(unittest.TestCase):
             self.assertEqual(self.client.post(path,headers=AUTH,json={'source_size_bytes':4096}).status_code,200);self.assertEqual(service.call_count,2)
     def test_private_download_owner_only_and_legacy_fallback(self):
         path=f'/api/outputs/{OID}/download'; obj=f'{UID}/{PID}/{OID}/cut_1.mp4'
+        out=[{'storage_path':obj}]; new=[{'source_path':SOURCE}]; old=[{'source_path':f'{UID}/{PID}/source.mp4'}]
         with patch.object(projects,'service',return_value=[]),patch.object(private_media,'head') as head:
             self.assertEqual(self.client.get(path,headers=AUTH).status_code,404);head.assert_not_called()
-        with patch.object(projects,'service',return_value=[{'storage_path':obj}]),patch.object(private_media,'head',return_value={}),patch.object(private_media,'signed_download',return_value='https://private.invalid/signed'):
+        with patch.object(projects,'service',side_effect=[out,new]),patch.object(private_media,'head',return_value={}),patch.object(private_media,'signed_download',return_value='https://private.invalid/signed'):
             self.assertEqual(self.client.get(path,headers=AUTH).json()['url'],'https://private.invalid/signed')
-        with patch.object(projects,'service',side_effect=[[{'storage_path':obj}],{'signedURL':'/object/sign/old'}]),patch.object(private_media,'head',return_value=None):
-            self.assertEqual(self.client.get(path,headers=AUTH).json()['url'],projects.SUPA+'/storage/v1/object/sign/old')
-        with patch.object(projects,'service',return_value=[{'storage_path':obj}]) as service,patch.object(private_media,'head',side_effect=RuntimeError('network')):
-            self.assertEqual(self.client.get(path,headers=AUTH).status_code,502);self.assertEqual(service.call_count,1)
+        with patch.object(projects,'service',side_effect=[out,new]) as service,patch.object(private_media,'head',return_value=None):
+            self.assertEqual(self.client.get(path,headers=AUTH).status_code,502);self.assertEqual(service.call_count,2)
+        with patch.object(projects,'service',side_effect=[out,old,{'signedURL':'/object/sign/old'}]),patch.object(private_media,'head') as head:
+            self.assertEqual(self.client.get(path,headers=AUTH).json()['url'],projects.SUPA+'/storage/v1/object/sign/old');head.assert_not_called()
+        with patch.dict(os.environ,{'RABBIT_MEDIA_S3_MIGRATED_USERS':UID}),patch.object(projects,'service',side_effect=[out,old]) as service,patch.object(private_media,'head',side_effect=RuntimeError('network')):
+            self.assertEqual(self.client.get(path,headers=AUTH).status_code,502);self.assertEqual(service.call_count,2)
+        with patch.dict(os.environ,{'RABBIT_MEDIA_S3_MIGRATED_USERS':UID}),patch.object(projects,'service',side_effect=[out,old]),patch.object(private_media,'head',return_value={}),patch.object(private_media,'signed_download',return_value='https://private.invalid/signed'):
+            self.assertEqual(self.client.get(path,headers=AUTH).json()['url'],'https://private.invalid/signed')
+        with patch.object(projects,'service',side_effect=[out,old,{'signedURL':'https://evil.invalid/external'}]):
+            self.assertEqual(self.client.get(path,headers=AUTH).status_code,502)
+    def test_worker_reads_only_authorized_migrated_sources(self):
+        import importlib,tempfile
+        with patch.dict(os.environ,{'SUPABASE_URL':'https://example.invalid','SUPABASE_SERVICE_ROLE_KEY':'fixture-only'}):
+            runner=importlib.import_module('worker.runner')
+        @contextmanager
+        def content(*_,**__):yield io.BytesIO(b'x'*4096)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest=tmp+'/source.mp4'
+            with patch.object(private_media,'head',return_value={}),patch.object(private_media,'open_object',side_effect=content),patch.object(runner,'urlopen') as supa:
+                runner.download_storage(SOURCE,dest,declared_size=4096,require_s3=True);supa.assert_not_called()
+            with patch.object(private_media,'head',return_value=None),patch.object(runner,'urlopen') as supa:
+                with self.assertRaises(runner.EditFailure):runner.download_storage(SOURCE,dest,declared_size=4096,require_s3=True)
+                supa.assert_not_called()
+            with patch.object(private_media,'head') as head,patch.object(runner,'urlopen',side_effect=content):
+                runner.download_storage(f'{UID}/{PID}/source.mp4',dest,declared_size=4096);head.assert_not_called()
+    def test_signed_get_host_is_exact(self):
+        client=MagicMock()
+        with patch.object(private_media,'client',return_value=(client,'qa')),patch.object(private_media,'origin',return_value='https://qa.t3.storageapi.dev'):
+            client.generate_presigned_url.return_value='https://qa.t3.storageapi.dev/key?signature=fixture'
+            self.assertTrue(private_media.signed_download('videos-originais',SOURCE,180).startswith('https://qa.t3.storageapi.dev/'))
+            for bad in ('http://qa.t3.storageapi.dev/key','https://evil.invalid/key','https://qa.t3.storageapi.dev.evil.invalid/key'):
+                client.generate_presigned_url.return_value=bad
+                with self.assertRaises(RuntimeError):private_media.signed_download('videos-originais',SOURCE,180)
     def test_key_namespace_and_path_validation(self):
         self.assertEqual(private_media.key_for('videos-originais',SOURCE),'media-v2/videos-originais/'+SOURCE)
         for path in ('../escape','a//b','/bad','a\\b'):

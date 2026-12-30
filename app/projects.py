@@ -3,9 +3,11 @@ Workers are disabled by default until a dedicated worker is configured.
 """
 import json,math,os,re,uuid
 from typing import Literal
-from urllib.request import Request,urlopen
+from urllib.request import Request,build_opener
+from social_provider import NoRedirect
+urlopen=build_opener(NoRedirect).open
 from urllib.error import URLError,HTTPError
-from urllib.parse import urlencode,quote
+from urllib.parse import urlencode,quote,urlsplit
 from fastapi import APIRouter,Header,HTTPException,Request as WebRequest
 from starlette.concurrency import run_in_threadpool
 import private_media
@@ -424,11 +426,17 @@ def download(output_id:uuid.UUID,authorization:str|None=Header(default=None)):
     rows=service("/rest/v1/video_outputs",{"select":"storage_path","id":"eq."+str(output_id),"user_id":"eq."+user["id"]})
     if len(rows)!=1:raise HTTPException(404,"Arquivo não encontrado")
     raw_path=rows[0]["storage_path"]
+    try:
+        owner,project_id,_=private_media.output_identity(raw_path)
+    except (TypeError,ValueError):raise HTTPException(404,"Arquivo não encontrado") from None
+    if owner!=user["id"]:raise HTTPException(404,"Arquivo não encontrado")
     if private_media.enabled():
-        if not raw_path.startswith(user["id"]+"/"):raise HTTPException(404,"Arquivo não encontrado")
         try:
-            if private_media.head("videos-editados",raw_path) is not None:
+            project_rows=service("/rest/v1/projects",{"select":"source_path","id":"eq."+project_id,"user_id":"eq."+owner})
+            if len(project_rows)!=1:raise HTTPException(404,"Projeto não encontrado")
+            if private_media.output_on_s3(raw_path,project_rows[0].get("source_path")):
                 return {"url":private_media.signed_download("videos-editados",raw_path,180),"expires_in":180}
+        except HTTPException:raise
         except Exception:raise HTTPException(502,"Falha ao criar download privado") from None
     path=quote(raw_path,safe="/")
     signed=service("/storage/v1/object/sign/videos-editados/"+path,payload={"expiresIn":180},method="POST")
@@ -438,7 +446,7 @@ def download(output_id:uuid.UUID,authorization:str|None=Header(default=None)):
         link=SUPA+url
     elif url.startswith("/object/"):
         link=SUPA+"/storage/v1"+url
-    elif url.startswith("https://"):
+    elif url.startswith("https://") and urlsplit(url).netloc==urlsplit(SUPA).netloc and urlsplit(url).path.startswith("/storage/v1/object/"):
         link=url
     else:
         raise HTTPException(502,"Resposta de download inválida")
