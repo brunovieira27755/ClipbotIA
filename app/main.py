@@ -484,6 +484,8 @@ from .asaas_live import router as asaas_live_router
 from .projects import router as projects_router
 from .assistant import router as assistant_router
 app.include_router(projects_router)
+from .private_media_multipart import router as private_media_multipart_router
+app.include_router(private_media_multipart_router)
 from app.social import router as social_router
 app.include_router(social_router)
 app.include_router(assistant_router)

@@ -12,21 +12,26 @@ from fastapi import APIRouter,Header,HTTPException,Request as WebRequest
 from starlette.concurrency import run_in_threadpool
 import private_media
 from pydantic import BaseModel,ConfigDict,Field,StrictInt,StrictStr,model_validator
-from media_uploads import MAX_FILE_BYTES, PART_BUCKET, storage_objects
+from media_uploads import MAX_FILE_BYTES, DIRECT_MAX_BYTES, DIRECT_SOURCE, PART_BUCKET, storage_objects
 router=APIRouter()
 MIN_SOURCE_BYTES=1024
 MAX_SOURCE_BYTES=MAX_FILE_BYTES
 
-def validate_source_size(size:int):
+def validate_source_size(size:int,max_bytes=MAX_SOURCE_BYTES):
     if size < MIN_SOURCE_BYTES:
         raise HTTPException(422,"O arquivo MP4 precisa ter pelo menos 1.024 bytes")
-    if size > MAX_SOURCE_BYTES:
-        raise HTTPException(413,"Cada vídeo original pode ter até 200 MB")
+    if size > max_bytes:
+        raise HTTPException(413,"Cada vídeo original pode ter até "+("2 GB" if max_bytes==DIRECT_MAX_BYTES else "200 MB"))
 
 @router.get("/api/projects/upload-limits")
 def source_upload_limits():
     """Public preview limits so a visitor can see them before registering."""
     return {"min_bytes":MIN_SOURCE_BYTES,"max_bytes":MAX_SOURCE_BYTES}
+
+def project_upload_limits(uid):
+    if private_media.direct_upload_enabled(uid):
+        return {"min_bytes":MIN_SOURCE_BYTES,"max_bytes":DIRECT_MAX_BYTES,"resumable_large":True,"large_after":MAX_SOURCE_BYTES}
+    return source_upload_limits()
 
 SUPA=os.getenv("SUPABASE_URL","https://cyijeviwqusrgpoqbugx.supabase.co").rstrip("/")
 def admin_headers():
@@ -107,6 +112,7 @@ class StudioSettings(BaseModel):
 class NewProject(BaseModel):
     title:str=Field(min_length=1,max_length=160)
     source_size_bytes:StrictInt|None=None
+    source_fingerprint:StrictStr|None=Field(default=None,pattern=r"^[0-9a-f]{64}$")
     lower_media_ext:Literal["mp4","jpg","png","webp"]|None=None
     lower_size_bytes:StrictInt|None=Field(default=None,gt=0,le=MAX_SOURCE_BYTES)
     studio_settings:StudioSettings|None=None
@@ -126,22 +132,28 @@ class UploadedSource(BaseModel):
 def list_projects(authorization:str|None=Header(default=None)):
     user,account=editor_customer(authorization)
     rows=service("/rest/v1/projects",{"select":"id,title,status,created_at,updated_at,lower_media_ext,studio_settings,source_size_bytes","user_id":"eq."+user["id"],"order":"created_at.desc","limit":"40"})
-    return {"projects":rows,"worker_online":worker_available(),"upload_limits":source_upload_limits()}
+    return {"projects":rows,"worker_online":worker_available(),"upload_limits":project_upload_limits(user["id"])}
 
 @router.post("/api/projects",status_code=201)
 def create_project(data:NewProject,authorization:str|None=Header(default=None)):
     user,account=editor_customer(authorization)
     if (account.get("oneoff_active") or account.get("welcome_minutes_remaining") is not None) and account.get("available_minutes",0)<=0:
         raise HTTPException(403,"Sem minutos disponíveis para iniciar outro projeto.")
+    large=data.source_size_bytes is not None and data.source_size_bytes>MAX_SOURCE_BYTES
     if data.source_size_bytes is not None:
-        validate_source_size(data.source_size_bytes)
+        validate_source_size(data.source_size_bytes,DIRECT_MAX_BYTES if private_media.direct_upload_enabled(user["id"]) else MAX_SOURCE_BYTES)
+    if large:
+        if not data.source_fingerprint or data.lower_media_ext or data.lower_size_bytes or data.music_bytes:
+            raise HTTPException(422,"No piloto de 2 GB, selecione somente o MP4 original, sem mídia ou trilha adicional.")
+    elif data.source_fingerprint:
+        raise HTTPException(422,"Impressão digital só é utilizada no envio retomável.")
     on_s3=private_media.new_upload_enabled(user["id"])
     if on_s3:
         if data.source_size_bytes is None or (data.lower_media_ext and data.lower_size_bytes is None):
             raise HTTPException(422,"Declare o tamanho dos arquivos antes de enviar.")
         try: private_media.origin()
         except (ValueError,RuntimeError): raise HTTPException(503,"Armazenamento privado temporariamente indisponível") from None
-    pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/'+(private_media.S3_SOURCE if on_s3 else "source.mp4")
+    pid=str(uuid.uuid4());path=f'{user["id"]}/{pid}/'+(DIRECT_SOURCE if large else private_media.S3_SOURCE if on_s3 else "source.mp4")
     if data.lower_size_bytes is not None and not data.lower_media_ext:
         raise HTTPException(422,"Selecione o tipo da mídia inferior")
     if data.studio_settings and (data.studio_settings.layout in ("split","broll")) != bool(data.lower_media_ext):
@@ -152,6 +164,18 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
         saved=service("/rest/v1/studio_social_connections",{"select":"id","user_id":"eq."+user["id"],
                       "id":"eq."+str(data.studio_settings.publication_connection)})
         if not saved:raise HTTPException(409,"A conexão social mudou. Confira as redes antes de publicar.")
+    if large:
+        existing=service("/rest/v1/projects",{"select":"id,status,source_path,title,studio_settings,source_size_bytes,source_fingerprint","user_id":"eq."+user["id"],"source_fingerprint":"not.is.null","status":"in.(draft,uploaded)","limit":"1"})
+        settings=data.studio_settings.model_dump(mode="json") if data.studio_settings else None
+        if existing:
+            old=existing[0]
+            if (old.get("source_fingerprint")!=data.source_fingerprint or old.get("source_size_bytes")!=data.source_size_bytes or old.get("title")!=data.title.strip() or old.get("studio_settings")!=settings or old.get("source_path")!=f'{user["id"]}/{old["id"]}/{DIRECT_SOURCE}'):
+                raise HTTPException(409,{"code":"large_draft_open","project_id":old["id"],"message":"Retome o mesmo MP4 ou descarte o rascunho anterior."})
+            pid,path,status=old["id"],old["source_path"],old["status"]
+        else:
+            service("/rest/v1/projects",payload={"id":pid,"title":data.title.strip(),"user_id":user["id"],"status":"draft","source_path":path,"studio_settings":settings,"source_size_bytes":data.source_size_bytes,"source_fingerprint":data.source_fingerprint},method="POST")
+            status="draft"
+        return {"id":pid,"status":status,"source_path":path,**project_upload_limits(user["id"]),"resumable":{"endpoint":private_media.origin(),"key":private_media.key_for("videos-originais",path),"fingerprint":data.source_fingerprint,"mode":"railway-direct-v3"}}
     service("/rest/v1/projects",payload={"id":pid,"title":data.title.strip(),"user_id":user["id"],"status":"draft","source_path":path,"lower_media_ext":data.lower_media_ext,
             "studio_settings":data.studio_settings.model_dump(mode="json") if data.studio_settings else None,"music_bytes":data.music_bytes,
             "source_size_bytes":data.source_size_bytes,"lower_size_bytes":data.lower_size_bytes},method="POST")
@@ -170,7 +194,7 @@ def create_project(data:NewProject,authorization:str|None=Header(default=None)):
         lower_path=f'{user["id"]}/{pid}/bottom.{data.lower_media_ext}'
         lower_url=storage_url("project-lower-media",lower_path)
         lower_parts=upload_parts("project-lower-media",lower_path,data.lower_size_bytes)
-    return {"id":pid,"status":"draft","source_path":path,**source_upload_limits(),
+    return {"id":pid,"status":"draft","source_path":path,**project_upload_limits(user["id"]),
             "source_parts":upload_parts("videos-originais",path,data.source_size_bytes),"lower_parts":lower_parts,
             "lower_storage_url":lower_url,"music_url":storage_url("project-soundtracks",f"{user['id']}/{pid}/music.mp3") if data.music_bytes else None,
             "storage_url":storage_url("videos-originais",path)}
@@ -222,7 +246,8 @@ def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=Non
         return {"status":"uploaded","project_id":str(project_id),"message":"Envio já confirmado"}
     if project["status"]!="draft":raise HTTPException(409,"Estado de projeto incompatível")
     source=project["source_path"]
-    on_s3=source==f'{user["id"]}/{project_id}/'+private_media.S3_SOURCE
+    on_s3=private_media.source_is_s3(user["id"],project_id,source)
+    direct=source==f'{user["id"]}/{project_id}/{DIRECT_SOURCE}'
     def stored_size(bucket,key,declared):
         total=0
         for b,k,expected in storage_objects(bucket,key,declared):
@@ -240,7 +265,7 @@ def finish_upload(project_id:uuid.UUID,authorization:str|None=Header(default=Non
             total+=actual
         return total
     size=stored_size("videos-originais",source,project.get("source_size_bytes"))
-    validate_source_size(size)
+    validate_source_size(size,DIRECT_MAX_BYTES if direct else MAX_SOURCE_BYTES)
     if data is not None and data.source_size_bytes is not None and data.source_size_bytes!=size:
         raise HTTPException(422,"O vídeo recebido tem um tamanho diferente do arquivo selecionado")
     if project.get("music_bytes"):

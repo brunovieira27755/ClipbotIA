@@ -22,6 +22,7 @@ jobs:
           node tests/rabbit_repeat_topups.mjs
           node tests/queue_failure_recovery_fixture.mjs
           node tests/private_media_policy_fixture.mjs
+          node tests/private_media_direct_slot_fixture.mjs
           node tests/asaas_live_pilot_fixture.mjs
           node tests/social_private_pilot_fixture.mjs
       - name: Validate JavaScript syntax
